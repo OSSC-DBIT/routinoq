@@ -1,0 +1,27 @@
+# /etc/rustino/alertd.toml: alertd configuration (check: sudo alertd --check-config /etc/rustino/alertd.toml)
+# No secrets in here (mode 0644 is fine). The Telegram bot token and the Discord webhook URL live in
+# their own 0600 files and reach the service as systemd credentials; see crates/alertd/README.md.
+# Every key is optional; without chat_id (and without a Discord webhook) alerts are only logged.
+
+# Telegram chat to alert: your user id (groups are negative). Find it with `sudo alertd chat-ids`
+# after sending /start to your bot, then uncomment this line with your id.
+# chat_id = 123456789
+
+# Alert when the hottest watched zone is at or above threshold_c for sustain_s seconds; clear
+# (one "back to normal" message) when it has been below threshold_c - hysteresis_c for sustain_s.
+# Idle, the board sits around 41-44 °C.
+# threshold_c = 45.0
+# hysteresis_c = 3.0
+# sustain_s = 120
+# repeat_min = 30            # while hot, repeat the alert this often; 0 = only the first alert
+# interval_s = 10            # sampling period; also how often /run/alertd/status.json is rewritten
+
+# Thermal zone types to watch (/sys/class/thermal/thermal_zone*/type); "prefix*" matches by prefix.
+# If none matches, the hottest zone of all is used (and a warning logged).
+# zones = ["cpuss*"]         # cpuss0-thermal, cpuss1-thermal
+
+# tag = "OSSC Router"        # message prefix and Discord username; default "<hostname> Router"
+
+# Secret files, read only when the systemd credential is absent (e.g. `sudo alertd test`):
+# token_file = "/etc/rustino/telegram.token"
+# discord_webhook_file = "/etc/rustino/discord.webhook"

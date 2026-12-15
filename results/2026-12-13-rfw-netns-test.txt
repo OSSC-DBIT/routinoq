@@ -1,0 +1,26 @@
+# system/tests/rfw-netns-test.sh on the board (unprivileged user+net namespaces, real kernel 7.2.11, nft 1.1.3),
+# rfw default config, 2026-12-13 ~17:35 UTC. Topology: lan/guest/wan namespaces around a router namespace.
+PASS  ruleset loads into the kernel (nft -f)
+      139 lines loaded in table inet rustino
+PASS  lan -> internet ping (forward + NAT)
+PASS  lan -> internet tcp/80
+PASS  lan -> router ssh
+PASS  lan -> router other port (lan input accept)
+PASS  wan -> router ssh (allowed for management)
+PASS  wan -> router other port is blocked
+PASS  wan -> lan client is blocked
+PASS  wan -> router ping (limited, allowed)
+PASS  guest -> internet ping
+PASS  guest -> internet tcp/80
+PASS  guest -> lan client is blocked
+PASS  guest -> lan client ping is blocked
+PASS  guest -> router ssh is blocked
+PASS  guest -> router dns tcp/53 allowed
+PASS  guest -> router lan address is blocked
+PASS  internet host sees only the router's WAN address (masquerade)
+PASS  rfw apply --confirm 10 loads the rules
+PASS  no confirm: rules rolled back after 10 s
+PASS  rfw confirm keeps the rules
+== 0 failure(s)
+
+# Re-run 2026-12-13 ~23:45 UTC after the test scripts moved into their own PID namespace (no leaked processes): 20/20 PASS, 0 FAIL.

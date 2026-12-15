@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# tower: run a command on the server (ssh alias `tower`, via cloudflared) with password login from sudo.txt.
+#   system/server/tower 'uptime'                 as the login user
+#   system/server/tower --sudo 'nmcli c show'    as root: sudo reads the password from stdin (sudo -S), so the
+#                                                remote command itself gets no stdin
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export SSH_ASKPASS="$here/askpass-sudotxt" SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-:0}
+opts=(-o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password -o ConnectTimeout=30)
+if [ "${1:-}" = "--sudo" ]; then
+  shift
+  "$here/askpass-sudotxt" | ssh "${opts[@]}" tower "sudo -S -p '' bash -c $(printf '%q' "$*")"
+else
+  ssh "${opts[@]}" tower "$@" < /dev/null
+fi

@@ -1,0 +1,24 @@
+[package]
+name = "ddnsd"
+version = "0.1.0"
+description = "Dynamic DNS client for the UNO Q router (DuckDNS, Cloudflare, dyndns2, custom URL)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/ddns.toml (same versions as alertd, routerd, wgd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/ddnsd/status.json, $STATE_DIRECTORY/state.json, Cloudflare's API, wand's state file
+serde_json = "1"
+# HTTPS: the same small blocking client as alertd (rustls on ring, Mozilla's roots compiled in).
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# SHA-256 of config + secret (the persisted fingerprint) and its random salt; already in the tree
+# through rustls.
+ring = "0.17"
+# HTTP Basic auth for dyndns2 (same version as wgd).
+base64 = "0.22"
+# SIGTERM/SIGINT/SIGHUP -> flags (same as wgd).
+signal-hook = { version = "0.3", default-features = false }

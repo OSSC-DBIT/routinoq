@@ -1,0 +1,77 @@
+# ddnsd: dynamic DNS for the UNO Q router (DuckDNS, Cloudflare, dyndns2, custom URL).
+# Installed by `deploy ddns` (system/deploy): binary -> /usr/local/bin/ddnsd, this file ->
+# /etc/systemd/system/ddnsd.service, config -> /etc/rustino/ddns.toml (0644, no secrets),
+# secret -> /etc/rustino/ddns.secret (0600 root; an EMPTY file means "not configured", and the
+# file must exist, see LoadCredential below). See crates/ddnsd/README.md.
+
+[Unit]
+Description=ddnsd dynamic DNS (DuckDNS, Cloudflare, dyndns2, custom)
+# Docs: crates/ddnsd/README.md in the rustino repo
+After=network-online.target wand.service
+Wants=network-online.target
+# A broken config (or a missing credential file: 243/CREDENTIALS) must not restart forever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/ddnsd --check-config /etc/rustino/ddns.toml
+ExecStart=/usr/local/bin/ddnsd --config /etc/rustino/ddns.toml
+# "Update now" (the admin page): re-detect and update even without a change; also clears a stop
+# after a fatal answer such as badauth. A new config or secret needs a restart.
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=10
+
+# The secret reaches ddnsd as a systemd credential ($CREDENTIALS_DIRECTORY/ddns-secret, readable
+# only by this service); the file itself stays root-only (0600). LoadCredential= has no optional
+# form, so `deploy ddns` creates an empty file before this unit is installed.
+LoadCredential=ddns-secret:/etc/rustino/ddns.secret
+# /run/ddnsd/status.json (0644) for rweb and `ddnsd status`
+RuntimeDirectory=ddnsd
+RuntimeDirectoryMode=0755
+# /var/lib/ddnsd/state.json (0600): what was published, a fatal stop (survives restarts)
+StateDirectory=ddnsd
+StateDirectoryMode=0700
+UMask=0077
+
+# A transient user, no capabilities: it reads its config and wand's state file, and makes
+# outgoing HTTPS connections.
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+# AF_INET/AF_INET6: HTTPS and DNS; AF_UNIX: the journal and glibc's name service.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# One thread plus ureq's short-lived DNS lookup threads; a few MB.
+MemoryMax=48M
+TasksMax=12
+LimitNOFILE=64
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,93 @@
+# botd: the OSSC router's bot for Discord and Telegram. Not installed anywhere yet.
+# To deploy: binary -> /usr/local/bin/botd, this file -> /etc/systemd/system/botd.service,
+# config -> /etc/rustino/botd.toml (0644, no secrets), the Discord bot token ->
+# /etc/rustino/discord-bot.token and the Telegram bot token -> /etc/rustino/telegram.token (both
+# 0600 root; the Telegram file is the one alertd already uses). An EMPTY token file means "this
+# frontend is off", and both files must exist (see LoadCredential below). crates/botd/README.md.
+
+[Unit]
+Description=botd OSSC router bot (Discord, Telegram)
+# Docs: crates/botd/README.md in the rustino repo
+# No After=network-online.target: botd retries with backoff until the WAN is up, so it does not
+# hold up the boot. It reads the status files of these when they exist.
+After=network.target apd.service routerd.service alertd.service
+# A broken config (or a missing credential file, which fails the unit with 243/CREDENTIALS) must
+# not restart forever: at most 5 starts in 5 minutes, then the unit stays failed.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+# Fails only on a config error or a token file that exists but is unusable (mode, format).
+ExecStartPre=/usr/local/bin/botd --check-config /etc/rustino/botd.toml
+ExecStart=/usr/local/bin/botd --config /etc/rustino/botd.toml
+Restart=on-failure
+# 5 s, growing to 5 min between automatic restarts
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=300
+# 78 = a token was rejected (Discord close 4004 or HTTP 401, Telegram 401/404), the gateway
+# refused the intents, or no frontend has a token. Restarting would only hammer the APIs with a
+# bad token: fix it, then `systemctl restart botd`.
+RestartPreventExitStatus=78
+
+# The tokens reach botd as systemd credentials ($CREDENTIALS_DIRECTORY/<name>, readable only by
+# this service); the files themselves stay root-only (0600). LoadCredential= has no "optional"
+# form, hence the empty placeholder files.
+LoadCredential=discord-bot-token:/etc/rustino/discord-bot.token
+LoadCredential=telegram-token:/etc/rustino/telegram.token
+# 0755 so /run/botd/status.json (written 0644) is readable by rweb and `botd status`.
+RuntimeDirectory=botd
+RuntimeDirectoryMode=0755
+# /var/lib/botd (/var/lib/private/botd under DynamicUser=): only the time of the last "router
+# online" post, so a restart within 10 minutes of the same boot does not repeat it.
+StateDirectory=botd
+StateDirectoryMode=0700
+UMask=0077
+
+# A transient user and no capabilities: it reads status files, /proc and /sys, writes its own
+# status file and makes outgoing HTTPS/WSS connections. It never reads the Wi-Fi passphrases or
+# the WireGuard keys (and as a dynamic user it could not).
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+# /sys (thermal zones, interface counters) and /proc/sys become read-only; reading is all it does.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Not set on purpose: ProcSubset=pid. It hides /proc/loadavg, uptime, meminfo, stat and
+# /proc/sys/kernel/hostname, which the replies show. (/proc/net/route and fib_trie are this
+# process's own network namespace view.)
+# AF_INET/AF_INET6: discord.com, gateway.discord.gg, api.telegram.org, DNS and the 1.1.1.1:443
+# reachability probe; AF_UNIX: the journal and glibc's name service. No AF_NETLINK: addresses
+# and routes come from /proc/net.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# One tokio thread plus short-lived DNS lookup threads. A few MB of memory.
+MemoryMax=48M
+TasksMax=16
+LimitNOFILE=128
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,192 @@
+# /etc/rustino/firewall.toml: rfw, the UNO Q router firewall (firewall4 model on nftables).
+# Check:  rfw check /etc/rustino/firewall.toml      See the result:  rfw show
+# Apply over SSH with automatic rollback:  sudo rfw apply --confirm 60  (then, from a NEW ssh
+# session, sudo rfw confirm). This file is also rfw's built-in default when it does not exist.
+
+[defaults]
+input = "reject"            # traffic to the router from no zone (or a zone that returns)
+output = "accept"           # traffic from the router itself
+forward = "reject"          # forwarded traffic not allowed by a forwarding or rule
+syn_flood = true            # rate-limit new TCP connections to the router (25/s, burst 50)
+drop_invalid = true         # drop packets conntrack considers invalid
+flow_offloading = false     # software fast path; needs exact interface names and nft_flow_offload
+# Interfaces left entirely to other firewalls: Docker's bridges for App Lab containers.
+passthrough = ["docker0", "br-*"]
+ipv6 = true                 # rfw sysctl: IPv6 forwarding on, IPv6 enabled on the lan/guest interfaces
+
+# ---------------------------------------------------------------- zones
+[[zone]]
+name = "lan"                # the Wi-Fi network run by apd
+interfaces = ["wlan0"]
+# Anti-spoofing: lan traffic must come from here. IPv4 first (rweb reads it). The IPv6 LAN
+# prefixes are dynamic (a /64 of the delegated prefix, or the ULA), so IPv6 sources are only
+# checked to be link-local, ULA or global unicast; that drops bogons (multicast, loopback,
+# v4-mapped) without a reload on every renumbering.
+subnets = ["10.42.0.0/24", "fc00::/7", "2000::/3"]
+input = "accept"
+output = "accept"
+forward = "accept"
+
+[[zone]]
+name = "guest"              # future second SSID; it may reach the internet and DHCP/DNS, nothing else
+interfaces = ["wlan0g"]
+subnets = ["10.43.0.0/24", "fc00::/7", "2000::/3"]
+input = "reject"
+output = "accept"
+forward = "reject"          # guest clients cannot reach each other either
+isolated = true             # rfw refuses any rule or forwarding from guest to lan
+
+[[zone]]
+name = "wan"                # upstream: the USB link to the server (usb0) or a USB Ethernet adapter
+interfaces = ["usb0", "enx*"]
+input = "reject"
+output = "accept"
+forward = "reject"
+masq = true                 # NAT the LAN and guest networks to the WAN address (IPv4)
+# masq6 = true              # NAT66 too: only for an upstream with RAs but no prefix delegation
+mss_clamp = true            # clamp TCP MSS to the path MTU
+log = true                  # log rejected WAN input (10/minute, prefix "rfw reject wan in: ")
+
+# ---------------------------------------------------------------- forwardings
+[[forwarding]]
+src = "lan"
+dest = "wan"
+
+[[forwarding]]
+src = "guest"
+dest = "wan"
+
+# ---------------------------------------------------------------- rules (firewall4 defaults first)
+[[rule]]
+name = "Allow-DHCP-Renew"
+src = "wan"
+proto = "udp"
+dest_port = 68
+family = "ipv4"
+
+[[rule]]
+name = "Allow-Ping"
+src = "wan"
+proto = "icmp"
+icmp_type = "echo-request"
+limit = "10/second"
+limit_burst = 20
+
+[[rule]]
+name = "Allow-IGMP"
+src = "wan"
+proto = "igmp"
+
+[[rule]]
+name = "Allow-DHCPv6"
+src = "wan"
+proto = "udp"
+dest_port = 546
+family = "ipv6"
+
+[[rule]]
+name = "Allow-MLD"
+src = "wan"
+proto = "icmpv6"
+src_ip = "fe80::/10"
+icmp_type = ["mld-listener-query", "mld-listener-report", "mld-listener-done", "mld2-listener-report"]
+
+[[rule]]
+name = "Allow-ICMPv6-Input"
+src = "wan"
+proto = "icmpv6"
+icmp_type = ["echo-request", "echo-reply", "destination-unreachable", "packet-too-big", "time-exceeded",
+             "parameter-problem", "nd-router-solicit", "nd-neighbor-solicit", "nd-router-advert",
+             "nd-neighbor-advert"]
+limit = "1000/second"
+
+[[rule]]
+name = "Allow-ICMPv6-Forward"
+src = "wan"
+dest = "lan"
+proto = "icmpv6"
+icmp_type = ["echo-request", "echo-reply", "destination-unreachable", "packet-too-big", "time-exceeded",
+             "parameter-problem"]
+limit = "1000/second"
+
+# SSH from the WAN side: needed today because the board is managed over the WAN link (the USB cable
+# to the server, or Ethernet). LAN clients can always reach SSH (lan input = accept). To allow SSH
+# from the LAN only, delete this rule, or narrow it with src_ip = "10.55.0.1" (the server).
+[[rule]]
+name = "Allow-SSH-WAN"
+src = "wan"
+proto = "tcp"
+dest_port = 22
+
+[[rule]]
+name = "Allow-Guest-DHCP"
+src = "guest"
+proto = "udp"
+dest_port = 67
+
+[[rule]]
+name = "Allow-Guest-DNS"
+src = "guest"
+proto = "tcpudp"
+dest_port = 53
+
+[[rule]]
+name = "Allow-Guest-ICMP"
+src = "guest"
+proto = "icmp"
+icmp_type = "echo-request"
+limit = "10/second"
+
+# IPv6 on the guest LAN: routerd's stateless DHCPv6 and neighbour discovery with the router
+# (router solicitations; neighbour solicitations and advertisements), plus ping. Never RAs or
+# redirects from guests.
+[[rule]]
+name = "Allow-Guest-DHCPv6"
+src = "guest"
+proto = "udp"
+dest_port = 547
+family = "ipv6"
+
+[[rule]]
+name = "Allow-Guest-ICMPv6"
+src = "guest"
+proto = "icmpv6"
+icmp_type = ["nd-router-solicit", "nd-neighbor-solicit", "nd-neighbor-advert", "echo-request"]
+limit = "1000/second"
+
+# ---------------------------------------------------------------- port forwards (none by default)
+# [[redirect]]
+# name = "Web-Server"
+# src = "wan"
+# proto = "tcp"
+# src_dport = 8080
+# dest = "lan"
+# dest_ip = "10.42.0.50"
+# dest_port = 80
+
+# ---------------------------------------------------------------- UPnP / NAT-PMP (upnpd, off by default)
+# Accept the connections upnpd forwards (DNATs) from wan to lan. Switched on together with upnpd
+# from the web page (UPnP); upnpd itself is off unless /etc/rustino/upnp.toml says enabled = true.
+# [upnp]
+# enabled = true
+
+# ---------------------------------------------------------------- device policies (none by default)
+# Access control, parental controls, IP-MAC binding and a DMZ host (README "Device policies";
+# the web page edits these). Absent: the ruleset is exactly the one without them.
+# [access]
+# mode = "block"              # or "allow": only the devices in `allow` may use the network
+# block = ["aa:bb:cc:dd:ee:01"]
+# allow = []
+# [[profile]]
+# name = "kids"
+# macs = ["aa:bb:cc:dd:ee:02"]
+# [[profile.allow]]
+# days = ["mon", "tue", "wed", "thu", "fri"]
+# from = "07:00"
+# to = "21:00"
+# [[ipmac]]
+# ip = "10.42.0.50"
+# mac = "aa:bb:cc:dd:ee:03"
+# [dmz]
+# enabled = true
+# host = "10.42.0.60"

@@ -1,0 +1,223 @@
+# rfw: generated from the firewall config; edit /etc/rustino/firewall.toml, not this.
+# One transaction: remove rfw's old tables (if any), then load the new one.
+table inet rustino
+delete table inet rustino
+table ip rustino
+delete table ip rustino
+
+table inet rustino {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept comment "rfw: loopback"
+		iifname "docker0" accept comment "rfw: passthrough docker0"
+		iifname "br-*" accept comment "rfw: passthrough br-*"
+		ct state vmap { established : accept, related : accept, invalid : drop } comment "rfw: conntrack"
+		tcp flags & (fin | syn | rst | ack) == syn jump syn_flood comment "rfw: SYN flood protection"
+		iifname "wlan0" jump input_lan comment "rfw: lan input"
+		iifname "wlan0g" jump input_guest comment "rfw: guest input"
+		iifname "usb0" jump input_wan comment "rfw: wan input"
+		iifname "enx*" jump input_wan comment "rfw: wan input"
+		iifname "wgc0" jump input_vpnc comment "rfw: vpnc input"
+		counter jump handle_reject comment "rfw: default input reject"
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		iifname "docker0" accept comment "rfw: passthrough docker0"
+		oifname "docker0" accept comment "rfw: passthrough docker0"
+		iifname "br-*" accept comment "rfw: passthrough br-*"
+		oifname "br-*" accept comment "rfw: passthrough br-*"
+		ct state vmap { established : accept, related : accept, invalid : drop } comment "rfw: conntrack"
+		iifname "wlan0" jump forward_lan comment "rfw: lan forward"
+		iifname "wlan0g" jump forward_guest comment "rfw: guest forward"
+		iifname "usb0" jump forward_wan comment "rfw: wan forward"
+		iifname "enx*" jump forward_wan comment "rfw: wan forward"
+		iifname "wgc0" jump forward_vpnc comment "rfw: vpnc forward"
+		counter jump handle_reject comment "rfw: default forward reject"
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oif "lo" accept comment "rfw: loopback"
+		oifname "docker0" accept comment "rfw: passthrough docker0"
+		oifname "br-*" accept comment "rfw: passthrough br-*"
+		ct state vmap { established : accept, related : accept, invalid : drop } comment "rfw: conntrack"
+		oifname "wlan0" jump output_lan comment "rfw: lan output"
+		oifname "wlan0g" jump output_guest comment "rfw: guest output"
+		oifname "usb0" jump output_wan comment "rfw: wan output"
+		oifname "enx*" jump output_wan comment "rfw: wan output"
+		oifname "wgc0" jump output_vpnc comment "rfw: vpnc output"
+	}
+
+	chain handle_reject {
+		meta l4proto tcp reject with tcp reset comment "rfw: reject TCP with a reset"
+		reject comment "rfw: reject anything else (ICMP unreachable)"
+	}
+
+	chain syn_flood {
+		limit rate 25/second burst 50 packets return comment "rfw: new TCP connections under the limit"
+		counter drop comment "rfw: SYN flood dropped"
+	}
+
+	chain input_lan {
+		ip saddr 0.0.0.0 udp sport 68 udp dport 67 counter accept comment "rfw: DHCP from unconfigured lan clients"
+		ip saddr != 10.42.0.0/24 counter drop comment "rfw: lan anti-spoofing"
+		ip6 saddr != { fe80::/10, ::, fc00::/7, 2000::/3 } counter drop comment "rfw: lan anti-spoofing"
+		jump accept_from_lan comment "rfw: lan input policy accept"
+	}
+
+	chain forward_lan {
+		ip saddr != 10.42.0.0/24 counter drop comment "rfw: lan anti-spoofing"
+		ip6 saddr != { fe80::/10, fc00::/7, 2000::/3 } counter drop comment "rfw: lan anti-spoofing"
+		jump accept_to_wan comment "rfw: lan to wan forwarding"
+		jump accept_to_vpnc comment "rfw: lan to vpnc forwarding"
+		jump accept_to_lan comment "rfw: lan intra-zone forward policy accept"
+	}
+
+	chain output_lan {
+		jump accept_to_lan comment "rfw: lan output policy accept"
+	}
+
+	chain input_guest {
+		ip saddr 0.0.0.0 udp sport 68 udp dport 67 counter accept comment "rfw: DHCP from unconfigured guest clients"
+		ip saddr != 10.43.0.0/24 counter drop comment "rfw: guest anti-spoofing"
+		ip6 saddr != { fe80::/10, ::, fc00::/7, 2000::/3 } counter drop comment "rfw: guest anti-spoofing"
+		udp dport 67 counter accept comment "rfw: Allow-Guest-DHCP"
+		meta l4proto { tcp, udp } th dport 53 counter accept comment "rfw: Allow-Guest-DNS"
+		icmp type echo-request limit rate 10/second counter accept comment "rfw: Allow-Guest-ICMP"
+		meta nfproto ipv6 udp dport 547 counter accept comment "rfw: Allow-Guest-DHCPv6"
+		icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, echo-request } limit rate 1000/second counter accept comment "rfw: Allow-Guest-ICMPv6"
+		jump reject_from_guest comment "rfw: guest input policy reject"
+	}
+
+	chain forward_guest {
+		ip saddr != 10.43.0.0/24 counter drop comment "rfw: guest anti-spoofing"
+		ip6 saddr != { fe80::/10, fc00::/7, 2000::/3 } counter drop comment "rfw: guest anti-spoofing"
+		jump accept_to_wan comment "rfw: guest to wan forwarding"
+		jump accept_to_vpnc comment "rfw: guest to vpnc forwarding"
+		jump reject_to_guest comment "rfw: guest intra-zone forward policy reject"
+	}
+
+	chain output_guest {
+		jump accept_to_guest comment "rfw: guest output policy accept"
+	}
+
+	chain input_wan {
+		meta nfproto ipv4 udp dport 68 counter accept comment "rfw: Allow-DHCP-Renew"
+		icmp type echo-request limit rate 10/second burst 20 packets counter accept comment "rfw: Allow-Ping"
+		meta nfproto ipv4 meta l4proto igmp counter accept comment "rfw: Allow-IGMP"
+		meta nfproto ipv6 udp dport 546 counter accept comment "rfw: Allow-DHCPv6"
+		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter accept comment "rfw: Allow-MLD"
+		icmpv6 type { echo-request, echo-reply, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-solicit, nd-neighbor-solicit, nd-router-advert, nd-neighbor-advert } limit rate 1000/second counter accept comment "rfw: Allow-ICMPv6-Input"
+		tcp dport 22 counter accept comment "rfw: Allow-SSH-WAN"
+		jump reject_from_wan comment "rfw: wan input policy reject"
+	}
+
+	chain forward_wan {
+		icmpv6 type { echo-request, echo-reply, destination-unreachable, packet-too-big, time-exceeded, parameter-problem } limit rate 1000/second counter jump accept_to_lan comment "rfw: Allow-ICMPv6-Forward"
+		jump reject_to_wan comment "rfw: wan intra-zone forward policy reject"
+	}
+
+	chain output_wan {
+		jump accept_to_wan comment "rfw: wan output policy accept"
+	}
+
+	chain input_vpnc {
+		jump drop_from_vpnc comment "rfw: vpnc input policy drop"
+	}
+
+	chain forward_vpnc {
+		jump reject_to_vpnc comment "rfw: vpnc intra-zone forward policy reject"
+	}
+
+	chain output_vpnc {
+		jump accept_to_vpnc comment "rfw: vpnc output policy accept"
+	}
+
+	chain accept_from_lan {
+		iifname "wlan0" counter accept comment "rfw: accept lan in"
+	}
+
+	chain accept_to_lan {
+		oifname "wlan0" counter accept comment "rfw: accept lan out"
+	}
+
+	chain reject_from_guest {
+		iifname "wlan0g" counter jump handle_reject comment "rfw: reject guest in"
+	}
+
+	chain accept_to_guest {
+		oifname "wlan0g" counter accept comment "rfw: accept guest out"
+	}
+
+	chain reject_to_guest {
+		oifname "wlan0g" counter jump handle_reject comment "rfw: reject guest out"
+	}
+
+	chain reject_from_wan {
+		iifname "usb0" udp sport 68 udp dport 67 counter drop comment "rfw: DHCP requests from the wan side (not ours to answer, not logged)"
+		iifname "usb0" limit rate 10/minute burst 5 packets log prefix "rfw reject wan in: " comment "rfw: log reject wan in"
+		iifname "usb0" counter jump handle_reject comment "rfw: reject wan in"
+		iifname "enx*" udp sport 68 udp dport 67 counter drop comment "rfw: DHCP requests from the wan side (not ours to answer, not logged)"
+		iifname "enx*" limit rate 10/minute burst 5 packets log prefix "rfw reject wan in: " comment "rfw: log reject wan in"
+		iifname "enx*" counter jump handle_reject comment "rfw: reject wan in"
+	}
+
+	chain accept_to_wan {
+		oifname "usb0" counter accept comment "rfw: accept wan out"
+		oifname "enx*" counter accept comment "rfw: accept wan out"
+	}
+
+	chain reject_to_wan {
+		oifname "usb0" limit rate 10/minute burst 5 packets log prefix "rfw reject wan out: " comment "rfw: log reject wan out"
+		oifname "usb0" counter jump handle_reject comment "rfw: reject wan out"
+		oifname "enx*" limit rate 10/minute burst 5 packets log prefix "rfw reject wan out: " comment "rfw: log reject wan out"
+		oifname "enx*" counter jump handle_reject comment "rfw: reject wan out"
+	}
+
+	chain drop_from_vpnc {
+		iifname "wgc0" udp sport 68 udp dport 67 counter drop comment "rfw: DHCP requests from the vpnc side (not ours to answer, not logged)"
+		iifname "wgc0" counter drop comment "rfw: drop vpnc in"
+	}
+
+	chain accept_to_vpnc {
+		oifname "wgc0" counter accept comment "rfw: accept vpnc out"
+	}
+
+	chain reject_to_vpnc {
+		oifname "wgc0" counter jump handle_reject comment "rfw: reject vpnc out"
+	}
+
+	chain srcnat {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifname "usb0" jump srcnat_wan comment "rfw: wan source NAT"
+		oifname "enx*" jump srcnat_wan comment "rfw: wan source NAT"
+		oifname "wgc0" jump srcnat_vpnc comment "rfw: vpnc source NAT"
+	}
+
+	chain srcnat_wan {
+		meta nfproto ipv4 counter masquerade comment "rfw: masquerade wan"
+	}
+
+	chain srcnat_vpnc {
+		meta nfproto ipv4 counter masquerade comment "rfw: masquerade vpnc"
+	}
+
+	chain mangle_prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+		iifname "wlan0" ct direction original meta nfproto ipv4 ip dscp set 7 comment "rfw: lan -> vpnc full tunnel (DSCP 7 selects wgd's route)"
+		iifname "wlan0g" ct direction original meta nfproto ipv4 ip dscp set 7 comment "rfw: guest -> vpnc full tunnel (DSCP 7 selects wgd's route)"
+	}
+
+	chain mangle_forward {
+		type filter hook forward priority mangle; policy accept;
+		iifname "wlan0" ip dscp 7 ip dscp set 0 comment "rfw: lan -> vpnc full tunnel: clear the mark"
+		iifname "wlan0g" ip dscp 7 ip dscp set 0 comment "rfw: guest -> vpnc full tunnel: clear the mark"
+		oifname "usb0" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: wan egress MSS clamping"
+		iifname "usb0" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: wan ingress MSS clamping"
+		oifname "enx*" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: wan egress MSS clamping"
+		iifname "enx*" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: wan ingress MSS clamping"
+		oifname "wgc0" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: vpnc egress MSS clamping"
+		iifname "wgc0" tcp flags syn tcp option maxseg size set rt mtu comment "rfw: vpnc ingress MSS clamping"
+	}
+}

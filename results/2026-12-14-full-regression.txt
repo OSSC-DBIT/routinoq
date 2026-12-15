@@ -1,0 +1,14 @@
+# Full board regression before the IPv6/SQM/UPnP/extras deployment, 2026-12-14 ~17:15 UTC, staged binaries (~/bin/stage), board on the Mac's USB-C
+rfw        rc=0   pass=20  fail=0   skip=0  18s
+wand       rc=0   pass=16  fail=0   skip=0  24s
+router     rc=0   pass=26  fail=0   skip=0  17s
+rweb       rc=0   pass=62  fail=0   skip=0  12s
+wgd        rc=0   pass=39  fail=0   skip=0  33s
+mdnsd      rc=0   pass=39  fail=0   skip=0  15s
+ipv6       rc=0   pass=53  fail=0   skip=0  83s
+sqmd       rc=0   pass=43  fail=0   skip=0  27s
+upnpd      rc=0   pass=70  fail=0   skip=0  27s
+deployvpn  rc=0   pass=29  fail=0   skip=0  123s
+leftovers: 0
+
+# total: 397 PASS, 0 FAIL, 0 SKIP. Mac: cargo test --workspace 817 passed / 0 failed; clippy clean (Mac + aarch64).

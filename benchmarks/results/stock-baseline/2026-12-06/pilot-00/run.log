@@ -1,0 +1,8 @@
+17:30:20 results -> /home/arduino/rustino-bench/results/2026-12-06-pilot phases=['ipcload'] pilot=True
+17:30:21 phase ipcload
+17:30:26   load started: 4 threads, max temp 48.7 C
+17:30:56   ipc loaded trial 1 done
+17:31:24   ipc loaded trial 2 done
+17:31:52   ipc loaded trial 3 done
+17:31:52   load stopped (rc=-15); leftover burn processes: none
+17:31:52 done; container removed

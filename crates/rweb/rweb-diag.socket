@@ -1,0 +1,20 @@
+# rweb-diag.socket: the Diagnostics page's helper. rweb (LAN only, no raw sockets) connects here;
+# with Accept=yes systemd starts one rweb-diag@.service per connection, the connection as its
+# stdin and stdout. Deploy with rweb (sudo deploy web): /usr/local/bin/rweb-diag, this file and
+# rweb-diag@.service to /etc/systemd/system/, then: sudo systemctl enable --now rweb-diag.socket
+
+[Unit]
+Description=rweb: diagnostics helper socket (ping, traceroute, DNS lookup, check internet)
+
+[Socket]
+ListenStream=/run/rweb-diag.sock
+# rweb runs as a dynamic user, so the socket cannot belong to it. Anyone local may connect: the
+# helper runs as its own dynamic user with only CAP_NET_RAW and runs fixed pings and lookups,
+# which any local user can do anyway (ping is not privileged on this board).
+SocketMode=0666
+Accept=yes
+# one run at a time from the page; a few more so a stuck one cannot block the next
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

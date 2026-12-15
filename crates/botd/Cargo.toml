@@ -1,0 +1,36 @@
+[package]
+name = "botd"
+version = "0.1.0"
+description = "OSSC router bot: Discord + Telegram (notifications and read-only commands; outbound only, unprivileged)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Single-threaded runtime: the gateway socket, REST requests, timers, SIGTERM.
+tokio = { workspace = true, features = ["signal"] }
+# /etc/rustino/discordd.toml (same versions as routerd, apd, wgd, alertd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# Gateway frames, REST bodies, the status files. raw_value: dispatch payloads stay unparsed
+# unless they are an interaction (GUILD_CREATE can be large).
+serde_json = { version = "1", features = ["raw_value"] }
+# TLS with ring (already built for wgd/rrouter; no aws-lc, no cmake) and Mozilla's roots compiled
+# in (no system CA files). The provider is passed in code (src/net.rs).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+# The gateway WebSocket, over our own TLS stream (only the client handshake; no connect/TLS
+# features of its own).
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# REST: HTTP/1.1 client connections only (no pool, no h2), over the same TLS config.
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+# `--check-config`: the bot user id is the first (base64) part of the token.
+base64 = "0.22"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["signal", "test-util"] }

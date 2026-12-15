@@ -1,0 +1,14 @@
+[package]
+name = "netbench"
+version = "0.1.0"
+description = "DNS latency and load benchmark for the UNO Q router (compares dnsmasq with routerd), plus mDNS test queries"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# std only (plus socket2 for raw ICMPv6 in the IPv6 test upstream, Linux): the tool must not
+# depend on what it measures, so it never uses the router crates' codecs.
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+socket2 = { version = "0.6", features = ["all"] }

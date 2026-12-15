@@ -1,0 +1,30 @@
+17:52:41 stack=stock-baseline run=run-02 -> /home/arduino/rustino-bench/results/stock-baseline/2026-12-06/run-02 phases=['snapshot', 'footprint', 'coldstart', 'ipc', 'compute', 'ipcload'] pilot=False
+17:52:47   cooldown[run-start]: 48.4 C -> 45.9 C in 5.0 s (reached=True)
+17:52:48 phase snapshot
+17:52:51 snapshot written
+17:52:51 phase footprint
+17:54:06   footprint rust-host: 2072 kB rss, pss 708 kB
+17:54:51   footprint rust-docker: 2068 kB rss, pss 1472 kB
+17:55:38   footprint python-docker: 44756 kB rss, pss 44052 kB
+17:55:38 footprint written
+17:55:38 phase coldstart
+17:58:32   coldstart trial 1 done
+18:01:24   coldstart trial 2 done
+18:04:18   coldstart trial 3 done
+18:04:18 phase ipc
+18:06:38   ipc idle trial 1 done
+18:08:59   ipc idle trial 2 done
+18:11:22   ipc idle trial 3 done
+18:11:27   cooldown[before-compute]: 50.6 C -> 44.0 C in 5.0 s (reached=True)
+18:11:27 phase compute
+18:11:45   compute trial 1 done
+18:12:04   compute trial 2 done
+18:12:22   compute trial 3 done
+18:12:22   cooldown[before-ipcload]: 45.9 C -> 45.6 C in 0.0 s (reached=True)
+18:12:22 phase ipcload
+18:12:27   load started: 4 threads, max temp 55.9 C
+18:14:48   ipc loaded trial 1 done
+18:17:05   ipc loaded trial 2 done
+18:19:25   ipc loaded trial 3 done
+18:19:25   load stopped (rc=-15); leftover burn processes: none
+18:19:26 done (complete); container removed

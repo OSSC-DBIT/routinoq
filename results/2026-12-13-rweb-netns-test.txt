@@ -1,0 +1,28 @@
+# system/tests/rweb-netns-test.sh on the board (unprivileged user+net namespace), rweb with fixture status files, 2026-12-13
+PASS  rweb check-config
+PASS  first run: page says to run 'rweb passwd'
+PASS  rweb passwd wrote a hash ($argon2id$...)
+PASS  password not stored in clear text
+PASS  foreign Host header refused (DNS rebinding guard)
+PASS  Host router.lan accepted
+PASS  pages need a login (303 to /login)
+PASS  Content-Security-Policy header
+PASS  X-Frame-Options DENY
+PASS  wrong password -> 401
+PASS  right password -> session cookie
+PASS  session cookie is HttpOnly
+PASS  clients page lists the DHCP client
+PASS  hostile hostname escaped
+PASS  hostile hostname shown escaped
+PASS  hostile SSID escaped on overview
+PASS  all pages render with partial status files
+PASS  POST without CSRF token -> 403
+PASS  CSRF token present in forms
+PASS  adblock change queued for 'rweb apply' (001797184016-6898d75f.json )
+PASS  queued routerd config: [dns.blocking] enabled = true, lans = [lan, guest]
+PASS  5 failures -> 429 even with the right password
+PASS  other client's session unaffected by the lockout
+      rweb RSS: 23024 kB
+== 0 failure(s)
+
+# Re-run 2026-12-13 ~23:45 UTC after the test scripts moved into their own PID namespace (no leaked processes): 23/23 PASS, 0 FAIL.

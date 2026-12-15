@@ -1,0 +1,68 @@
+# system/tests/deploy-vpn-test.sh on the board, 2026-12-14 ~00:30 UTC: the real `deploy vpn`,
+# `deploy firewall-commit` and `deploy vpn-off` (staged ~/bin/stage/deploy), run as fake root in
+# user + net + mount + pid namespaces. Temporary directories were mounted over /usr/local/bin,
+# /etc/systemd/system and /etc/rustino; systemctl/journalctl were stubs that start the real wgd the way
+# wgd.service does (ExecStartPre check, key as the credential wg-key). Real rfw + nftables of the namespace.
+# Not covered: wgd.service's own systemd sandbox (capabilities, DevicePolicy, SystemCallFilter).
+PASS  sandbox: committed firewall without the vpn zone
+      |    wrote /etc/rustino/wireguard.toml from wireguard.toml.example
+      |    new private key in /etc/rustino/wg.key (0600)
+      | ok: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers
+      | private key /etc/rustino/wg.key: ok, public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | ok: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers
+      | private key /tmp/tmp.JAhVu5B0pu/creds/wg-key: ok, public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | info: wgd ready in 2.9 ms: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers on wg0; public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | wg0              UNKNOWN        10.44.0.1/24 fe80::d0ba:90bb:6fca:2475/64 
+      | config ok (/etc/rustino/firewall.toml): 4 zones, 4 forwardings, 12 rules, 0 port forwards
+      |   zone lan    wlan0                  input accept forward accept
+      |   zone guest  wlan0g                 input reject forward reject isolated
+      |   zone wan    usb0,enx*              input reject forward reject masq
+      |   zone vpn    wg0                    input accept forward reject
+      | nft -c: ruleset accepted by the kernel
+      |    added the vpn zone + Allow-WireGuard to /etc/rustino/firewall.toml (previous: firewall.toml.prev)
+      | == firewall: loading the vpn zone with a 120 s automatic rollback
+      | rfw: firewall applied (/etc/rustino/firewall.toml). It rolls back in 120 s unless confirmed.
+      |      Open a NEW ssh session to the board and run: sudo rfw confirm
+      | NOW: from a NEW ssh session run:  sudo deploy firewall-commit   (missed it? run  sudo deploy vpn  again)
+      | == VPN up. Add a device: sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr], then sudo systemctl reload wgd
+PASS  deploy vpn exits 0
+PASS  wgd installed (same as staged)
+PASS  wgd.service installed (same as staged)
+PASS  wireguard.toml installed from the example
+PASS  wg.key created, mode 0600
+PASS    and it is a valid key (wgd pubkey)
+PASS  wgd started from the unit's credential and is up (wg0)
+PASS  deploy enabled wgd.service
+PASS  vpn zone added to firewall.toml once
+PASS  firewall.toml.prev is the old file
+PASS  running firewall now has the vpn zone
+PASS  rfw reports a pending rollback
+PASS  deploy told how to commit
+PASS  no commit: the vpn rules roll back by themselves (after 119 s)
+PASS    back to the previous firewall (table still there)
+      | ok: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers
+      | private key /etc/rustino/wg.key: ok, public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | ok: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers
+      | private key /tmp/tmp.JAhVu5B0pu/creds/wg-key: ok, public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | info: wgd ready in 2.8 ms: wg0 10.44.0.1/24 port 51820 mtu 1420, 0 peers on wg0; public key wtOHP375KhyrK4kP+9u+r698z4bdICRs2+3beeZQZ3E=
+      | wg0              UNKNOWN        10.44.0.1/24 fe80::ea48:c1a6:7167:46e8/64 
+      |    firewall.toml already has the vpn zone
+      | == firewall: loading the vpn zone with a 120 s automatic rollback
+      | rfw: firewall applied (/etc/rustino/firewall.toml). It rolls back in 120 s unless confirmed.
+      |      Open a NEW ssh session to the board and run: sudo rfw confirm
+      | NOW: from a NEW ssh session run:  sudo deploy firewall-commit   (missed it? run  sudo deploy vpn  again)
+      | == VPN up. Add a device: sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr], then sudo systemctl reload wgd
+PASS  deploy vpn (again) exits 0
+PASS    says the file already has the zone
+PASS    zone still listed once
+PASS    re-applied: vpn rules running again
+PASS    kept the existing key
+PASS    wgd restarted and up
+PASS  deploy firewall-commit exits 0
+PASS    no rollback pending any more
+PASS    vpn rules stay
+PASS    rfw.service enabled
+PASS  deploy vpn-off exits 0
+PASS    wgd stopped, wg0 gone (after 0 s)
+PASS    disabled
+== 0 failure(s)

@@ -1,0 +1,54 @@
+# SQM kernel modules + sqmd/upnpd board suites, 2026-12-14 ~16:40 UTC
+# Arduino's kernel 7.2.11-arduino1+ has NET_SCHED=y but no sch_cake/fq_codel/htb, ifb, cls_matchall/u32 (only ingress, mirred, flower, basic, cbs, etf, mqprio, taprio).
+# Built from arduino/linux-qcom f56a3e0c99c6 with system/kmods/kmods (same headers/compiler as ath.ko); installed in /lib/modules/7.2.11-arduino1+/updates/kmods; ifb patched ingress-only (no CONFIG_NET_REDIRECT).
+sch_cake       file: /lib/modules/7.2.11-arduino1+/updates/kmods/sch_cake.ko loaded: yes
+sch_fq_codel   file: /lib/modules/7.2.11-arduino1+/updates/kmods/sch_fq_codel.ko loaded: yes
+sch_htb        file: /lib/modules/7.2.11-arduino1+/updates/kmods/sch_htb.ko loaded: yes
+cls_matchall   file: /lib/modules/7.2.11-arduino1+/updates/kmods/cls_matchall.ko loaded: yes
+ifb            file: /lib/modules/7.2.11-arduino1+/updates/kmods/ifb.ko loaded: yes
+
+kernel tainted: 4096
+
+PASS  sqmd --check-config sqm.toml
+PASS    a 5 kbit/s rate is refused
+PASS    an ifb name matching the WAN patterns is refused
+PASS  sqmd shapes usb0 (after 281 ms)
+PASS  status.json says active on usb0 (after 22 ms)
+PASS  cake is the root qdisc of usb0 (handle 5351:)
+PASS    bandwidth 20Mbit, as configured
+PASS    diffserv4 dual-srchost nat (per-host fairness behind NAT)
+PASS    nowash, no-ack-filter on upload
+PASS    rtt 100ms, ethernet framing: overhead 38 mpu 84
+PASS  ingress qdisc ffff: on usb0
+PASS    filter: redirect everything to ifb4wan (mirred)
+PASS    the filter is matchall (or u32 when the kernel has no cls_matchall)
+PASS  ifb4wan exists, is up, and carries sqmd's alias
+PASS    cake on ifb4wan: bandwidth 10Mbit
+PASS    download options: dual-dsthost nat wash ingress
+PASS  upload shaped: 18 Mbit/s for 12 MiB (configured 20; 10-23 accepted)
+PASS    ping during the upload stays low: 0 ms average (<= 30)
+PASS  download shaped through ifb4wan: 9 Mbit/s for 6 MiB (configured 10; 5-12 accepted)
+PASS    ping during the download stays low: 0 ms average (<= 30)
+PASS  status.json counts sent bytes on the upload side
+PASS  sqmd status prints the state and both directions
+PASS  the default route moved: sqmd follows to enx0a1b2c3d4e5f (after 1914 ms)
+PASS    root qdisc 5351: on enx0a1b2c3d4e5f (after 21 ms)
+PASS    and gone from usb0
+PASS    usb0 has no ingress qdisc any more
+PASS    the redirect to ifb4wan now comes from enx0a1b2c3d4e5f
+PASS    status.json names the new interface (after 15 ms)
+PASS  SIGHUP: the new upload rate (15Mbit) is applied (after 20 ms)
+PASS  someone deletes the root qdisc: sqmd puts it back (after 5012 ms)
+PASS  a broken config on reload is refused, the running one kept (after 15 ms)
+PASS    still shaping
+PASS  disabled by reload: shaping removed (after 19 ms)
+PASS    ifb4wan deleted
+PASS    status.json: disabled (after 15 ms)
+PASS  enabled again by reload (after 20 ms)
+PASS  SIGTERM: sqmd exits (after 281 ms)
+PASS    no sqmd qdisc left on enx0a1b2c3d4e5f
+PASS    ifb4wan removed
+PASS    status.json: stopped
+PASS  restarted (after 20 ms)
+PASS    SIGKILL leaves the qdisc behind
+PASS  the next start (disabled) removes the leftovers (after 26 ms)

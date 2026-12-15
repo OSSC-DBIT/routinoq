@@ -1,0 +1,51 @@
+# rweb-log@.service: one read of the journal for the web page's System log (started by
+# rweb-log.socket per connection). Reads one request line on stdin (a service from a fixed list,
+# a priority, a line count), runs journalctl with fixed options, writes the lines to stdout and
+# exits. A dynamic user in group systemd-journal (read-only journal access), no capabilities, no
+# network, no access to rweb's state or the configs. See crates/rweb/README.md, "System log".
+
+[Unit]
+Description=rweb: one journal read for the web page
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rweb-log --journalctl /usr/bin/journalctl
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=20
+
+DynamicUser=yes
+User=rweb-log
+SupplementaryGroups=systemd-journal
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+MemoryMax=64M
+TasksMax=8

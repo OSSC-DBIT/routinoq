@@ -1,0 +1,24 @@
+# Deployment of IPv6, SQM, UPnP (installed, off), Diagnostics/Backup/Band/SQM/UPnP pages; 2026-12-14 17:20-17:57 UTC (board on the Mac's USB-C)
+## firewall: migrated firewall.toml (ipv6 = true, IPv6 subnets on lan/guest, Allow-Guest-DHCPv6/ICMPv6), applied with 120 s rollback, committed from a new session
+## routerd: [ipv6] enabled; ULA fd4d:9e7e:a3ae::/48; default_router auto now requires a delegated prefix (fix: macOS sharing announces a ULA default route without IPv6 internet) -> router lifetime 0 on both LANs; ipv6-netns-test 55/55 after the fix
+## wand: [ipv6] enabled; WAN SLAAC fd84:3cb1:8986:3f44::/64 from the Mac, no PD
+## SQM line test (home, via Mac): down 100-152 Mbit/s, up 6 Mbit/s; sqmd cake 108000/5400 kbit
+ping 1.1.1.1 during an upload: SQM on  avg 40 ms (max 70); SQM off avg 313 ms (max 477)
+## reboot test 17:55:
+Startup finished in 4.473s (firmware) + 1.380s (loader) + 3.769s (kernel) + 15.350s (userspace) = 24.973s 
+failed units: 0
+rfw                active
+routerd            active
+apd                active
+wand               active
+rweb               active
+rweb-diag.socket   active
+mdnsd              active
+wgd                active
+alertd             active
+botd               active
+sqmd               active
+upnpd              inactive
+arduino-router     active
+AP up on ch 36 (5 GHz, 80 MHz; asked for 80 MHz) in 1161 ms since apd start, 19400 ms since boot
+guest AP up on ch 36 as ossc router guest (wlan0g 10.43.0.1/24) in 730 ms

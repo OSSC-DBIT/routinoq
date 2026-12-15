@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "stack": "stock-baseline",
+  "run_id": "run-02",
+  "date": "2026-12-06",
+  "pilot": false,
+  "status": "complete",
+  "started": "2026-12-06T17:52:41.833007",
+  "finished": "2026-12-06T18:19:26.021673",
+  "phases": [
+    "snapshot",
+    "footprint",
+    "coldstart",
+    "ipc",
+    "compute",
+    "ipcload"
+  ],
+  "config": {
+    "trials": 3,
+    "footprint_window_s": 30,
+    "coldstart_reps_exec": 30,
+    "coldstart_reps_run": 15,
+    "ipc_sizes": [
+      16,
+      64,
+      256,
+      4096,
+      65536
+    ],
+    "ipc_warmup": 100,
+    "ipc_iters": 5000,
+    "ipc_iters_64k": 2000,
+    "ipc_tput_calls": 4000,
+    "ipc_window": 32,
+    "compute_samples": 10000,
+    "compute_batches": 300,
+    "mcu_iters": 2000,
+    "mcu_warmup": 100,
+    "load_threads": 4,
+    "temp_abort_mc": 80000
+  },
+  "cli": {
+    "board": [
+      "run_board.py",
+      "--stack",
+      "stock-baseline",
+      "--run-id",
+      "run-02",
+      "--date",
+      "2026-12-06",
+      "--phases",
+      "snapshot,footprint,coldstart,ipc,compute,ipcload",
+      "--cooldown-max-c",
+      "46",
+      "--cooldown-max-secs",
+      "180",
+      "--provenance",
+      "/home/arduino/rustino-bench/staging/stock-baseline-2026-12-06-run-02-provenance.json"
+    ]
+  },
+  "board": {
+    "hostname": "OSSC",
+    "model": "Arduino UnoQ",
+    "kernel": "7.2.11-arduino1+",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "debian_version": "13.8",
+    "build_id": "20261109-806",
+    "glibc": "ldd (Debian GLIBC 2.41-12+deb13u5) 2.41",
+    "boot_time": "2026-12-06 17:25:03",
+    "governors": [
+      "schedutil"
+    ],
+    "running_services": [
+      "ModemManager.service",
+      "NetworkManager.service",
+      "accounts-daemon.service",
+      "adbd.service",
+      "arduino-app-cli.service",
+      "arduino-cloud-connector.service",
+      "arduino-router-serial.service",
+      "arduino-router.service",
+      "avahi-daemon.service",
+      "bluetooth.service",
+      "containerd.service",
+      "cron.service",
+      "dbus.service",
+      "docker.service",
+      "fwupd.service",
+      "getty@tty1.service",
+      "lightdm.service",
+      "polkit.service",
+      "rmtfs.service",
+      "rtkit-daemon.service",
+      "serial-getty@ttyMSM0.service",
+      "ssh.service",
+      "systemd-journald.service",
+      "systemd-logind.service",
+      "systemd-timesyncd.service",
+      "systemd-udevd.service",
+      "thermald.service",
+      "tqftpserv.service",
+      "udisks2.service",
+      "upower.service",
+      "urm.service",
+      "user@1000.service",
+      "user@103.service",
+      "wpa_supplicant.service"
+    ],
+    "router_cmdline": "/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready /usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1",
+    "router_version": "\"0.11.0\"",
+    "app_lab_apps": "{\n  \"apps\": [\n    {\n      \"id\": \"dXNlcjpzdXJ5YWdyaWQtZWRnZQ\",\n      \"name\": \"SuryaGrid Edge\",\n      \"description\": \"Solar forecast and DSM penalty advisor for solar plants. Serves a web app on the local network.\",\n      \"icon\": \"\u2600\ufe0f\",\n      \"status\": \"stopped\",\n      \"example\": false,\n      \"default\": false,\n      \"release\": false\n    }\n  ],\n  \"brokenApps\": []\n}",
+    "docker_image": "ghcr.io/arduino/app-bricks/python-apps-base:0.13.2",
+    "docker_image_id": "sha256:b1ba2f153b3bbe8fce526372bb90676159580baca760e810d31eae02b761122f"
+  },
+  "board_binaries": {
+    "unoq-agent": "6701cccbe68554c21d0c4fc79074501c0d0606a38a3b9e72905ef6a927cdbe8a",
+    "run_board.py": "4c1da88530f3a0fc9f774e7e52bd3c6af2657df19bae2e622ca5b8c735722031",
+    "stock_bench.py": "a86b75b2fa1de44c368dd29e1242978a4ea2426927426a9d370bfb16b719f166"
+  },
+  "thermal": {
+    "start_mc": 49300,
+    "peak_mc": 71200,
+    "peak_zone": "cpuss1-thermal",
+    "end_mc": 65300,
+    "abort_mc": 80000,
+    "cooldown_target_c": 46.0,
+    "cooldown_cap_s": 180,
+    "cooldowns": [
+      {
+        "gate": "run-start",
+        "start_mc": 48400,
+        "end_mc": 45900,
+        "waited_s": 5.0,
+        "target_c": 46.0,
+        "cap_s": 180,
+        "reached": true
+      },
+      {
+        "gate": "before-compute",
+        "start_mc": 50600,
+        "end_mc": 44000,
+        "waited_s": 5.0,
+        "target_c": 46.0,
+        "cap_s": 180,
+        "reached": true
+      },
+      {
+        "gate": "before-ipcload",
+        "start_mc": 45900,
+        "end_mc": 45600,
+        "waited_s": 0.0,
+        "target_c": 46.0,
+        "cap_s": 180,
+        "reached": true
+      }
+    ]
+  },
+  "freqs_start": {
+    "cpu0": 2016000,
+    "cpu1": 2016000,
+    "cpu2": 2016000,
+    "cpu3": 2016000
+  },
+  "freqs_end": {
+    "cpu0": 1305600,
+    "cpu1": 1305600,
+    "cpu2": 1305600,
+    "cpu3": 1305600
+  },
+  "phase_times": [
+    {
+      "phase": "snapshot",
+      "seconds": 3.2
+    },
+    {
+      "phase": "footprint",
+      "seconds": 167.4
+    },
+    {
+      "phase": "coldstart",
+      "seconds": 520.2
+    },
+    {
+      "phase": "ipc",
+      "seconds": 423.6
+    },
+    {
+      "phase": "compute",
+      "seconds": 55.5
+    },
+    {
+      "phase": "ipcload",
+      "seconds": 422.8
+    }
+  ],
+  "provenance_mac": {
+    "mac_time": "2026-12-06T23:22:38.443812+05:30",
+    "cli": [
+      "benchmarks/suite/run.sh",
+      "--stack",
+      "stock-baseline",
+      "--run-id",
+      "run-02",
+      "--date",
+      "2026-12-06"
+    ],
+    "git_head": "none (no commits)",
+    "git_dirty": true,
+    "harness_tree_sha256": "fa139589101109ba8d7296bb70fe2fec393ea8032166c75bd134416af106ab65",
+    "harness_files": 25,
+    "unoq_agent_sha256": "6701cccbe68554c21d0c4fc79074501c0d0606a38a3b9e72905ef6a927cdbe8a",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo_zigbuild": "cargo-zigbuild 0.24.1",
+    "zig": "0.17.1"
+  }
+}

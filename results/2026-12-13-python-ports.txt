@@ -1,0 +1,12 @@
+# Python -> Rust ports of the board tools, verified on the board (live, same boot), 2026-12-13
+tool                     Rust port           output check                                   run time on the board
+system/debloat-plan.py   crates/pkgplan      identical package sets + sizes (fixtures a-d;   4.33-4.40 s -> 0.39 s (11x)
+                                             live: 0 / 20 pkgs 39 MB / 17 pkgs 379 MB)
+system/boot-drivers.py   bootprof drivers    byte-identical to the Python output             1.10 s -> 0.85 s (journalctl dominates)
+system/boot-report       bootprof report     identical + 2 new lines (WAN carrier, WAN up)   (bash; ported too)
+system/wifi-caps.py      crates/wifictl      (in progress)                                    0.15 s (Python)
+Binary sizes (aarch64, stripped): bootprof 585,912 B, pkgplan 511,704 B. Tests: 20 pass; clippy -D warnings clean.
+pkgplan reads /var/lib/apt/lists like apt (archive Priority/Section/Installed-Size override dpkg status:
+e.g. whiptail is "important" in the archive, "optional" in status).
+Python on the board afterwards: python3-apt, python-apt-common, iso-codes, distro-info-data (~25 MB) can go;
+python3 itself stays while docker.io -> criu -> python3-pycriu -> python3-protobuf -> python3 is installed.

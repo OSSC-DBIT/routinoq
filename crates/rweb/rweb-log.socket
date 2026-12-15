@@ -1,0 +1,20 @@
+# rweb-log.socket: the System log page's helper. rweb connects here; with Accept=yes systemd
+# starts one rweb-log@.service per connection, the connection as its stdin and stdout. Deploy with
+# rweb (sudo deploy web): /usr/local/bin/rweb-log, this file and rweb-log@.service to
+# /etc/systemd/system/, the group rweb-logs, then: sudo systemctl enable --now rweb-log.socket
+
+[Unit]
+Description=rweb: system log helper socket (journal, read-only)
+
+[Socket]
+ListenStream=/run/rweb-log.sock
+# The journal is not for every local user: only the group rweb-logs may connect, and rweb.service
+# gets it as a supplementary group (deploy web creates it: groupadd --system rweb-logs).
+SocketUser=root
+SocketGroup=rweb-logs
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

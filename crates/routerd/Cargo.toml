@@ -1,0 +1,20 @@
+[package]
+name = "routerd"
+version = "0.1.0"
+description = "LAN-side router daemon for the Arduino UNO Q: DHCPv4 server and caching DNS forwarder (replaces dnsmasq)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["signal"] }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+socket2 = { version = "0.6", features = ["all"] }
+getrandom = "0.3"
+# reads wand's /run/wand/state.json (the delegated IPv6 prefix)
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# rtnetlink: the router's IPv6 LAN addresses and the IPv6 default route check
+nl80211 = { path = "../nl80211" }

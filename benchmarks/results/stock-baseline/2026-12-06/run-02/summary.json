@@ -1,0 +1,1418 @@
+{
+  "lat": {
+    "rust|host|idle|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 49.84,
+      "mean_us": 76.53,
+      "p50_us": 72.61,
+      "p90_us": 96.56,
+      "p95_us": 119.85,
+      "p99_us": 152.45,
+      "p999_us": 289.85,
+      "max_us": 943.35,
+      "stdev_us": 22.87,
+      "hz": 13066.6,
+      "trial_p50_us": {
+        "1": 63.28,
+        "2": 72.4,
+        "3": 86.62
+      }
+    },
+    "rust|docker|idle|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 46.88,
+      "mean_us": 64.14,
+      "p50_us": 61.56,
+      "p90_us": 65.99,
+      "p95_us": 71.93,
+      "p99_us": 114.48,
+      "p999_us": 356.83,
+      "max_us": 1006.38,
+      "stdev_us": 18.41,
+      "hz": 15590.4,
+      "trial_p50_us": {
+        "1": 61.25,
+        "2": 61.98,
+        "3": 61.36
+      }
+    },
+    "python|docker|idle|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 313.6,
+      "mean_us": 1351.11,
+      "p50_us": 1392.99,
+      "p90_us": 1532.89,
+      "p95_us": 1569.66,
+      "p99_us": 1662.48,
+      "p999_us": 1948.99,
+      "max_us": 3964.29,
+      "stdev_us": 180.42,
+      "hz": 740.1,
+      "trial_p50_us": {
+        "1": 1398.31,
+        "2": 1376.9,
+        "3": 1400.59
+      }
+    },
+    "rust|host|idle|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 119.38,
+      "mean_us": 478.7,
+      "p50_us": 379.28,
+      "p90_us": 912.57,
+      "p95_us": 984.86,
+      "p99_us": 1272.63,
+      "p999_us": 1489.46,
+      "max_us": 2889.0,
+      "stdev_us": 276.0,
+      "hz": 2089.0,
+      "trial_p50_us": {
+        "1": 268.44,
+        "2": 509.75,
+        "3": 390.63
+      }
+    },
+    "rust|docker|idle|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 111.51,
+      "mean_us": 484.42,
+      "p50_us": 393.08,
+      "p90_us": 934.34,
+      "p95_us": 1042.94,
+      "p99_us": 1295.02,
+      "p999_us": 1430.71,
+      "max_us": 2186.59,
+      "stdev_us": 295.09,
+      "hz": 2064.3,
+      "trial_p50_us": {
+        "1": 393.55,
+        "2": 298.6,
+        "3": 526.47
+      }
+    },
+    "python|docker|idle|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 598.13,
+      "mean_us": 2004.27,
+      "p50_us": 2035.29,
+      "p90_us": 2400.05,
+      "p95_us": 2453.84,
+      "p99_us": 2547.24,
+      "p999_us": 2779.21,
+      "max_us": 4494.34,
+      "stdev_us": 323.85,
+      "hz": 498.9,
+      "trial_p50_us": {
+        "1": 2033.22,
+        "2": 2033.79,
+        "3": 2040.76
+      }
+    },
+    "rust|host|idle|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 121.72,
+      "mean_us": 442.07,
+      "p50_us": 326.36,
+      "p90_us": 785.22,
+      "p95_us": 927.73,
+      "p99_us": 1231.74,
+      "p999_us": 1413.47,
+      "max_us": 2043.64,
+      "stdev_us": 249.02,
+      "hz": 2262.1,
+      "trial_p50_us": {
+        "1": 521.31,
+        "2": 285.53,
+        "3": 289.07
+      }
+    },
+    "rust|docker|idle|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 115.21,
+      "mean_us": 489.38,
+      "p50_us": 409.64,
+      "p90_us": 935.95,
+      "p95_us": 1006.12,
+      "p99_us": 1281.54,
+      "p999_us": 1463.25,
+      "max_us": 4880.55,
+      "stdev_us": 296.3,
+      "hz": 2043.4,
+      "trial_p50_us": {
+        "1": 394.69,
+        "2": 554.38,
+        "3": 284.59
+      }
+    },
+    "python|docker|idle|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 602.2,
+      "mean_us": 2026.4,
+      "p50_us": 2058.06,
+      "p90_us": 2407.64,
+      "p95_us": 2459.83,
+      "p99_us": 2565.09,
+      "p999_us": 2793.16,
+      "max_us": 4883.92,
+      "stdev_us": 313.07,
+      "hz": 493.5,
+      "trial_p50_us": {
+        "1": 2055.51,
+        "2": 2075.71,
+        "3": 2043.99
+      }
+    },
+    "rust|host|idle|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 140.99,
+      "mean_us": 542.76,
+      "p50_us": 476.88,
+      "p90_us": 946.16,
+      "p95_us": 1048.97,
+      "p99_us": 1321.74,
+      "p999_us": 1473.68,
+      "max_us": 3546.84,
+      "stdev_us": 282.79,
+      "hz": 1842.4,
+      "trial_p50_us": {
+        "1": 534.54,
+        "2": 319.07,
+        "3": 592.4
+      }
+    },
+    "rust|docker|idle|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 116.51,
+      "mean_us": 425.4,
+      "p50_us": 299.43,
+      "p90_us": 856.37,
+      "p95_us": 979.03,
+      "p99_us": 1268.3,
+      "p999_us": 1445.24,
+      "max_us": 2121.19,
+      "stdev_us": 279.97,
+      "hz": 2350.7,
+      "trial_p50_us": {
+        "1": 264.85,
+        "2": 311.83,
+        "3": 363.49
+      }
+    },
+    "python|docker|idle|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 519.07,
+      "mean_us": 2063.42,
+      "p50_us": 2100.04,
+      "p90_us": 2437.13,
+      "p95_us": 2491.03,
+      "p99_us": 2609.43,
+      "p999_us": 2892.23,
+      "max_us": 4900.81,
+      "stdev_us": 315.46,
+      "hz": 484.6,
+      "trial_p50_us": {
+        "1": 2085.67,
+        "2": 2103.11,
+        "3": 2112.84
+      }
+    },
+    "rust|host|idle|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 172.45,
+      "mean_us": 1028.41,
+      "p50_us": 1094.49,
+      "p90_us": 1412.63,
+      "p95_us": 1490.65,
+      "p99_us": 1652.42,
+      "p999_us": 2405.24,
+      "max_us": 4036.05,
+      "stdev_us": 320.43,
+      "hz": 972.4,
+      "trial_p50_us": {
+        "1": 1000.12,
+        "2": 1107.83,
+        "3": 1110.22
+      }
+    },
+    "rust|docker|idle|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 175.89,
+      "mean_us": 948.48,
+      "p50_us": 1008.03,
+      "p90_us": 1416.27,
+      "p95_us": 1501.54,
+      "p99_us": 1663.99,
+      "p999_us": 2255.19,
+      "max_us": 3090.0,
+      "stdev_us": 386.31,
+      "hz": 1054.3,
+      "trial_p50_us": {
+        "1": 941.22,
+        "2": 923.14,
+        "3": 1129.08
+      }
+    },
+    "python|docker|idle|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 593.66,
+      "mean_us": 2465.42,
+      "p50_us": 2513.42,
+      "p90_us": 2739.37,
+      "p95_us": 2791.65,
+      "p99_us": 2917.64,
+      "p999_us": 3737.25,
+      "max_us": 4297.88,
+      "stdev_us": 268.4,
+      "hz": 405.6,
+      "trial_p50_us": {
+        "1": 2506.19,
+        "2": 2520.2,
+        "3": 2514.41
+      }
+    },
+    "rust|host|idle|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 969.24,
+      "mean_us": 2301.83,
+      "p50_us": 2284.36,
+      "p90_us": 2620.82,
+      "p95_us": 2797.76,
+      "p99_us": 3646.37,
+      "p999_us": 4303.47,
+      "max_us": 4611.02,
+      "stdev_us": 359.72,
+      "hz": 434.4,
+      "trial_p50_us": {
+        "1": 2275.51,
+        "2": 2289.88,
+        "3": 2287.79
+      }
+    },
+    "rust|docker|idle|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 897.83,
+      "mean_us": 2316.81,
+      "p50_us": 2313.94,
+      "p90_us": 2647.22,
+      "p95_us": 2795.82,
+      "p99_us": 3607.24,
+      "p999_us": 4302.11,
+      "max_us": 5122.73,
+      "stdev_us": 363.42,
+      "hz": 431.6,
+      "trial_p50_us": {
+        "1": 2280.77,
+        "2": 2330.51,
+        "3": 2322.69
+      }
+    },
+    "python|docker|idle|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 2825.51,
+      "mean_us": 4072.22,
+      "p50_us": 4059.48,
+      "p90_us": 4401.42,
+      "p95_us": 4552.51,
+      "p99_us": 5492.17,
+      "p999_us": 6354.21,
+      "max_us": 7572.64,
+      "stdev_us": 374.3,
+      "hz": 245.6,
+      "trial_p50_us": {
+        "1": 3931.32,
+        "2": 4101.57,
+        "3": 4113.18
+      }
+    },
+    "rust|host|loaded|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 57.08,
+      "mean_us": 223.31,
+      "p50_us": 84.95,
+      "p90_us": 346.04,
+      "p95_us": 548.75,
+      "p99_us": 3461.53,
+      "p999_us": 5627.71,
+      "max_us": 10092.52,
+      "stdev_us": 531.76,
+      "hz": 4478.1,
+      "trial_p50_us": {
+        "1": 75.83,
+        "2": 77.92,
+        "3": 268.54
+      }
+    },
+    "rust|docker|loaded|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 59.32,
+      "mean_us": 149.38,
+      "p50_us": 76.41,
+      "p90_us": 121.09,
+      "p95_us": 161.25,
+      "p99_us": 3303.29,
+      "p999_us": 5371.7,
+      "max_us": 7636.24,
+      "stdev_us": 481.73,
+      "hz": 6694.4,
+      "trial_p50_us": {
+        "1": 77.97,
+        "2": 76.56,
+        "3": 75.68
+      }
+    },
+    "python|docker|loaded|version|0": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 663.69,
+      "mean_us": 1519.43,
+      "p50_us": 1016.03,
+      "p90_us": 3485.3,
+      "p95_us": 4892.15,
+      "p99_us": 6708.87,
+      "p999_us": 9329.98,
+      "max_us": 10734.08,
+      "stdev_us": 1339.24,
+      "hz": 658.1,
+      "trial_p50_us": {
+        "1": 996.86,
+        "2": 1063.9,
+        "3": 983.54
+      }
+    },
+    "rust|host|loaded|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 126.87,
+      "mean_us": 611.32,
+      "p50_us": 267.08,
+      "p90_us": 939.52,
+      "p95_us": 2230.96,
+      "p99_us": 4867.62,
+      "p999_us": 7627.18,
+      "max_us": 12260.51,
+      "stdev_us": 888.5,
+      "hz": 1635.8,
+      "trial_p50_us": {
+        "1": 244.27,
+        "2": 517.44,
+        "3": 238.28
+      }
+    },
+    "rust|docker|loaded|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 133.9,
+      "mean_us": 482.43,
+      "p50_us": 242.45,
+      "p90_us": 531.35,
+      "p95_us": 2557.43,
+      "p99_us": 4942.44,
+      "p999_us": 6672.58,
+      "max_us": 12601.78,
+      "stdev_us": 902.03,
+      "hz": 2072.8,
+      "trial_p50_us": {
+        "1": 224.74,
+        "2": 238.7,
+        "3": 252.13
+      }
+    },
+    "python|docker|loaded|echo|16": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 807.18,
+      "mean_us": 2117.93,
+      "p50_us": 1426.56,
+      "p90_us": 4687.27,
+      "p95_us": 5784.28,
+      "p99_us": 7964.59,
+      "p999_us": 10553.14,
+      "max_us": 13855.87,
+      "stdev_us": 1606.73,
+      "hz": 472.2,
+      "trial_p50_us": {
+        "1": 1392.27,
+        "2": 1479.99,
+        "3": 1410.2
+      }
+    },
+    "rust|host|loaded|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 135.42,
+      "mean_us": 570.57,
+      "p50_us": 248.7,
+      "p90_us": 923.75,
+      "p95_us": 2569.42,
+      "p99_us": 5094.25,
+      "p999_us": 8063.8,
+      "max_us": 13797.35,
+      "stdev_us": 941.19,
+      "hz": 1752.6,
+      "trial_p50_us": {
+        "1": 228.02,
+        "2": 245.31,
+        "3": 339.74
+      }
+    },
+    "rust|docker|loaded|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 149.69,
+      "mean_us": 629.05,
+      "p50_us": 303.75,
+      "p90_us": 862.55,
+      "p95_us": 3083.82,
+      "p99_us": 5599.67,
+      "p999_us": 8565.15,
+      "max_us": 12246.94,
+      "stdev_us": 1033.35,
+      "hz": 1589.7,
+      "trial_p50_us": {
+        "1": 248.64,
+        "2": 429.06,
+        "3": 258.33
+      }
+    },
+    "python|docker|loaded|echo|64": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 778.06,
+      "mean_us": 2215.66,
+      "p50_us": 1464.51,
+      "p90_us": 4863.56,
+      "p95_us": 5905.5,
+      "p99_us": 8115.99,
+      "p999_us": 10904.3,
+      "max_us": 12044.65,
+      "stdev_us": 1658.57,
+      "hz": 451.3,
+      "trial_p50_us": {
+        "1": 1448.89,
+        "2": 1439.47,
+        "3": 1496.14
+      }
+    },
+    "rust|host|loaded|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 149.84,
+      "mean_us": 646.61,
+      "p50_us": 281.61,
+      "p90_us": 1009.73,
+      "p95_us": 3133.74,
+      "p99_us": 5420.46,
+      "p999_us": 8258.44,
+      "max_us": 12076.58,
+      "stdev_us": 1034.44,
+      "hz": 1546.5,
+      "trial_p50_us": {
+        "1": 382.34,
+        "2": 278.96,
+        "3": 265.68
+      }
+    },
+    "rust|docker|loaded|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 171.4,
+      "mean_us": 635.16,
+      "p50_us": 272.24,
+      "p90_us": 1069.41,
+      "p95_us": 3259.42,
+      "p99_us": 5437.39,
+      "p999_us": 7643.42,
+      "max_us": 11887.21,
+      "stdev_us": 1027.46,
+      "hz": 1574.4,
+      "trial_p50_us": {
+        "1": 353.9,
+        "2": 263.07,
+        "3": 262.76
+      }
+    },
+    "python|docker|loaded|echo|256": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 924.53,
+      "mean_us": 2288.03,
+      "p50_us": 1524.73,
+      "p90_us": 4987.15,
+      "p95_us": 6082.31,
+      "p99_us": 8295.57,
+      "p999_us": 11032.36,
+      "max_us": 14996.09,
+      "stdev_us": 1693.35,
+      "hz": 437.1,
+      "trial_p50_us": {
+        "1": 1514.15,
+        "2": 1502.23,
+        "3": 1579.89
+      }
+    },
+    "rust|host|loaded|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 270.15,
+      "mean_us": 1097.75,
+      "p50_us": 742.6,
+      "p90_us": 1885.2,
+      "p95_us": 3996.96,
+      "p99_us": 6117.17,
+      "p999_us": 9641.96,
+      "max_us": 12200.56,
+      "stdev_us": 1197.46,
+      "hz": 911.0,
+      "trial_p50_us": {
+        "1": 769.05,
+        "2": 434.84,
+        "3": 1074.74
+      }
+    },
+    "rust|docker|loaded|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 296.19,
+      "mean_us": 1009.37,
+      "p50_us": 579.63,
+      "p90_us": 2614.15,
+      "p95_us": 4137.35,
+      "p99_us": 6169.47,
+      "p999_us": 8896.41,
+      "max_us": 14431.74,
+      "stdev_us": 1251.67,
+      "hz": 990.7,
+      "trial_p50_us": {
+        "1": 704.47,
+        "2": 461.25,
+        "3": 619.89
+      }
+    },
+    "python|docker|loaded|echo|4096": {
+      "n": 15000,
+      "errors": 0,
+      "min_us": 954.21,
+      "mean_us": 2795.19,
+      "p50_us": 1897.48,
+      "p90_us": 5737.7,
+      "p95_us": 6869.67,
+      "p99_us": 8929.09,
+      "p999_us": 11151.97,
+      "max_us": 15310.94,
+      "stdev_us": 1832.51,
+      "hz": 357.8,
+      "trial_p50_us": {
+        "1": 2015.45,
+        "2": 1754.68,
+        "3": 1991.51
+      }
+    },
+    "rust|host|loaded|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 1146.55,
+      "mean_us": 3295.41,
+      "p50_us": 2435.78,
+      "p90_us": 6530.46,
+      "p95_us": 7611.47,
+      "p99_us": 10290.63,
+      "p999_us": 15332.37,
+      "max_us": 17826.58,
+      "stdev_us": 2121.13,
+      "hz": 303.5,
+      "trial_p50_us": {
+        "1": 2155.92,
+        "2": 2587.33,
+        "3": 2372.29
+      }
+    },
+    "rust|docker|loaded|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 1193.06,
+      "mean_us": 3318.21,
+      "p50_us": 2310.88,
+      "p90_us": 6724.7,
+      "p95_us": 7637.95,
+      "p99_us": 10000.83,
+      "p999_us": 14443.41,
+      "max_us": 18012.04,
+      "stdev_us": 2166.44,
+      "hz": 301.4,
+      "trial_p50_us": {
+        "1": 2452.58,
+        "2": 2205.3,
+        "3": 2267.29
+      }
+    },
+    "python|docker|loaded|echo|65536": {
+      "n": 6000,
+      "errors": 0,
+      "min_us": 2030.51,
+      "mean_us": 5161.23,
+      "p50_us": 4242.53,
+      "p90_us": 8710.86,
+      "p95_us": 9776.01,
+      "p99_us": 12376.64,
+      "p999_us": 14970.6,
+      "max_us": 17995.8,
+      "stdev_us": 2415.73,
+      "hz": 193.8,
+      "trial_p50_us": {
+        "1": 4426.0,
+        "2": 4163.78,
+        "3": 4214.47
+      }
+    }
+  },
+  "client_cpu_us_per_call": {
+    "rust|host|idle|version|0": 48.85,
+    "rust|docker|idle|version|0": 42.21,
+    "python|docker|idle|version|0": 851.3,
+    "rust|host|idle|echo|16": 114.1,
+    "rust|docker|idle|echo|16": 115.64,
+    "python|docker|idle|echo|16": 988.87,
+    "rust|host|idle|echo|64": 102.5,
+    "rust|docker|idle|echo|64": 116.4,
+    "python|docker|idle|echo|64": 992.0,
+    "rust|host|idle|echo|256": 125.17,
+    "rust|docker|idle|echo|256": 103.6,
+    "python|docker|idle|echo|256": 1010.99,
+    "rust|host|idle|echo|4096": 214.48,
+    "rust|docker|idle|echo|4096": 212.22,
+    "python|docker|idle|echo|4096": 1144.19,
+    "rust|host|idle|echo|65536": 559.13,
+    "rust|docker|idle|echo|65536": 574.66,
+    "python|docker|idle|echo|65536": 2056.22,
+    "rust|host|loaded|version|0": 88.48,
+    "rust|docker|loaded|version|0": 66.04,
+    "python|docker|loaded|version|0": 922.36,
+    "rust|host|loaded|echo|16": 122.65,
+    "rust|docker|loaded|echo|16": 102.02,
+    "python|docker|loaded|echo|16": 1040.53,
+    "rust|host|loaded|echo|64": 111.98,
+    "rust|docker|loaded|echo|64": 123.06,
+    "python|docker|loaded|echo|64": 1067.18,
+    "rust|host|loaded|echo|256": 125.89,
+    "rust|docker|loaded|echo|256": 118.24,
+    "python|docker|loaded|echo|256": 1080.2,
+    "rust|host|loaded|echo|4096": 205.23,
+    "rust|docker|loaded|echo|4096": 181.37,
+    "python|docker|loaded|echo|4096": 1225.33,
+    "rust|host|loaded|echo|65536": 536.89,
+    "rust|docker|loaded|echo|65536": 526.69,
+    "python|docker|loaded|echo|65536": 1973.3
+  },
+  "router_cpu_us_per_call": {
+    "rust|host|idle|version|0": 70.59,
+    "rust|docker|idle|version|0": 58.82,
+    "python|docker|idle|version|0": 415.03,
+    "rust|host|idle|echo|16": 348.37,
+    "rust|docker|idle|echo|16": 337.91,
+    "python|docker|idle|echo|16": 757.52,
+    "rust|host|idle|echo|64": 317.65,
+    "rust|docker|idle|echo|64": 346.41,
+    "python|docker|idle|echo|64": 764.71,
+    "rust|host|idle|echo|256": 383.01,
+    "rust|docker|idle|echo|256": 304.58,
+    "python|docker|idle|echo|256": 785.62,
+    "rust|host|idle|echo|4096": 683.01,
+    "rust|docker|idle|echo|4096": 635.95,
+    "python|docker|idle|echo|4096": 971.9,
+    "rust|host|idle|echo|65536": 1746.03,
+    "rust|docker|idle|echo|65536": 1715.87,
+    "python|docker|idle|echo|65536": 1904.76,
+    "rust|host|loaded|version|0": 125.49,
+    "rust|docker|loaded|version|0": 85.62,
+    "python|docker|loaded|version|0": 411.11,
+    "rust|host|loaded|echo|16": 339.22,
+    "rust|docker|loaded|echo|16": 262.75,
+    "python|docker|loaded|echo|16": 664.71,
+    "rust|host|loaded|echo|64": 309.15,
+    "rust|docker|loaded|echo|64": 323.53,
+    "python|docker|loaded|echo|64": 677.78,
+    "rust|host|loaded|echo|256": 332.68,
+    "rust|docker|loaded|echo|256": 326.14,
+    "python|docker|loaded|echo|256": 716.99,
+    "rust|host|loaded|echo|4096": 577.78,
+    "rust|docker|loaded|echo|4096": 520.92,
+    "python|docker|loaded|echo|4096": 924.84,
+    "rust|host|loaded|echo|65536": 1631.75,
+    "rust|docker|loaded|echo|65536": 1609.52,
+    "python|docker|loaded|echo|65536": 1846.03
+  },
+  "tput": {
+    "rust|host|idle|version|0": {
+      "calls_per_s_median": 31431.2,
+      "calls_per_s_trials": [
+        28989.7,
+        31878.5,
+        31431.2
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 30.56,
+      "MBps_each_way": 0.0
+    },
+    "rust|docker|idle|version|0": {
+      "calls_per_s_median": 31962.4,
+      "calls_per_s_trials": [
+        31957.2,
+        31962.4,
+        32020.4
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 29.59,
+      "MBps_each_way": 0.0
+    },
+    "python|docker|idle|version|0": {
+      "calls_per_s_median": 1786.4,
+      "calls_per_s_trials": [
+        1786.4,
+        1781.3,
+        1895.7
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 599.96,
+      "MBps_each_way": 0.0
+    },
+    "rust|host|idle|echo|16": {
+      "calls_per_s_median": 19233.4,
+      "calls_per_s_trials": [
+        19233.4,
+        19012.2,
+        20761.7
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 25.84,
+      "MBps_each_way": 0.31
+    },
+    "rust|docker|idle|echo|16": {
+      "calls_per_s_median": 19909.0,
+      "calls_per_s_trials": [
+        19909.0,
+        18585.9,
+        20150.4
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 26.96,
+      "MBps_each_way": 0.32
+    },
+    "python|docker|idle|echo|16": {
+      "calls_per_s_median": 2595.1,
+      "calls_per_s_trials": [
+        2553.9,
+        2603.1,
+        2595.1
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 404.81,
+      "MBps_each_way": 0.04
+    },
+    "rust|host|idle|echo|64": {
+      "calls_per_s_median": 20131.1,
+      "calls_per_s_trials": [
+        20131.1,
+        18476.1,
+        20937.6
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 26.48,
+      "MBps_each_way": 1.29
+    },
+    "rust|docker|idle|echo|64": {
+      "calls_per_s_median": 20295.6,
+      "calls_per_s_trials": [
+        19065.9,
+        20908.8,
+        20295.6
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 26.67,
+      "MBps_each_way": 1.3
+    },
+    "python|docker|idle|echo|64": {
+      "calls_per_s_median": 2557.6,
+      "calls_per_s_trials": [
+        2526.5,
+        2557.6,
+        2568.8
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 409.55,
+      "MBps_each_way": 0.16
+    },
+    "rust|host|idle|echo|256": {
+      "calls_per_s_median": 17344.2,
+      "calls_per_s_trials": [
+        17830.1,
+        17344.2,
+        16499.8
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 28.07,
+      "MBps_each_way": 4.44
+    },
+    "rust|docker|idle|echo|256": {
+      "calls_per_s_median": 18385.3,
+      "calls_per_s_trials": [
+        18385.3,
+        17876.4,
+        18669.5
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 28.43,
+      "MBps_each_way": 4.71
+    },
+    "python|docker|idle|echo|256": {
+      "calls_per_s_median": 2467.8,
+      "calls_per_s_trials": [
+        2502.5,
+        2467.8,
+        2432.4
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 425.07,
+      "MBps_each_way": 0.63
+    },
+    "rust|host|idle|echo|4096": {
+      "calls_per_s_median": 12066.0,
+      "calls_per_s_trials": [
+        12182.1,
+        11800.2,
+        12066.0
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 43.57,
+      "MBps_each_way": 49.42
+    },
+    "rust|docker|idle|echo|4096": {
+      "calls_per_s_median": 12002.0,
+      "calls_per_s_trials": [
+        12030.6,
+        12002.0,
+        11936.2
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 45.03,
+      "MBps_each_way": 49.16
+    },
+    "python|docker|idle|echo|4096": {
+      "calls_per_s_median": 1624.9,
+      "calls_per_s_trials": [
+        1624.9,
+        1624.5,
+        1642.2
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 673.64,
+      "MBps_each_way": 6.66
+    },
+    "rust|host|idle|echo|65536": {
+      "calls_per_s_median": 1817.7,
+      "calls_per_s_trials": [
+        1807.5,
+        1824.6,
+        1817.7
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 307.64,
+      "MBps_each_way": 119.12
+    },
+    "rust|docker|idle|echo|65536": {
+      "calls_per_s_median": 1782.6,
+      "calls_per_s_trials": [
+        1815.9,
+        1771.7,
+        1782.6
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 312.54,
+      "MBps_each_way": 116.82
+    },
+    "python|docker|idle|echo|65536": {
+      "calls_per_s_median": 711.8,
+      "calls_per_s_trials": [
+        711.7,
+        711.8,
+        714.0
+      ],
+      "errors": 0,
+      "cpu_us_per_call": 1590.45,
+      "MBps_each_way": 46.65
+    }
+  },
+  "compute": {
+    "python|docker|idle|compute-numpy|10000": {
+      "n": 900,
+      "errors": 0,
+      "min_us": 18258.99,
+      "mean_us": 19499.35,
+      "p50_us": 19561.51,
+      "p90_us": 20086.46,
+      "p95_us": 20261.57,
+      "p99_us": 20945.48,
+      "p999_us": 23178.9,
+      "max_us": 23178.9,
+      "stdev_us": 545.39,
+      "hz": 51.3,
+      "trial_p50_us": {
+        "1": 18925.67,
+        "2": 19628.33,
+        "3": 19738.57
+      }
+    },
+    "rust|host|idle|compute|10000": {
+      "n": 900,
+      "errors": 0,
+      "min_us": 529.84,
+      "mean_us": 604.02,
+      "p50_us": 596.45,
+      "p90_us": 681.68,
+      "p95_us": 707.3,
+      "p99_us": 824.65,
+      "p999_us": 896.84,
+      "max_us": 896.84,
+      "stdev_us": 61.69,
+      "hz": 1655.6,
+      "trial_p50_us": {
+        "1": 601.1,
+        "2": 594.8,
+        "3": 592.54
+      }
+    },
+    "rust|docker|idle|compute|10000": {
+      "n": 900,
+      "errors": 0,
+      "min_us": 529.85,
+      "mean_us": 590.15,
+      "p50_us": 596.41,
+      "p90_us": 663.39,
+      "p95_us": 690.95,
+      "p99_us": 736.88,
+      "p999_us": 929.02,
+      "max_us": 929.02,
+      "stdev_us": 53.77,
+      "hz": 1694.5,
+      "trial_p50_us": {
+        "1": 598.55,
+        "2": 592.4,
+        "3": 600.84
+      }
+    },
+    "python|docker|idle|compute-pure|10000": {
+      "n": 900,
+      "errors": 0,
+      "min_us": 32017.92,
+      "mean_us": 32713.18,
+      "p50_us": 32700.58,
+      "p90_us": 33088.61,
+      "p95_us": 33243.09,
+      "p99_us": 33632.57,
+      "p999_us": 33927.78,
+      "max_us": 33927.78,
+      "stdev_us": 305.7,
+      "hz": 30.6,
+      "trial_p50_us": {
+        "1": 32587.67,
+        "2": 32606.1,
+        "3": 32860.53
+      }
+    }
+  },
+  "compute_meta": {
+    "python|docker|compute-numpy": {
+      "cpu_pct": 98.4,
+      "maxrss_kb": 29708,
+      "anomalies": [
+        10
+      ],
+      "checksums": [
+        200225.321434
+      ],
+      "msgpack_bytes": [
+        90040
+      ]
+    },
+    "rust|host|compute": {
+      "cpu_pct": 98.6,
+      "maxrss_kb": 2544,
+      "anomalies": [
+        10
+      ],
+      "checksums": [
+        200225.321434
+      ],
+      "msgpack_bytes": [
+        90040
+      ]
+    },
+    "rust|docker|compute": {
+      "cpu_pct": 98.5,
+      "maxrss_kb": 2548,
+      "anomalies": [
+        10
+      ],
+      "checksums": [
+        200225.321434
+      ],
+      "msgpack_bytes": [
+        90040
+      ]
+    },
+    "python|docker|compute-pure": {
+      "cpu_pct": 99.5,
+      "maxrss_kb": 13204,
+      "anomalies": [
+        10
+      ],
+      "checksums": [
+        200225.321434
+      ],
+      "msgpack_bytes": [
+        90040
+      ]
+    }
+  },
+  "coldstart": {
+    "rust|docker-exec|idle|coldstart|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 174698.33,
+      "mean_us": 189158.46,
+      "p50_us": 189091.47,
+      "p90_us": 193612.43,
+      "p95_us": 195500.73,
+      "p99_us": 202930.79,
+      "p999_us": 202930.79,
+      "max_us": 202930.79,
+      "stdev_us": 4069.59,
+      "hz": 5.3,
+      "trial_p50_us": {
+        "1": 189872.1,
+        "2": 187727.82,
+        "3": 187649.96
+      }
+    },
+    "python|docker-exec|idle|coldstart|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 1373661.84,
+      "mean_us": 1598373.59,
+      "p50_us": 1609741.93,
+      "p90_us": 1625919.57,
+      "p95_us": 1627741.59,
+      "p99_us": 1639717.16,
+      "p999_us": 1639717.16,
+      "max_us": 1639717.16,
+      "stdev_us": 51834.99,
+      "hz": 0.6,
+      "trial_p50_us": {
+        "1": 1609774.71,
+        "2": 1610805.27,
+        "3": 1603658.19
+      }
+    },
+    "control|docker-exec|idle|exec-true|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 179504.4,
+      "mean_us": 187164.93,
+      "p50_us": 187269.88,
+      "p90_us": 192235.39,
+      "p95_us": 194004.18,
+      "p99_us": 200518.45,
+      "p999_us": 200518.45,
+      "max_us": 200518.45,
+      "stdev_us": 4137.35,
+      "hz": 5.3,
+      "trial_p50_us": {
+        "1": 187188.31,
+        "2": 188359.58,
+        "3": 186230.9
+      }
+    },
+    "python|docker-exec|idle|python-noop|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 262189.04,
+      "mean_us": 272309.48,
+      "p50_us": 272175.68,
+      "p90_us": 278641.05,
+      "p95_us": 281090.93,
+      "p99_us": 282879.96,
+      "p999_us": 282879.96,
+      "max_us": 282879.96,
+      "stdev_us": 4545.23,
+      "hz": 3.7,
+      "trial_p50_us": {
+        "1": 272844.63,
+        "2": 272142.7,
+        "3": 271549.43
+      }
+    },
+    "python|docker-exec|idle|python-import-bridge|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 1558972.07,
+      "mean_us": 1594941.29,
+      "p50_us": 1597643.11,
+      "p90_us": 1609983.12,
+      "p95_us": 1612224.43,
+      "p99_us": 1615813.98,
+      "p999_us": 1615813.98,
+      "max_us": 1615813.98,
+      "stdev_us": 12576.71,
+      "hz": 0.6,
+      "trial_p50_us": {
+        "1": 1600672.78,
+        "2": 1594683.49,
+        "3": 1597585.32
+      }
+    },
+    "rust|docker-run|idle|coldstart|0": {
+      "n": 45,
+      "errors": 0,
+      "min_us": 742320.41,
+      "mean_us": 800720.83,
+      "p50_us": 805030.51,
+      "p90_us": 827409.25,
+      "p95_us": 830632.75,
+      "p99_us": 834722.43,
+      "p999_us": 834722.43,
+      "max_us": 834722.43,
+      "stdev_us": 22585.18,
+      "hz": 1.2,
+      "trial_p50_us": {
+        "1": 811132.38,
+        "2": 789605.75,
+        "3": 803045.62
+      }
+    },
+    "python|docker-run|idle|coldstart|0": {
+      "n": 45,
+      "errors": 0,
+      "min_us": 2240051.06,
+      "mean_us": 2289872.2,
+      "p50_us": 2284413.2,
+      "p90_us": 2319715.88,
+      "p95_us": 2326385.58,
+      "p99_us": 2339229.18,
+      "p999_us": 2339229.18,
+      "max_us": 2339229.18,
+      "stdev_us": 22617.06,
+      "hz": 0.4,
+      "trial_p50_us": {
+        "1": 2307570.68,
+        "2": 2277325.94,
+        "3": 2284413.2
+      }
+    },
+    "control|docker-run|idle|run-true|0": {
+      "n": 45,
+      "errors": 0,
+      "min_us": 662490.52,
+      "mean_us": 772097.91,
+      "p50_us": 785406.41,
+      "p90_us": 816749.77,
+      "p95_us": 822351.8,
+      "p99_us": 838970.76,
+      "p999_us": 838970.76,
+      "max_us": 838970.76,
+      "stdev_us": 47311.2,
+      "hz": 1.3,
+      "trial_p50_us": {
+        "1": 802774.47,
+        "2": 702349.84,
+        "3": 785354.54
+      }
+    },
+    "rust|host|idle|coldstart|0": {
+      "n": 90,
+      "errors": 0,
+      "min_us": 3671.32,
+      "mean_us": 4908.04,
+      "p50_us": 4869.86,
+      "p90_us": 5754.23,
+      "p95_us": 5897.28,
+      "p99_us": 7944.94,
+      "p999_us": 7944.94,
+      "max_us": 7944.94,
+      "stdev_us": 709.86,
+      "hz": 203.7,
+      "trial_p50_us": {
+        "1": 4872.93,
+        "2": 4170.46,
+        "3": 5369.3
+      }
+    }
+  },
+  "mcu_states_first_last": [],
+  "mcu_result_bytes": [],
+  "uart_calc": {},
+  "runs_nonzero_rc": [
+    {
+      "event": "load-stopped",
+      "rc": -15,
+      "leftover": "",
+      "temps": {
+        "mapss-thermal": 65600,
+        "video-thermal": 64300,
+        "wlan-thermal": 61200,
+        "cpuss0-thermal": 66500,
+        "cpuss1-thermal": 67100,
+        "mdm0-thermal": 61500,
+        "mdm1-thermal": 62100,
+        "gpu-thermal": 62100,
+        "hm-center-thermal": 65000,
+        "camera-thermal": 62100
+      },
+      "burn_stdout": ""
+    }
+  ],
+  "events": [
+    {
+      "event": "cooldown",
+      "gate": "run-start",
+      "start_mc": 48400,
+      "end_mc": 45900,
+      "waited_s": 5.0,
+      "target_c": 46.0,
+      "cap_s": 180,
+      "reached": true
+    },
+    {
+      "event": "start",
+      "phases": [
+        "snapshot",
+        "footprint",
+        "coldstart",
+        "ipc",
+        "compute",
+        "ipcload"
+      ],
+      "pilot": false,
+      "temps": {
+        "mapss-thermal": 45600,
+        "video-thermal": 45000,
+        "wlan-thermal": 44300,
+        "cpuss0-thermal": 45000,
+        "cpuss1-thermal": 45300,
+        "mdm0-thermal": 43700,
+        "mdm1-thermal": 44600,
+        "gpu-thermal": 44300,
+        "hm-center-thermal": 45300,
+        "camera-thermal": 44600
+      },
+      "freqs": {
+        "cpu0": 864000,
+        "cpu1": 864000,
+        "cpu2": 864000,
+        "cpu3": 864000
+      },
+      "loadavg": "2.54 2.14 1.88 1/325 12373"
+    },
+    {
+      "event": "cooldown",
+      "gate": "before-compute",
+      "start_mc": 50600,
+      "end_mc": 44000,
+      "waited_s": 5.0,
+      "target_c": 46.0,
+      "cap_s": 180,
+      "reached": true
+    },
+    {
+      "event": "cooldown",
+      "gate": "before-ipcload",
+      "start_mc": 45900,
+      "end_mc": 45600,
+      "waited_s": 0.0,
+      "target_c": 46.0,
+      "cap_s": 180,
+      "reached": true
+    },
+    {
+      "event": "load-started",
+      "temps": {
+        "mapss-thermal": 51500,
+        "video-thermal": 50000,
+        "wlan-thermal": 46800,
+        "cpuss0-thermal": 55600,
+        "cpuss1-thermal": 55900,
+        "mdm0-thermal": 47100,
+        "mdm1-thermal": 48100,
+        "gpu-thermal": 48100,
+        "hm-center-thermal": 50600,
+        "camera-thermal": 47800
+      },
+      "freqs": {
+        "cpu0": 2016000,
+        "cpu1": 2016000,
+        "cpu2": 2016000,
+        "cpu3": 2016000
+      },
+      "loadavg": "1.72 1.60 1.55 5/341 38136"
+    },
+    {
+      "event": "load-stopped",
+      "rc": -15,
+      "leftover": "",
+      "temps": {
+        "mapss-thermal": 65600,
+        "video-thermal": 64300,
+        "wlan-thermal": 61200,
+        "cpuss0-thermal": 66500,
+        "cpuss1-thermal": 67100,
+        "mdm0-thermal": 61500,
+        "mdm1-thermal": 62100,
+        "gpu-thermal": 62100,
+        "hm-center-thermal": 65000,
+        "camera-thermal": 62100
+      },
+      "burn_stdout": ""
+    },
+    {
+      "event": "end",
+      "temps": {
+        "mapss-thermal": 64300,
+        "video-thermal": 63400,
+        "wlan-thermal": 60600,
+        "cpuss0-thermal": 65300,
+        "cpuss1-thermal": 65600,
+        "mdm0-thermal": 61200,
+        "mdm1-thermal": 61500,
+        "gpu-thermal": 61500,
+        "hm-center-thermal": 64000,
+        "camera-thermal": 61500
+      },
+      "freqs": {
+        "cpu0": 1305600,
+        "cpu1": 1305600,
+        "cpu2": 1305600,
+        "cpu3": 1305600
+      },
+      "loadavg": "5.59 4.65 3.06 4/322 39224",
+      "leftover_containers": ""
+    }
+  ]
+}

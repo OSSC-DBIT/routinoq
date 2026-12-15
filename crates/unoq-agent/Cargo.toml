@@ -1,0 +1,17 @@
+[package]
+name = "unoq-agent"
+version = "0.1.0"
+description = "Linux-side Rust agent for the Arduino UNO Q: MessagePack-RPC client of arduino-router"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+unoq-proto = { path = "../unoq-proto" }
+tokio = { workspace = true }
+rmpv = { workspace = true }
+rmp = { workspace = true }
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

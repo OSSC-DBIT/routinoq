@@ -1,0 +1,14 @@
+[package]
+name = "unoq-proto"
+version = "0.1.0"
+description = "no_std MessagePack-RPC framing shared by the UNO Q Linux agent and STM32 firmware"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rmp = { workspace = true }
+heapless = { workspace = true }
+
+[dev-dependencies]
+rmpv = { workspace = true }

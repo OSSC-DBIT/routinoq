@@ -1,0 +1,49 @@
+# /etc/rustino/sqm.toml: smart queue management (sqmd), the OpenWrt sqm-scripts equivalent.
+# Keeps latency low while the link is busy: cake (or htb + fq_codel when the kernel has no cake)
+# shapes uploads on the WAN interface and downloads through an ifb device, a little below the
+# link's real speed, so the queue builds here (where cake manages it) and not in the server or modem.
+# Apply changes: sudo systemctl reload sqmd   (check first: sqmd --check-config /etc/rustino/sqm.toml)
+
+# Off until it is switched on from the web page (or here).
+enabled = false
+
+# Interfaces that can be the WAN. The active one is the one holding the default route (lowest
+# metric), followed when it changes (wand failover usb0 <-> USB Ethernet).
+wan_interfaces = ["usb0", "enx*"]
+
+# kbit/s, about 90 % of what a speed test measures through this router (measured 2026-12:
+# 85 Mbit/s down, 250 Mbit/s up). 0 = do not shape that direction.
+download_kbit = 76500
+upload_kbit = 225000
+
+# "cake", or "fq_codel" for htb + fq_codel (sqm-scripts' simple.qos). With "cake" sqmd falls back
+# to htb + fq_codel by itself when the kernel has no sch_cake, and says so in its status.
+qdisc = "cake"
+
+# cake's priority tins from DSCP marks: besteffort (piece_of_cake: one tin), diffserv3,
+# diffserv4 (layer_cake: bulk / best effort / video / voice), diffserv8, precedence.
+diffserv = "diffserv4"
+
+# Look up the real LAN hosts behind the NAT (needed for per-host fairness).
+nat = true
+# Share the bandwidth fairly between LAN hosts first, then between their flows
+# (dual-srchost on upload, dual-dsthost on download). false = cake's triple-isolate.
+per_host_fairness = true
+# Clear DSCP marks on downloads after cake has sorted them into tins (the internet's marks mean
+# nothing on the LAN).
+wash = true
+# Upload only: drop redundant TCP ACKs (useful when upload is much slower than download).
+# off | on | aggressive
+ack_filter = "off"
+
+# Per-packet framing overhead: "ethernet" (38 bytes: preamble, gap, FCS; mpu 84), "none"
+# (no compensation), "atm" or "ptm" (then also set overhead). overhead/mpu override the defaults.
+linklayer = "ethernet"
+# overhead = 38
+# mpu = 84
+
+# Expected round-trip time to most destinations, in ms (cake's default "internet" is 100).
+rtt_ms = 100
+
+# The ifb device created for download shaping (removed again when sqmd stops).
+ifb = "ifb4wan"

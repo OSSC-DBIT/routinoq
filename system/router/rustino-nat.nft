@@ -1,0 +1,18 @@
+#!/usr/sbin/nft -f
+# rustino router NAT and forwarding: LAN = wlan0 (10.42.0.0/24, the Wi-Fi AP), WAN = anything else
+# (the USB Ethernet enx*). Same behaviour as NetworkManager's "shared" mode, so the dnsmasq and
+# routerd runs differ only in the DHCP/DNS server. Packets are forwarded by the kernel either way.
+table ip rustino
+delete table ip rustino
+table ip rustino {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.42.0.0/24 ip daddr != 10.42.0.0/24 oifname != "wlan0" masquerade
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "wlan0" ip saddr != 10.42.0.0/24 drop comment "LAN anti-spoofing"
+		oifname "wlan0" ct state established,related accept
+		oifname "wlan0" drop comment "nothing enters the LAN unless it answers LAN traffic"
+	}
+}

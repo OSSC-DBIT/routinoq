@@ -1,0 +1,47 @@
+# system/tests/mdnsd-netns-test.sh on the board, 2026-12-14 ~04:40 UTC: mdnsd (Rust mDNS/DNS-SD responder, replaces avahi-daemon)
+# unprivileged user+net+pid namespaces, private sysfs. mdnsd 739,400 bytes stripped; 36 unit tests + netbench 7 on the Mac.
+# avahi-daemon today: 3,892 + 1,772 kB RSS (two processes).
+mdnsd: mdnsd 0.1.0   kernel: 7.2.11-arduino1+
+      wlan0: 10.42.0.1/24 fe80::e8ac:46ff:fed3:fcb0   wlan0g: 10.43.0.1/24
+PASS  mdnsd --check-config router.toml
+PASS  mdnsd --check-config rejects a bad config
+PASS  mdnsd probed and announced OSSC.local on wlan0/ipv4 (after 1095 ms)
+PASS    and on wlan0/ipv6 (after 15 ms)
+      info: wlan0/ipv4: OSSC.local is ours (10.42.0.1 fe80::e8ac:46ff:fed3:fcb0); announcing
+PASS  mdnsd does not use wlan0g (not configured)
+PASS  legacy query from the LAN: OSSC.local A 10.42.0.1, TTL capped at 10
+PASS    no cache-flush bit in the legacy reply
+PASS    names match without case: ossc.LOCAL
+PASS  a program on the router itself gets answers (multicast loopback)
+PASS  AAAA: the interface's link-local address fe80::e8ac:46ff:fed3:fcb0
+PASS  reverse PTR: 1.0.42.10.in-addr.arpa -> OSSC.local
+PASS  no answer for a name that is not ours
+PASS  DNS-SD: _services._dns-sd._udp lists _ssh._tcp and _http._tcp
+PASS  DNS-SD browse _ssh._tcp: instance "OSSC SSH" with SRV, TXT and address
+PASS    resolve "OSSC Web": SRV port 80
+PASS    and its TXT path=/
+PASS  QM query: multicast answer, TTL 120, cache-flush
+PASS  QU query: answered (unicast or multicast), TTL 120
+PASS  no answer on wlan0g (not in mdnsd's interfaces): legacy query
+PASS  no answer on wlan0g: QM query
+PASS  a query from an off-link source (192.0.2.7 on wlan0) is ignored (RFC 6762 §11)
+PASS  60 random datagrams and a self-pointing name: mdnsd still running
+PASS    and still answering
+PASS  new address 10.42.0.2 on wlan0 is probed and answered (after 1021 ms)
+PASS  removed address: goodbye (TTL 0) for OSSC.local A 10.42.0.2
+PASS    and answers no longer include 10.42.0.2 (after 27 ms)
+PASS    10.42.0.1 is still answered
+PASS  a second mdnsd named OSSC (on 10.42.0.105) renames itself to OSSC-2 (after 825 ms)
+PASS    and logs why: warn: OSSC.local is taken by another host; now using OSSC-2.local
+PASS    OSSC-2.local resolves to the second host
+PASS    its services follow the new name: "OSSC-2 SSH"
+PASS    OSSC.local still means the router (10.42.0.1)
+PASS    the router kept its name (no conflict in its log)
+PASS    second mdnsd stops on SIGTERM (after 13 ms)
+PASS    and says goodbye for OSSC-2.local (after 14 ms)
+      router mdnsd: VmHWM: 2428 kB VmRSS: 2428 kB Threads: 2 
+PASS  SIGTERM: mdnsd exits (after 13 ms)
+PASS  goodbye on stop: OSSC.local A 10.42.0.1 with TTL 0
+PASS    the log says so
+PASS    afterwards OSSC.local gets no answer
+== 0 failure(s)

@@ -1,0 +1,69 @@
+# Boot after stage B (boot-trim apply: console boot + extras off), board OSSC, boot 2026-12-13 02:24:09 (board clock)
+# Previous: results/2026-12-13-boot-stageA.txt (23.864 s); baseline 28.510 s
+## boot
+2026-12-13 02:24:09
+Startup finished in 4.466s (firmware) + 1.380s (loader) + 6.234s (kernel) + 10.559s (userspace) = 22.641s 
+multi-user.target reached after 10.410s in userspace.
+## default target: multi-user.target
+## checks
+router: active  router-serial: active  ssh: active  wifi: wlan0:connected
+MCU flag: present
+## boot-trim
+default target: multi-user.target
+UNIT                         AT BOOT
+ModemManager.service         disabled
+bluetooth.service            disabled
+blueman-mechanism.service    disabled
+udisks2.service              disabled
+accounts-daemon.service      disabled
+debos-grow-rootfs.service    disabled
+trim: applied (state in /var/lib/rustino/boot-trim.state)
+MCU loader flag: present
+## applab
+containerd.service disabled inactive
+docker.socket disabled inactive
+docker.service disabled inactive
+arduino-app-cli.service disabled inactive
+arduino-cloud-connector.service disabled inactive
+## failed units
+## lightdm: inactive  user@103: inactive
+## critical-chain
+
+multi-user.target @10.410s
+└─adbd.service @10.078s +315ms
+  └─network-online.target @10.062s
+    └─NetworkManager-wait-online.service @9.911s +122ms
+      └─NetworkManager.service @9.346s +541ms
+        └─dbus.service @8.825s +492ms
+          └─basic.target @8.747s
+            └─sockets.target @8.715s
+              └─systemd-hostnamed.socket @8.704s
+                └─sysinit.target @8.459s
+                  └─systemd-tmpfiles-setup.service @8.306s +103ms
+                    └─local-fs.target @8.218s
+                      └─boot-efi.mount @8.162s +46ms
+                        └─systemd-fsck@dev-disk-by\x2duuid-91F6\x2d6DBE.service @7.887s +257ms
+                          └─dev-disk-by\x2duuid-91F6\x2d6DBE.device @7.748s
+## blame top 20
+5.694s dev-mmcblk0p73.device
+3.134s user@1000.service
+1.610s systemd-udev-trigger.service
+1.036s networking.service
+ 628ms systemd-machine-id-commit.service
+ 599ms avahi-daemon.service
+ 541ms NetworkManager.service
+ 492ms dbus.service
+ 473ms wtmpdb-update-boot.service
+ 459ms thermald.service
+ 431ms kmod-static-nodes.service
+ 429ms run-lock.mount
+ 425ms dev-hugepages.mount
+ 424ms sys-kernel-debug.mount
+ 421ms modprobe@configfs.service
+ 414ms dev-mqueue.mount
+ 408ms modprobe@drm.service
+ 401ms tmp.mount
+ 384ms modprobe@fuse.service
+ 367ms systemd-fsck-root.service
+## mem
+Mem:            3667         195        3314           1         201        3472

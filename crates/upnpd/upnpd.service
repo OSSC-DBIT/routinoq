@@ -1,0 +1,76 @@
+# upnpd: UPnP IGD + NAT-PMP + PCP port forwarding for the UNO Q router's LAN; replaces miniupnpd.
+# Not installed anywhere yet. To deploy: binary -> /usr/local/bin/upnpd, this file ->
+# /etc/systemd/system/upnpd.service, config -> /etc/rustino/upnp.toml (0644, no secrets; the example
+# has enabled = false). rfw needs one forward rule for the mappings to work: crates/upnpd/README.md.
+
+[Unit]
+Description=upnpd UPnP IGD / NAT-PMP / PCP port forwarding (LAN only, secure mode)
+# Docs: crates/upnpd/README.md in the rustino repo
+# The mappings live in upnpd's own table (ip rustino_upnp); rfw's tables are never touched. upnpd
+# follows the LAN addresses and the active WAN itself (rtnetlink events) and waits for them.
+After=network.target rfw.service
+Wants=network.target
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/upnpd --check-config /etc/rustino/upnp.toml
+ExecStart=/usr/local/bin/upnpd --config /etc/rustino/upnp.toml
+# The web page writes upnp.toml (enabled, IGD version, protocols) and reloads. A reload starts
+# over: mappings are dropped (clients renew them), a bad config is refused and the running one kept.
+ExecReload=/bin/kill -HUP $MAINPID
+# SIGTERM sends SSDP byebyes and removes table ip rustino_upnp.
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=3
+
+RuntimeDirectory=upnpd
+RuntimeDirectoryMode=0755
+UMask=0022
+
+# A transient user. CAP_NET_ADMIN (passed on to /usr/sbin/nft, which it runs to load its table)
+# is the only capability: ports 1900, 5351 and 5000 are unprivileged, SO_BINDTODEVICE on a fresh
+# socket needs nothing (Linux >= 5.7), rtnetlink dumps and event groups are open to all users.
+DynamicUser=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# AF_INET: SSDP, HTTP, NAT-PMP/PCP; AF_NETLINK: addresses, routes, events, and nft's own socket;
+# AF_UNIX: the wake-up socket pair and the journal.
+RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Deliberately not set:
+#   SystemCallFilter=~@privileged   it runs /usr/sbin/nft, which must not fail on a filtered call
+#                         (rfw's unit, which also runs nft, uses @system-service alone)
+#   ProcSubset=pid        upnpd reads /proc/self/net/{tcp,udp}[6] to refuse external ports the
+#                         router itself listens on (and refuses every mapping if it cannot);
+#                         ProtectProc=invisible still hides other processes
+#   ProtectKernelModules  loading the table can make the kernel load nft_nat/nf_nat on demand
+#                         (rfw has usually loaded them already); upnpd and nft cannot load
+#                         modules themselves: CAP_SYS_MODULE is not in the bounding set
+#   PrivateNetwork        it serves the host's LAN interfaces
+
+# One thread, plus a short-lived nft process per mapping change.
+MemoryMax=48M
+TasksMax=8
+LimitNOFILE=128
+
+[Install]
+WantedBy=multi-user.target

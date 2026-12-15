@@ -1,0 +1,11 @@
+[package]
+name = "pkgplan"
+version = "0.1.0"
+description = "Read-only package cleanup planner for the UNO Q: apt's mark-and-sweep over /var/lib/dpkg/status (replaces system/debloat-plan.py)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# apt's NeverAutoRemove patterns are (POSIX extended) regular expressions on package names
+regex-lite = "0.1"

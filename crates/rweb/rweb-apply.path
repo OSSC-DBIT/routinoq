@@ -1,0 +1,12 @@
+# Starts rweb-apply.service whenever rweb queues a change. With DynamicUser=yes the state
+# directory /var/lib/rweb is a symlink to /var/lib/private/rweb; watch the real path.
+
+[Unit]
+Description=rweb: watch for changes queued from the web page
+
+[Path]
+DirectoryNotEmpty=/var/lib/private/rweb/pending
+Unit=rweb-apply.service
+
+[Install]
+WantedBy=paths.target

@@ -1,0 +1,78 @@
+# Router with routerd (Rust) replacing NM's dnsmasq: NM AP ipv4.method=manual, NAT+forwarding from
+# /etc/rustino/nat.nft (rustino-nat.service), routerd 0.1.0 (crates/routerd, 902,728-byte aarch64 binary).
+# Same AP, WAN, upstream (192.168.0.1) and netbench as results/2026-12-13-router-baseline-dnsmasq.txt.
+
+## Startup and DHCP
+routerd ready in 1.2 ms after exec (its own log); systemd start incl. --check-config ExecStartPre: 0.27 s
+Mac joined: INIT-REBOOT REQUEST -> ACK 10.42.0.105 (kept its address), hostname "mac" -> mac.lan
+Local names: router.lan -> 10.42.0.1, PTR 10.42.0.1 -> router.lan, mac.lan -> 10.42.0.105, unknown .lan -> NXDOMAIN
+Internet through the board from the Mac: HTTPS 200 in 0.69 s; traceroute 10.42.0.1 -> 192.168.0.1 -> ISP
+
+## DNS on the board itself (netbench aarch64 -> 10.42.0.1)
+dns-cached example.com: ok=2000 ms: min=0.070 p50=0.138 p90=0.146 p99=0.279 max=0.499 mean=0.138   (first test after idle; see A/B)
+dns-load conc=1: ok=138224 qps=13822 p50=0.067 p99=0.134   routerd cpu 5.41 s / 10.07 s wall (25.5k queries per CPU-second)
+dns-load conc=4: ok=496690 qps=49665 p50=0.075 p99=0.211   routerd cpu 7.45 s / 10.04 s wall (66.7k queries per CPU-second)
+routerd RSS 2292 KB (VmHWM 2292 KB). SoC temp 44.0 -> 50.6 C. NRestarts=0.
+
+## DNS from the Mac over the AP Wi-Fi
+dns-cached example.com: ok=500 ms: min=2.049 p50=2.603 p90=2.841 p99=3.325 max=103.939 mean=3.203
+dns-uncached *.example.com: ok=50 ms: min=27.063 p50=51.432 p90=460.071 p99=1109.457 mean=163.709 (upstream/ISP dominated)
+dns-load conc=16: ok=31897 qps=3189 p50=3.764 p99=103.753 (Wi-Fi bound)
+
+## versus dnsmasq (same day, same setup)
+                          dnsmasq      routerd     change
+max qps (conc=4)          37,628       49,665      +32%
+qps (conc=1)               9,116       13,822      +52%
+queries per CPU-second    47.2k        66.7k       +41%   (conc=4)
+RSS                       5952 KB      2292 KB     -61%
+cached latency p50        0.087 ms     0.138 ms    (unequal conditions; checked by system/router-ab)
+
+## Controlled A/B (system/router-ab, on the board, CPU warmed to 2016 MHz before each run), 2026-12-13 13:33 UTC
+# The run stopped after round 2 dnsmasq dns-cached (script bug: '| head -1' + pipefail = SIGPIPE exit; fixed).
+# router-ab 2026-12-13T13:33:50+00:00, rounds=2, netbench on the board -> 10.42.0.1
+### round 1
+== routerd (pid 2032) temp=46200 governor=schedutil
+cpu0 MHz after warm-up: 2016
+dns-cached example.com: ok=2000 ms: min=0.039 p50=0.044 p90=0.049 p99=0.135 max=0.584 mean=0.049 timeouts=0 bad=0
+dns-load example.com conc=1: ok=143820 qps=14381 ms: min=0.044 p50=0.066 p90=0.068 p99=0.127 max=0.683 mean=0.068 timeouts=0 bad=0
+  routerd cpu 5.510 s over 10.02 s wall
+dns-load example.com conc=4: ok=493552 qps=49351 ms: min=0.035 p50=0.076 p90=0.081 p99=0.233 max=4.001 mean=0.080 timeouts=0 bad=0
+  routerd cpu 7.460 s over 10.04 s wall
+VmHWM: 2320 kB VmRSS: 2320 kB
+== dnsmasq (pid 2569) temp=45600 governor=schedutil
+cpu0 MHz after warm-up: 2016
+dns-cached example.com: ok=2000 ms: min=0.043 p50=0.046 p90=0.050 p99=0.093 max=0.346 mean=0.049 timeouts=0 bad=0
+dns-load example.com conc=1: ok=118713 qps=11871 ms: min=0.043 p50=0.067 p90=0.101 p99=0.200 max=2.429 mean=0.082 timeouts=0 bad=0
+  dnsmasq cpu 5.230 s over 10.02 s wall
+dns-load example.com conc=4: ok=387447 qps=38738 ms: min=0.040 p50=0.097 p90=0.100 p99=0.296 max=1.212 mean=0.102 timeouts=0 bad=0
+  dnsmasq cpu 7.920 s over 10.03 s wall
+VmHWM: 5944 kB VmRSS: 5944 kB
+### round 2
+== routerd (pid 2800) temp=45900 governor=schedutil
+cpu0 MHz after warm-up: 2016
+dns-cached example.com: ok=2000 ms: min=0.042 p50=0.043 p90=0.045 p99=0.059 max=0.316 mean=0.045 timeouts=0 bad=0
+dns-load example.com conc=1: ok=145071 qps=14506 ms: min=0.043 p50=0.065 p90=0.068 p99=0.126 max=0.540 mean=0.067 timeouts=0 bad=0
+  routerd cpu 5.510 s over 10.02 s wall
+dns-load example.com conc=4: ok=498115 qps=49807 ms: min=0.034 p50=0.075 p90=0.080 p99=0.236 max=4.418 mean=0.079 timeouts=0 bad=0
+  routerd cpu 7.430 s over 10.04 s wall
+VmHWM: 2284 kB VmRSS: 2284 kB
+== dnsmasq (pid 2969) temp=46200 governor=schedutil
+cpu0 MHz after warm-up: 2016
+dns-cached example.com: ok=2000 ms: min=0.043 p50=0.045 p90=0.050 p99=0.087 max=0.320 mean=0.048 timeouts=0 bad=0
+dns-load example.com conc=1: ok=127615 qps=12761 ms: min=0.037 p50=0.067 p90=0.099 p99=0.234 max=4.028 mean=0.076 timeouts=0 bad=0
+  dnsmasq cpu 5.100 s over 10.02 s wall
+dns-load example.com conc=4: ok=386220 qps=38619 ms: min=0.038 p50=0.097 p90=0.100 p99=0.297 max=21.219 mean=0.102 timeouts=0 bad=0
+  dnsmasq cpu 7.890 s over 10.03 s wall
+VmHWM: 5948 kB VmRSS: 5948 kB
+
+## A/B summary (warm CPU; routerd = mean of 2 runs, dnsmasq = 1 run for load, 2 for cached)
+                              dnsmasq      routerd      change
+cached latency p50 (ms)       0.046/0.045  0.044/0.043  equal (the earlier 0.138 vs 0.087 was a cold-CPU artifact)
+qps, 1 in flight              11,871       14,444       +22%
+qps, 4 in flight              38,738       49,579       +28%
+queries per CPU-second (c=4)  48.9k        66.6k        +36%
+p99 at c=4 (ms)               0.296        0.233/0.236  better
+max at c=4 (ms)               1.212        4.001/4.418  worse: rare multi-ms stalls in routerd, to investigate
+RSS                           5944 KB      2320/2284 KB -61%
+AP downtime per swap: AP-DISABLED -> AP-ENABLED 29-30 s (NetworkManager's first re-activation attempt times out
+"802.1X supplicant took too long to authenticate", the retry succeeds). The Mac joined its home network meanwhile.

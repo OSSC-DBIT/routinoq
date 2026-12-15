@@ -1,0 +1,15 @@
+# /etc/routerd.toml for the UNO Q router (check: routerd --check-config /etc/routerd.toml)
+lan_interface = "wlan0"
+lan_address = "10.42.0.1/24"
+domain = "lan"
+router_name = "router"
+
+[dhcp]
+pool_start = "10.42.0.100"
+pool_end = "10.42.0.199"
+lease_seconds = 3600      # same as NetworkManager's dnsmasq, for a fair comparison
+
+[dns]
+upstreams = "resolv.conf" # what NetworkManager writes for the WAN (192.168.0.1 here), as dnsmasq uses
+cache_size = 2048
+timeout_ms = 1500

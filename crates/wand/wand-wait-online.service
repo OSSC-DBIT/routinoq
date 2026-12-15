@@ -1,0 +1,19 @@
+# Holds network-online.target until wand has an active WAN, or until no WAN with carrier is
+# still acquiring an address (a link that just appeared gets 5 s to show carrier). It does not
+# wait for links that do not exist yet: the USB gadget WAN (usb0) only appears after adbd starts,
+# and adbd.service is ordered After=network-online.target, so waiting for usb0 here would add the
+# whole timeout to every boot. Replaces NetworkManager-wait-online.service.
+
+[Unit]
+Description=Wait for wand to bring a WAN up
+Requires=wand.service
+After=wand.service
+Before=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wand wait-online --timeout 30
+RemainAfterExit=yes
+
+[Install]
+WantedBy=network-online.target

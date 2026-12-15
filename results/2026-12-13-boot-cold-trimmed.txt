@@ -1,0 +1,22 @@
+# Cold start (sudo halt, power cut, power on) of the trimmed setup (stage B, Docker off), 2026-12-13
+# Compare: stock cold starts, Wi-Fi chip ready @26.4-26.7 s, connected @33.4-33.6 s (results/2026-12-13-boot-report-5-boots.txt)
+previous boot ended: Reached target shutdown.target - System Shutdown. Reached target halt.target - System Halt. 
+boot 0: Startup finished in 4.465s (firmware) + 1.382s (loader) + 6.211s (kernel) + 10.546s (userspace) = 22.606s.
+  filesystems ready                 +8.1   @  20.2
+  modem DSP up (runs Wi-Fi fw)      +9.1   @  21.2
+  Wi-Fi firmware handshake          +9.8   @  21.8
+  Wi-Fi chip ready (wlan0)         +15.2   @  27.3
+  ssh listening                    +10.2   @  22.2
+  default target reached           +10.4   @  22.4
+  access point up                       -
+  Wi-Fi client connected           +22.6   @  34.6
+
+## checks
+router: active  ssh: active  default: multi-user.target
+MCU flag: present
+containerd.service disabled inactive
+docker.socket disabled inactive
+docker.service disabled inactive
+arduino-app-cli.service disabled inactive
+arduino-cloud-connector.service disabled inactive
+## failed

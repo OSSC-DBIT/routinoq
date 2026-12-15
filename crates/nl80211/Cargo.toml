@@ -1,0 +1,13 @@
+[package]
+name = "nl80211"
+version = "0.1.0"
+description = "Small generic-netlink / nl80211 / rtnetlink client for the UNO Q router (wifictl, apd)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# netlink sockets: socket/bind/setsockopt(NETLINK_ADD_MEMBERSHIP)/sendto/recv (rustix has no netlink membership option)
+libc = "0.2"

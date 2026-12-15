@@ -1,0 +1,52 @@
+# /etc/rustino/upnp.toml: automatic port forwarding (upnpd), the OpenWrt miniupnpd equivalent:
+# UPnP IGD (games, consoles, P2P apps), NAT-PMP and PCP (Apple devices, some apps).
+# Apply changes: sudo systemctl reload upnpd   (check first: upnpd --check-config /etc/rustino/upnp.toml)
+#
+# Always in "secure mode": a device can only forward ports to itself, never to another device or
+# to the router, only within the port ranges below, and every mapping expires (max_lease_s).
+
+# Off until it is switched on from the web page (or here).
+enabled = false
+
+# LAN interfaces to serve. Never the WAN; the guest network (wlan0g) only if you add it here (its
+# firewall zone would also have to let UDP 1900/5351 and the HTTP port in).
+interfaces = ["wlan0"]
+
+# Interfaces that can be the WAN; mappings follow the one holding the default route.
+wan_interfaces = ["usb0", "enx*"]
+
+# The UPnP description/control server on the LAN address (http://10.42.0.1:5000/rootDesc.xml).
+http_port = 5000
+# 1 = IGD v1 (works with every client; leases of 0 are capped), 2 = IGD v2 (AddAnyPortMapping).
+igd_version = 1
+upnp = true
+# NAT-PMP and PCP share UDP 5351.
+natpmp = true
+pcp = true
+
+# What GetExternalIPAddress / NAT-PMP / PCP report. Empty = the WAN interface's own address. This
+# router's WAN (10.55.0.x) sits behind the upstream server's NAT: mappings make LAN devices
+# reachable from the server's network, and from the internet only if the server forwards the same
+# ports to the router. Put the server's public address here only if it does.
+external_ip = ""
+
+# Limits
+max_mappings = 64
+max_per_client = 16
+# Leases are clamped to this range (PCP suggests at least 120 s; 0 = "permanent" becomes the max).
+min_lease_s = 120
+max_lease_s = 3600
+external_ports = "1024-65535"
+internal_ports = "1024-65535"
+# Never mapped, whatever the range (the router's own services; the HTTP port is added by itself).
+# Ports the router listens on (on 0.0.0.0 or the WAN address) are refused as well.
+deny_external_ports = [22, 53, 67, 68, 80, 123, 443, 546, 547, 1900, 5350, 5351, 5353, 51820]
+
+# Requests per second per device (SSDP, HTTP, NAT-PMP/PCP together), and the burst allowed.
+rate_limit_per_s = 10
+rate_limit_burst = 40
+
+# SSDP "alive" announcements every this many seconds (they are valid for 1800 s).
+notify_interval_s = 600
+friendly_name = "OSSC Router"
+# uuid_seed = ""   # default: /etc/machine-id, so the device keeps its identity across restarts

@@ -1,0 +1,22 @@
+# Debloat result (system/debloat apply system/debloat-list.txt), 2026-12-13
+# 720 packages purged (813 dpkg remove/purge steps), apt exit 0, dpkg --audit clean, /boot/efi unchanged,
+# both boot entries listed, MCU flag present. Old App Lab app folders deleted from /home/arduino before that.
+
+disk used          before        after
+/                  7.5 GB        5.2 GB
+/home/arduino      1.9 GB        0.6 GB
+total              9.4 GB        5.8 GB
+
+# First cold start afterwards (hub rewired: board USB-C -> hub upstream, charger -> hub PD, Ethernet -> home router)
+boot 0: Startup finished in 4.534s (firmware) + 1.382s (loader) + 3.978s (kernel) + 12.111s (userspace) = 22.007s.
+  filesystems ready                 +7.0   @  16.9
+  ssh listening                     +8.4   @  18.3
+  Ethernet carrier                 +12.2   @  18.1   (r8152, enx207bd51a908d, bound at +6.1)
+  Ethernet DHCP done (WAN up)      +15.7   @  21.6   (192.168.0.107)
+  default target reached           +12.0   @  21.9   (waits for network-online = Ethernet up; expected for a router)
+  Wi-Fi chip ready (wlan0)         +12.1   @  22.0
+  Wi-Fi client connected           +19.5   @  29.4
+USB-C data role: host. Memory in use at 3 min: 293 MB (free -m "used").
+Top RSS (KB): NetworkManager 21504, systemd(pid1/user) 14720/13540, udevd 12732, wpa_supplicant 12224, journald 12148,
+  sshd-session 10856, arduino-router 9852, thermald 9188, logind 8628, adbd 8516, rmtfs 8108, timesyncd 8024
+Removed tools worth remembering: lsusb (usbutils) and ethtool went with the list; reinstall if needed (small).

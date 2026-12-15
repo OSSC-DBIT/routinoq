@@ -1,0 +1,25 @@
+[package]
+name = "upnpd"
+version = "0.1.0"
+description = "UPnP IGD + NAT-PMP + PCP port forwarding for the UNO Q router (LAN only, secure mode, own nftables table); replaces miniupnpd"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/upnp.toml (same versions as routerd, apd, wgd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/upnpd/status.json (the status contract in docs/status-files.md)
+serde_json = "1"
+# rtnetlink route/address dump parsers (the active WAN, LAN addresses) and, on Linux, its socket
+# for dumps and link/address/route events. The SOAP/XML, SSDP, NAT-PMP and PCP code is our own,
+# std only (no XML crate: a small strict reader without DTDs or entity expansion).
+nl80211 = { path = "../nl80211" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Per-interface sockets: SO_BINDTODEVICE, SO_REUSEPORT, IP_MULTICAST_ALL, multicast joins by
+# ifindex (std has none of these). Same version as mdnsd and routerd.
+socket2 = { version = "0.6", features = ["all"] }
+# SIGTERM/SIGINT/SIGHUP -> flags plus a byte on the wake socket, without signal handlers of our own
+signal-hook = { version = "0.3", default-features = false }

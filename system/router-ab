@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# router-ab: controlled A/B DNS benchmark of routerd against dnsmasq, run on the board itself so no
+# Wi-Fi is in the path. Alternates the two servers (routerd, dnsmasq, routerd, dnsmasq, ...) with the
+# same warm-up before each run, then leaves routerd serving.
+#
+#   sudo router-ab [ROUNDS]   default 2 rounds; results in /var/lib/rustino/ab/<time>.txt
+#
+# Each swap restarts the Wi-Fi AP (clients reconnect), so start it detached when connected over Wi-Fi:
+#   sudo systemd-run --unit=router-ab --collect /usr/local/sbin/router-ab
+set -euo pipefail
+
+NB=/home/arduino/bin/netbench
+SRV=10.42.0.1
+ROUNDS=${1:-2}
+OUT=/var/lib/rustino/ab/$(date +%Y%m%d-%H%M%S).txt
+
+[ "$(id -u)" -eq 0 ] || { echo "needs root: sudo router-ab" >&2; exit 1; }
+command -v router-swap >/dev/null || { echo "router-swap not installed" >&2; exit 1; }
+[ -x "$NB" ] || { echo "missing $NB" >&2; exit 1; }
+mkdir -p "$(dirname "$OUT")"
+# Whatever happens (an error, a kill), leave routerd serving.
+trap 'router-swap routerd >/dev/null 2>&1 || true' EXIT
+
+server_pid() {
+  local i p
+  for i in $(seq 30); do
+    if [ "$1" = routerd ]; then p=$(systemctl show -P MainPID routerd); else p=$(pgrep -x dnsmasq || true); fi
+    [ -n "$p" ] && [ "$p" != 0 ] && { echo "$p"; return; }
+    sleep 1
+  done
+  echo "no $1 process" >&2; exit 1
+}
+cpu() { awk '{print $14 + $15}' "/proc/$1/stat"; }
+
+run_one() {
+  local name=$1 pid c c0 c1 t0 t1
+  router-swap "$name" >/dev/null
+  sleep 5
+  pid=$(server_pid "$name")
+  echo "== $name (pid $pid) temp=$(cat /sys/class/thermal/thermal_zone0/temp) governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)"
+  "$NB" dns-load "$SRV" example.com 3 4 >/dev/null # warm-up: CPU clock up, cache primed
+  echo "cpu0 MHz after warm-up: $(( $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq) / 1000 ))"
+  "$NB" dns-cached "$SRV" example.com 2000 | sed -n 1p
+  for c in 1 4; do
+    c0=$(cpu "$pid"); t0=$(date +%s.%N)
+    "$NB" dns-load "$SRV" example.com 10 "$c" | sed -n 1p
+    c1=$(cpu "$pid"); t1=$(date +%s.%N)
+    echo "  $name cpu $(echo "($c1 - $c0) / 100" | bc -l | cut -c1-5) s over $(echo "$t1 - $t0" | bc | cut -c1-5) s wall"
+  done
+  grep -E 'VmRSS|VmHWM' "/proc/$pid/status" | tr -s ' \t' ' ' | paste -sd' '
+}
+
+{
+  echo "# router-ab $(date -Is), rounds=$ROUNDS, netbench on the board -> $SRV"
+  for r in $(seq "$ROUNDS"); do
+    echo "### round $r"
+    run_one routerd
+    run_one dnsmasq
+  done
+} 2>&1 | tee "$OUT"
+chmod 0644 "$OUT"
+echo "results: $OUT (routerd is serving again)"

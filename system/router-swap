@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# router-swap: switch the UNO Q Wi-Fi router's DHCP/DNS server between the stock dnsmasq
+# (NetworkManager "shared" mode) and the Rust routerd, so both are measured the same way.
+#
+#   sudo router-swap routerd [STAGING]   install routerd + the NAT unit from STAGING (default
+#                                        /home/arduino/bin/router), switch the AP to it, enable at boot
+#   sudo router-swap dnsmasq             back to NetworkManager shared mode (its dnsmasq + NAT)
+#   router-swap status                   which one is serving, and the processes' memory
+#
+# Either way the access point itself (wpa_supplicant) and packet forwarding/NAT (kernel nftables)
+# are the same; only the DHCP/DNS server changes. Management stays on the Ethernet WAN address.
+set -euo pipefail
+
+CON=rustino-ap
+LAN_CIDR=10.42.0.1/24
+UNITS=(rustino-nat.service routerd.service)
+
+die() { echo "router-swap: $*" >&2; exit 1; }
+
+# (Re)activate the AP. NetworkManager sometimes fails the first attempt right after a mode change
+# ("802.1X supplicant took too long to authenticate") and then brings it up on its own via
+# autoconnect, so retry and accept the connection if it ends up activated either way.
+activate() {
+  local i
+  for i in 1 2 3; do
+    nmcli connection up "$CON" >/dev/null 2>&1 && return 0
+    sleep 3
+    [ "$(nmcli -g GENERAL.STATE connection show "$CON" 2>/dev/null)" = activated ] && return 0
+    echo "router-swap: activating $CON failed (attempt $i), retrying" >&2
+  done
+  die "could not activate $CON"
+}
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo router-swap $1"; }
+
+status() {
+  echo "AP connection $CON: ipv4.method=$(nmcli -g ipv4.method connection show "$CON" 2>/dev/null || echo '?')," \
+       "state=$(nmcli -g GENERAL.STATE connection show "$CON" 2>/dev/null || echo inactive)"
+  local u; for u in "${UNITS[@]}"; do
+    printf '%-22s boot=%-9s now=%s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null || true)" "$(systemctl is-active "$u" 2>/dev/null || true)"
+  done
+  echo "ip_forward=$(cat /proc/sys/net/ipv4/ip_forward)"
+  ps -o pid=,rss=,args= -C dnsmasq,routerd 2>/dev/null | awk '{printf "  pid %s rss %s KB  %s\n", $1, $2, $3}' || true
+}
+
+to_routerd() {
+  need_root routerd
+  local s=${1:-/home/arduino/bin/router}
+  local f; for f in routerd routerd.toml routerd.service rustino-nat.nft rustino-nat.service; do
+    [ -f "$s/$f" ] || die "missing $s/$f"
+  done
+  "$s/routerd" --check-config "$s/routerd.toml" >/dev/null || die "routerd.toml is invalid"
+  install -m 0755 "$s/routerd" /usr/local/bin/routerd
+  install -m 0644 "$s/routerd.toml" /etc/routerd.toml
+  install -m 0644 "$s/routerd.service" /etc/systemd/system/routerd.service
+  install -d -m 0755 /etc/rustino
+  install -m 0644 "$s/rustino-nat.nft" /etc/rustino/nat.nft
+  install -m 0644 "$s/rustino-nat.service" /etc/systemd/system/rustino-nat.service
+  nft -c -f /etc/rustino/nat.nft || die "nat.nft does not parse"
+  systemctl daemon-reload
+  # NetworkManager stops its dnsmasq and NAT when the AP is no longer "shared".
+  if [ "$(nmcli -g ipv4.method connection show "$CON")" != manual ]; then
+    nmcli connection modify "$CON" ipv4.method manual ipv4.addresses "$LAN_CIDR"
+    activate
+  elif [ "$(nmcli -g GENERAL.STATE connection show "$CON" 2>/dev/null)" != activated ]; then
+    activate
+  fi
+  systemctl enable --now rustino-nat.service routerd.service
+  sleep 1
+  systemctl is-active -q routerd.service || { journalctl -u routerd -n 20 --no-pager; die "routerd did not start; run 'sudo router-swap dnsmasq' to go back"; }
+  journalctl -u routerd -n 3 --no-pager -o cat
+  status
+}
+
+to_dnsmasq() {
+  need_root dnsmasq
+  systemctl disable --now routerd.service rustino-nat.service 2>/dev/null || true
+  nmcli connection modify "$CON" ipv4.method shared ipv4.addresses ""
+  activate
+  status
+}
+
+case "${1:-}" in
+  routerd) shift; to_routerd "$@" ;;
+  dnsmasq) to_dnsmasq ;;
+  status)  status ;;
+  *)       sed -n '2,11p' "$0"; exit 2 ;;
+esac

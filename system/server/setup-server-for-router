@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# setup-server-for-router: server side of the USB-C link to the OSSC router (Arduino UNO Q), as root, idempotent.
+# Run from the Mac: system/server/tower --sudo "$(cat system/server/setup-server-for-router)"
+#
+# Already on the server (made 2026-12-13): NetworkManager profile `unoq-usb`, ipv4.method shared, 10.55.0.1/24,
+# interface enx02554e4f5102 (the board's gadget presents the fixed host MAC 02:55:4e:4f:51:02), IPv6 off.
+# NetworkManager (firewall-backend=iptables) inserts its own nm-sh-* INPUT/FORWARD/NAT rules when the profile
+# comes up, ahead of ufw's and Docker's DROP policies, so no ufw rule is added here; check after plugging in:
+#   iptables -S | grep nm-sh
+# This script adds: a fixed DHCP lease for the board (10.55.0.2), so the server and its users can reach it.
+# Undo: rm /etc/NetworkManager/dnsmasq-shared.d/90-ossc-router.conf
+set -euo pipefail
+f=/etc/NetworkManager/dnsmasq-shared.d/90-ossc-router.conf
+install -d -m 0755 /etc/NetworkManager/dnsmasq-shared.d
+cat > "$f.new" <<'EOF'
+# OSSC router (Arduino UNO Q, rustino) on the USB-C link: always 10.55.0.2 (board MAC 02:55:4e:4f:51:01)
+dhcp-host=02:55:4e:4f:51:01,10.55.0.2,ossc-router,infinite
+EOF
+if cmp -s "$f.new" "$f" 2>/dev/null; then rm -f "$f.new"; echo "unchanged: $f"; else mv "$f.new" "$f"; chmod 0644 "$f"; echo "wrote $f"; fi
+# match the board by its USB-network MAC, not by interface name: any USB port or driver name works (2026-12-15)
+nmcli connection modify unoq-usb 802-3-ethernet.mac-address 02:55:4E:4F:51:02 connection.interface-name ""
+nmcli -g 802-3-ethernet.mac-address,ipv4.method,ipv4.addresses,connection.autoconnect connection show unoq-usb | tr '\n' ' '; echo
+nmcli -t -f DEVICE,STATE device status | grep -i 'unoq-usb' || echo "board not plugged in (no device with MAC 02:55:4e:4f:51:02)"

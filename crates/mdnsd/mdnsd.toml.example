@@ -1,0 +1,29 @@
+# /etc/rustino/mdnsd.toml: mdnsd, the mDNS / DNS-SD responder of the UNO Q router (replaces avahi-daemon).
+# Check: mdnsd --check-config /etc/rustino/mdnsd.toml      Apply: sudo systemctl restart mdnsd
+# (the file is read at start only).
+
+# Host label: the router answers for <hostname>.local. Default: the first label of /etc/hostname.
+# If another host on the network already uses the name, mdnsd picks OSSC-2, OSSC-3, ... and logs it.
+# hostname = "OSSC"
+
+# Interfaces to answer on. Each one is answered with its own addresses only. Default: ["wlan0"].
+# Not listed by default:
+#   wlan0g (guests): rfw's guest zone is isolated: it rejects UDP 5353 and rfw refuses rules opening it.
+#   usb0 / enx* (wan): rfw's wan zone rejects UDP 5353; add a rule first (crates/mdnsd/README.md).
+interfaces = ["wlan0"]
+
+# Also listen on [ff02::fb]:5353 and publish the interfaces' IPv6 (link-local) addresses as AAAA.
+ipv6 = true
+
+# DNS-SD services (RFC 6763). "{hostname}" in a name is replaced by the current host label.
+# Instance names may contain spaces; at most 58 bytes after the replacement.
+[[service]]
+name = "{hostname} SSH"
+type = "_ssh._tcp"
+port = 22
+
+[[service]]
+name = "{hostname} Web"     # the rweb admin page
+type = "_http._tcp"
+port = 80
+txt = ["path=/"]

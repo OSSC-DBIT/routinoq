@@ -1,0 +1,37 @@
+#!/bin/sh
+# usb-wan: add a USB network function (CDC-NCM) to the board's USB gadget, next to adb and the
+# serial port that adbd-usb-gadget creates, so a host on the USB-C cable (the server) sees a network
+# card and can share its internet with the board. Called from adbd.service (drop-in 50-usb-wan.conf)
+# between adbd-usb-gadget "setup" and "activate", i.e. before the gadget is bound to the controller.
+#   usb-wan add | remove
+# Function type from /etc/rustino/usb-wan.conf (FUNC=ncm or FUNC=ecm; default ncm). NCM is faster and
+# what a Linux server should get; macOS has a host driver for ECM only (AppleUserECM), so a Mac
+# standing in for the server needs FUNC=ecm. Either way the board side is usb0.
+# Fixed, locally administered MACs keep the interface names stable:
+#   board side: usb0 (02:55:4e:4f:51:01)   server side: enx02554e4f5102 (02:55:4e:4f:51:02)
+set -eu
+G=/sys/kernel/config/usb_gadget/g1
+FUNC=ncm
+[ -r /etc/rustino/usb-wan.conf ] && . /etc/rustino/usb-wan.conf
+case "$FUNC" in ncm|ecm) ;; *) echo "usb-wan: FUNC must be ncm or ecm, not '$FUNC'" >&2; exit 1 ;; esac
+F=$G/functions/$FUNC.usb0
+case "${1:-}" in
+  add)
+    # adbd-usb-gadget skips the whole gadget when there is no device controller (the port is in
+    # host mode, e.g. with a hub attached); then there is nothing to add to.
+    [ -d "$G/configs/c.1" ] || { echo "usb-wan: no gadget (port in host mode?), skipping"; exit 0; }
+    mkdir -p "$F"
+    echo 02:55:4e:4f:51:01 > "$F/dev_addr"
+    echo 02:55:4e:4f:51:02 > "$F/host_addr"
+    [ -e "$G/configs/c.1/$FUNC.usb0" ] || ln -s "$F" "$G/configs/c.1/"
+    echo "usb-wan: $FUNC function added (board usb0, host side MAC 02:55:4e:4f:51:02)"
+    ;;
+  remove)
+    for f in ncm ecm; do
+      [ -e "$G/configs/c.1/$f.usb0" ] && rm "$G/configs/c.1/$f.usb0"
+      [ -d "$G/functions/$f.usb0" ] && rmdir "$G/functions/$f.usb0"
+    done
+    exit 0
+    ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
+esac

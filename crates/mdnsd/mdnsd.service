@@ -1,0 +1,62 @@
+# mdnsd: mDNS / DNS-SD responder for the UNO Q router (OSSC.local, _ssh._tcp, _http._tcp); replaces
+# avahi-daemon. Not installed anywhere yet. To deploy: binary -> /usr/local/bin/mdnsd, this file ->
+# /etc/systemd/system/mdnsd.service, config -> /etc/rustino/mdnsd.toml (0644, no secrets).
+# See crates/mdnsd/README.md (it also covers turning avahi off).
+
+[Unit]
+Description=mdnsd mDNS/DNS-SD responder (hostname.local and services)
+# Docs: crates/mdnsd/README.md in the rustino repo
+# No BindsTo on wlan0: mdnsd follows interfaces and addresses itself (rtnetlink) and waits for them.
+After=network.target rfw.service
+Wants=network.target
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/mdnsd --check-config /etc/rustino/mdnsd.toml
+ExecStart=/usr/local/bin/mdnsd --config /etc/rustino/mdnsd.toml
+# SIGTERM sends goodbye packets (TTL 0) first, so other hosts drop OSSC.local at once.
+TimeoutStopSec=5
+Restart=on-failure
+RestartSec=2
+
+# A transient user and no capabilities at all: UDP 5353 is not a privileged port, SO_BINDTODEVICE
+# on a fresh socket needs no CAP_NET_RAW (Linux >= 5.7), and rtnetlink address dumps and event
+# groups are open to unprivileged users.
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+UMask=0077
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+# AF_INET/AF_INET6: the mDNS sockets; AF_NETLINK: addresses and their changes; AF_UNIX: the
+# internal wake-up socket pair (signals, address events) and the journal.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# Two threads (the poll loop and the rtnetlink event reader); a few hundred KB of memory.
+MemoryMax=32M
+TasksMax=4
+LimitNOFILE=64
+
+[Install]
+WantedBy=multi-user.target

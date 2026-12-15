@@ -1,0 +1,25 @@
+[package]
+name = "wand"
+version = "0.1.0"
+description = "WAN manager for the UNO Q router: DHCPv4 client, routes, failover, resolv.conf and SNTP (replaces NetworkManager and systemd-timesyncd)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/wan.toml
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/wand/state.json: written by the daemon, read by `wand status` and `wand wait-online`
+serde_json = "1"
+# rtnetlink: the netlink socket, message framing and attribute helpers already written (and
+# tested) for apd/wifictl; reused, not duplicated. Its socket module is Linux only.
+nl80211 = { path = "../nl80211" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Safe socket setup: AF_PACKET + classic BPF filter, SO_BINDTODEVICE, ICMP ping sockets, timeouts
+socket2 = { version = "0.6", features = ["all"] }
+# sockaddr_ll and clock_settime(CLOCK_REALTIME), which have no safe wrapper
+libc = "0.2"
+# SIGTERM/SIGINT/SIGHUP as flags, without writing signal handlers
+signal-hook = "0.3"

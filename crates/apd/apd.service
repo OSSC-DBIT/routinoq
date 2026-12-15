@@ -1,0 +1,75 @@
+# apd: Wi-Fi access point manager for the UNO Q router (country, scan, channel choice,
+# wpa_supplicant in AP mode, LAN address). Not installed anywhere yet; see crates/apd/README.md.
+# The interface name below must match `interface` in /etc/rustino/ap.toml.
+
+[Unit]
+Description=apd Wi-Fi access point manager (country, channel choice, wpa_supplicant AP)
+# Docs: crates/apd/README.md in the rustino repo
+BindsTo=sys-subsystem-net-devices-wlan0.device
+After=sys-subsystem-net-devices-wlan0.device
+Wants=network-pre.target
+Before=routerd.service
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/apd --check-config /etc/rustino/ap.toml
+ExecStart=/usr/local/bin/apd --config /etc/rustino/ap.toml
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+# The passphrase reaches apd as a systemd credential ($CREDENTIALS_DIRECTORY/wifi-psk, 0400,
+# readable only by this service); the file itself stays root-only (0600).
+LoadCredential=wifi-psk:/etc/rustino/ap.psk
+# The guest AP's passphrase is optional. LoadCredential= has no "optional" form: a missing file
+# fails the whole unit (243/CREDENTIALS) and would take the main AP down with it. ImportCredential=
+# (systemd >= 254; the board has 257) only searches the credential stores (/etc/credstore/,
+# /run/credstore/, ...) and silently skips a missing one. So: either put the guest passphrase in
+# /etc/credstore/wifi-guest-psk (imported here) or in /etc/rustino/ap-guest.psk, which apd reads
+# directly (root, and /etc stays readable under ProtectSystem=strict). Both must be mode 0600.
+ImportCredential=wifi-guest-psk
+# 0755 so /run/apd/status.json is readable by rweb and others; apd keeps the wpa_supplicant
+# configs (with the passphrases) and the control sockets in /run/apd/private (0700).
+RuntimeDirectory=apd
+RuntimeDirectoryMode=0755
+UMask=0077
+
+# Root, but with only the two capabilities apd and wpa_supplicant need: CAP_NET_ADMIN (country,
+# scan, interface type, the guest interface, addresses, starting the APs) and CAP_NET_RAW (wpa_supplicant's EAPOL
+# packet socket). DynamicUser is not used: wpa_supplicant is written to run as root, opens
+# /dev/rfkill and creates its control socket, and a dynamic user would need the same
+# capabilities anyway.
+User=root
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6 AF_PACKET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# wpa_supplicant reads rfkill state; everything else in /dev stays hidden
+DevicePolicy=closed
+DeviceAllow=/dev/rfkill rw
+# Not set on purpose: PrivateDevices (hides /dev/rfkill) and ProtectKernelTunables (wpa_supplicant
+# may write per-interface sysctls under /proc/sys/net).
+
+MemoryMax=64M
+# apd + two wpa_supplicant processes (main and guest)
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

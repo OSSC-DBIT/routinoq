@@ -1,0 +1,57 @@
+# rfw: the router firewall (zones, NAT, port forwards; nftables table inet rustino).
+# Replaces rustino-nat.service. Install: /usr/local/bin/rfw, this file in /etc/systemd/system,
+# optionally /etc/rustino/firewall.toml (without it rfw uses its built-in default, `rfw example`).
+# Docs: crates/rfw/README.md in the rustino repo.
+
+[Unit]
+Description=rfw router firewall (zones, NAT, port forwards)
+# Up before any interface is configured, like Debian's nftables.service.
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+After=local-fs.target systemd-sysctl.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/rfw sysctl
+ExecStart=/usr/local/bin/rfw apply
+ExecReload=/usr/local/bin/rfw apply
+ExecStop=/usr/local/bin/rfw stop
+
+# /run/rfw holds the apply-with-rollback state; keep it when the unit stops.
+RuntimeDirectory=rfw
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+
+# nft needs CAP_NET_ADMIN; /proc/sys/net is writable for root.
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/rfw
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Deliberately not set:
+#   ProtectKernelTunables  `rfw sysctl` writes /proc/sys/net
+#   ProtectKernelModules   this early, loading the ruleset can make the kernel autoload nf_tables
+#                          modules (nft_nat, nft_masq, nft_limit, ...); do not risk a boot without firewall
+#   PrivateNetwork         the firewall must act on the host's network namespace
+
+[Install]
+WantedBy=sysinit.target

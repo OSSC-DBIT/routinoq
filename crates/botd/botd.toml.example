@@ -1,0 +1,78 @@
+# /etc/rustino/botd.toml: the OSSC router bot (Discord + Telegram). No secrets here (0644).
+# Check with: botd --check-config /etc/rustino/botd.toml
+#
+# A frontend runs when its table is present AND its token file is not empty:
+#   Discord:  /etc/rustino/discord-bot.token  (0600 root; Developer Portal > Bot > Reset Token)
+#   Telegram: /etc/rustino/telegram.token     (0600 root; the @OSSCRTBot token alertd also uses)
+
+# How many trailing bytes of a MAC address /clients shows: 0 = none, 3 = "…:dd:ee:ff", 6 = all.
+mac_bytes_shown = 3
+# Local time for the daily summary and Telegram clock times (fixed offset, no DST). India: +05:30.
+utc_offset = "+05:30"
+# /status's internet check: a TCP connect (no data), IP:port only.
+internet_probe = "1.1.1.1:443"
+probe_timeout_ms = 1500
+# WAN interfaces when wand is not running (NetworkManager runs the WAN today): names or prefix*.
+wan_interfaces = ["usb0", "enx*"]
+
+# How changes are detected (both frontends).
+[notify]
+# WAN down/up must last this long before it is reported.
+wan_debounce_s = 20
+# Daily summary time (local), for frontends that enable daily_summary.
+daily_summary_time = "21:00"
+# A new Wi-Fi device must stay connected this long; devices unseen for 12 h count as new again.
+new_device_debounce_s = 60
+# Also report new devices on the guest network.
+new_device_guests = false
+
+[discord]
+# Developer Portal > your application > General Information > Application ID
+application_id = "000000000000000000"
+# Discord: User Settings > Advanced > Developer Mode on; then right-click the server > Copy Server ID
+guild_id = "000000000000000000"
+# Right-click the private core channel > Copy Channel ID
+channel_id = "000000000000000000"
+# Server Settings > Roles > right-click the core role > Copy Role ID (any of them may use the bot)
+core_role_ids = ["000000000000000000"]
+# Right-click a user > Copy User ID. Admins may use everything (and future admin commands).
+admin_user_ids = []
+# Read when no systemd credential "discord-bot-token" is present (must be mode 0600).
+# token_file = "/etc/rustino/discord-bot.token"
+
+[discord.notify]
+online = true
+temperature = true
+wan = true
+daily_summary = false
+new_device = false
+
+[telegram]
+# Chats that may use the commands: private chats (positive ids) and groups (negative ids).
+# To learn an id, send /id to the bot from that chat (it answers anyone, and only with the id).
+allowed_chat_ids = []
+# Users (positive ids) who may use admin commands, in an allowed chat.
+admin_user_ids = []
+# Where notifications go (default: every allowed chat).
+# notify_chat_ids = []
+# Read when no systemd credential "telegram-token" is present (must be mode 0600).
+# token_file = "/etc/rustino/telegram.token"
+
+[telegram.notify]
+online = true
+# Off: alertd already sends temperature alerts to the same bot.
+temperature = false
+wan = true
+daily_summary = false
+new_device = false
+
+# Where the status files are (defaults shown; change only for testing).
+# [paths]
+# apd_status = "/run/apd/status.json"
+# routerd_status = "/run/routerd/status.json"
+# wand_state = "/run/wand/state.json"
+# wgd_status = "/run/wgd/status.json"
+# alertd_status = "/run/alertd/status.json"
+# proc = "/proc"
+# sys = "/sys"
+# status = "/run/botd/status.json"

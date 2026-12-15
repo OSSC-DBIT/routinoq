@@ -1,0 +1,36 @@
+# /etc/rustino/ddns.toml: ddnsd, dynamic DNS (check: ddnsd --check-config PATH).
+# Normally edited from the admin page (Network > Dynamic DNS). The secret (DuckDNS token,
+# Cloudflare API token, dyndns2 password or the custom URL's {secret}) is NOT here: it is
+# /etc/rustino/ddns.secret (0600 root), passed to the service as the credential ddns-secret.
+#
+# Behind the current uplink (the Mac's Internet Sharing at home, the college server's NAT) the
+# published address is the upstream's public address: reaching the router from outside also
+# needs a port forward on the upstream router(s).
+
+enabled = false
+# provider = "duckdns"           # "duckdns" | "cloudflare" | "dyndns2" | "custom"
+# hostname = "myrouter.duckdns.org"
+# ipv4 = true                    # public IPv4 from the echo services below
+# ipv6 = false                   # the WAN's global IPv6 address (from wand)
+# interval_s = 300               # how often the address is checked (60-86400)
+# min_interval_s = 60            # never two updates closer than this (30-3600)
+# force_days = 25                # refresh even without a change (1-365)
+# ipv4_detect = ["https://api.ipify.org", "https://ifconfig.co/ip", "https://www.cloudflare.com/cdn-cgi/trace"]
+# wan_state = "/run/wand/state.json"
+
+# Cloudflare: an API token with Zone.DNS edit on the zone; the record is `hostname` (A and/or
+# AAAA, created when missing).
+# [cloudflare]
+# zone = "example.org"
+# proxied = false
+# ttl = 1                        # 1 = automatic, else 60-86400
+
+# dyndns2 protocol: No-IP (dynupdate.no-ip.com), Dynu (api.dynu.com) and others.
+# [dyndns2]
+# server = "dynupdate.no-ip.com"
+# username = "me@example.org"
+
+# Any other provider: an https URL; {hostname} {ipv4} {ipv6} {secret} are filled in
+# (URL-encoded). 2xx = done, 401/403 = stop, anything else = try again later.
+# [custom]
+# url = "https://example.com/update?host={hostname}&ip={ipv4}&token={secret}"

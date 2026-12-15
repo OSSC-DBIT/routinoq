@@ -1,0 +1,6 @@
+# /etc/udev/rules.d/86-usb-wan-nm-managed.rules
+# NetworkManager ignores USB gadget network interfaces by default (85-nm-unmanaged.rules:
+# ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="1"). usb0 is this board's WAN to the server (or a Mac
+# standing in for it), so let NetworkManager manage it and run the usb-wan DHCP profile.
+# Not needed once wand (crates/wand) replaces NetworkManager.
+SUBSYSTEM=="net", KERNEL=="usb0", ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="0"

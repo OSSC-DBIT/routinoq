@@ -1,0 +1,141 @@
+{
+  "window_s": 30,
+  "services": {
+    "arduino-router": {
+      "unit": {
+        "MainPID": "687",
+        "ExecMainStartTimestamp": "Sun 2026-12-06 17:10:46 UTC",
+        "MemoryCurrent": "13582336",
+        "MemoryPeak": "15306752",
+        "CPUUsageNSec": "163997274000",
+        "TasksCurrent": "11",
+        "ActiveState": "active"
+      },
+      "proc": {
+        "VmHWM": "12468 kB",
+        "VmRSS": "12324 kB",
+        "RssAnon": "6932 kB",
+        "RssFile": "5392 kB",
+        "RssShmem": "0 kB",
+        "Threads": "11",
+        "Pss": "unreadable (root-owned, no sudo)",
+        "cmd": "/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready /usr/bin/gpioset -c /dev/gpioc"
+      },
+      "idle_cpu_pct_unit": 0.0,
+      "idle_cpu_pct_proc": 0.0
+    },
+    "arduino-app-cli": {
+      "unit": {
+        "MainPID": "1007",
+        "ExecMainStartTimestamp": "Sun 2026-12-06 17:10:49 UTC",
+        "MemoryCurrent": "48726016",
+        "MemoryPeak": "55140352",
+        "CPUUsageNSec": "870587000",
+        "TasksCurrent": "9",
+        "ActiveState": "active"
+      },
+      "proc": {
+        "VmHWM": "47608 kB",
+        "VmRSS": "42056 kB",
+        "RssAnon": "11780 kB",
+        "RssFile": "30276 kB",
+        "RssShmem": "0 kB",
+        "Threads": "9",
+        "Pss": "42048 kB",
+        "cmd": "/usr/bin/arduino-app-cli daemon --port 8800 --log-level error "
+      },
+      "idle_cpu_pct_unit": 0.0,
+      "idle_cpu_pct_proc": 0.0
+    },
+    "docker": {
+      "unit": {
+        "MainPID": "788",
+        "ExecMainStartTimestamp": "Sun 2026-12-06 17:10:47 UTC",
+        "MemoryCurrent": "124928000",
+        "MemoryPeak": "126980096",
+        "CPUUsageNSec": "14014625000",
+        "TasksCurrent": "13",
+        "ActiveState": "active"
+      },
+      "proc": {
+        "VmHWM": "93696 kB",
+        "VmRSS": "93696 kB",
+        "RssAnon": "44524 kB",
+        "RssFile": "49172 kB",
+        "RssShmem": "0 kB",
+        "Threads": "13",
+        "Pss": "unreadable (root-owned, no sudo)",
+        "cmd": "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock "
+      },
+      "idle_cpu_pct_unit": 0.019,
+      "idle_cpu_pct_proc": 0.0
+    },
+    "containerd": {
+      "unit": {
+        "MainPID": "690",
+        "ExecMainStartTimestamp": "Sun 2026-12-06 17:10:46 UTC",
+        "MemoryCurrent": "71999488",
+        "MemoryPeak": "110518272",
+        "CPUUsageNSec": "47791288000",
+        "TasksCurrent": "21",
+        "ActiveState": "active"
+      },
+      "proc": {
+        "VmHWM": "47548 kB",
+        "VmRSS": "47548 kB",
+        "RssAnon": "17396 kB",
+        "RssFile": "30152 kB",
+        "RssShmem": "0 kB",
+        "Threads": "10",
+        "Pss": "unreadable (root-owned, no sudo)",
+        "cmd": "/usr/bin/containerd "
+      },
+      "idle_cpu_pct_unit": 0.222,
+      "idle_cpu_pct_proc": 0.2
+    }
+  },
+  "clients": {
+    "rust-host": {
+      "ready": true,
+      "pid": 12583,
+      "VmHWM": "2072 kB",
+      "VmRSS": "2072 kB",
+      "RssAnon": "172 kB",
+      "RssFile": "1900 kB",
+      "RssShmem": "0 kB",
+      "Threads": "1",
+      "Pss": "708 kB",
+      "cmd": "/home/arduino/rustino-bench/bin/unoq-agent hold --secs 45 --token rustino-hold-rust-host-1796579601 ",
+      "idle_cpu_pct": 0.0
+    },
+    "rust-docker": {
+      "ready": true,
+      "pid": 12601,
+      "VmHWM": "2068 kB",
+      "VmRSS": "2068 kB",
+      "RssAnon": "168 kB",
+      "RssFile": "1900 kB",
+      "RssShmem": "0 kB",
+      "Threads": "1",
+      "Pss": "1472 kB",
+      "cmd": "/bench/bin/unoq-agent hold --secs 45 --token rustino-hold-rust-docker-1796579646 ",
+      "idle_cpu_pct": 0.0,
+      "container_mem": "1.43MiB / 3.582GiB"
+    },
+    "python-docker": {
+      "ready": true,
+      "pid": 12631,
+      "VmHWM": "44756 kB",
+      "VmRSS": "44756 kB",
+      "RssAnon": "25656 kB",
+      "RssFile": "19100 kB",
+      "RssShmem": "0 kB",
+      "Threads": "6",
+      "Pss": "44052 kB",
+      "cmd": "python3 /bench/py/stock_bench.py hold --secs 45 --token rustino-hold-python-docker-1796579691 ",
+      "idle_cpu_pct": 0.0,
+      "container_mem": "26.78MiB / 3.582GiB"
+    }
+  },
+  "docker_ps": "rustino-bench-py ghcr.io/arduino/app-bricks/python-apps-base:0.13.2"
+}

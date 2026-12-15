@@ -1,0 +1,28 @@
+# Reboot test after the full deployment, 2026-12-14 15:18 UTC (board on the Mac's USB-C, Internet Sharing)
+# Deployed now: rfw, routerd v2, apd v2 (+guest), wand (NetworkManager + timesyncd off), rweb (Apple-style redesign), mdnsd (avahi off), wgd (vpn zone), alertd, botd (Telegram), tools; cleanup removed thermald, cron, python3-apt & co; LED sketch v2
+Startup finished in 4.458s (firmware) + 1.381s (loader) + 3.741s (kernel) + 16.940s (userspace) = 26.520s 
+multi-user.target reached after 16.841s in userspace.
+failed units: 0
+rfw                active / enabled
+routerd            active / enabled
+apd                active / enabled
+wand               active / enabled
+rweb               active / enabled
+mdnsd              active / enabled
+wgd                active / enabled
+alertd             active / enabled
+botd               active / enabled
+arduino-router     active / enabled
+NetworkManager     inactive / disabled
+avahi-daemon       inactive / disabled
+systemd-timesyncd  inactive / disabled
+wand (pid 614, up 2m): active WAN server
+* server     usb0       bound      dhcp bound, probes ok (44.2 ms)
+    192.168.2.24/24 gw 192.168.2.1 dns 192.168.2.1 metric 10, lease 57m of 60m left
+  ethernet   -          no-link    
+AP up on ch 36 (5 GHz, 80 MHz; asked for 80 MHz) in 1130 ms since apd start, 20980 ms since boot
+guest AP up on ch 36 as ossc router guest (wlan0g 10.43.0.1/24) in 706 ms
+apd.service +300ms
+└─sys-subsystem-net-devices-wlan0.device @15.798s
+               total        used        free      shared  buff/cache   available
+Mem:            3667         284        3332           1         189        3383

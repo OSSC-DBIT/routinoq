@@ -1,0 +1,7 @@
+{"version":1,"updated":1797224700,
+ "lans":[{"name":"lan","interface":"wlan0","address":"10.42.0.1/24"},{"name":"guest","interface":"wlan0g","address":"10.43.0.1/24"}],
+ "leases":[{"lan":"lan","ip":"10.42.0.105","mac":"AA:BB:CC:00:00:01","hostname":"ravi-iphone","expires_in":3511,"static":false},
+           {"lan":"lan","ip":"10.42.0.106","mac":"aa:bb:cc:00:00:02","hostname":null,"expires_in":100,"static":false},
+           {"lan":"lan","ip":"10.42.0.107","mac":"aa:bb:cc:00:00:03","hostname":"@everyone <i>*b*</i> `t` [l](//e.x)&amp;","expires_in":100,"static":false},
+           {"lan":"guest","ip":"10.43.0.50","mac":"de:ad:be:ef:00:04","hostname":"guest-laptop","expires_in":100,"static":false}],
+ "dns":{"upstreams":["10.55.0.1:53"],"cache_entries":120,"hits":5000,"misses":300,"blocked":1234,"blocklist_domains":90755,"adblock":true}}

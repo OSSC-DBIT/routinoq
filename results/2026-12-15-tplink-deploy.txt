@@ -1,0 +1,82 @@
+# TP-Link parity deployment, 2026-12-15 (board on the Mac's USB-C; UTC times are the board's clock)
+## Mac: cargo test --workspace 910 passed / 0 failed; clippy clean (Mac + aarch64)
+## Board regression with the new binaries (~/bin/rc3):
+rfw              rc=0   pass=20  fail=0   skip=0   17s
+rfw-devices      rc=0   pass=60  fail=0   skip=0   22s
+wand             rc=0   pass=16  fail=0   skip=0   25s
+router           rc=0   pass=26  fail=0   skip=0   17s
+routerd-prof     rc=0   pass=32  fail=0   skip=0   10s
+rweb             rc=0   pass=66  fail=0   skip=0   13s
+mdnsd            rc=0   pass=39  fail=0   skip=0   15s
+ipv6             rc=0   pass=55  fail=0   skip=0   82s
+sqmd             rc=0   pass=43  fail=0   skip=0   28s
+deployvpn        rc=0   pass=29  fail=0   skip=0   124s
+leftovers: 0
+(wgd and upnpd were first run with missing arguments, i.e. old rfw/netbench from ~/bin/sbx; rerun with the new binaries:)
+wgd              rc=0   pass=39  fail=0   skip=0   33s
+upnpd            rc=0   pass=70  fail=0   skip=0   27s
+total: 495 PASS, 0 FAIL, 0 SKIP
+
+## Live configs with the new binaries: rfw ruleset on /etc/rustino/firewall.toml byte-identical (209 lines); routerd, apd, rweb check-config ok
+## Deployed: firewall (+ commit from a new session), routerd, apd, web (rweb-log.socket, group rweb-logs), blocklists (categories adult 1.96 MB, gambling 6753, social 3808, fakenews 2187 domains; weekly refresh ran once: success)
+Incident: the first 'deploy web' ran the OLD /usr/local/sbin/deploy, which installed the new rweb.service (SupplementaryGroups=rweb-logs) without creating the group: rweb failed 216/GROUP for ~2 min. Fixed by installing the new deploy (old kept as deploy.prev) and redeploying.
+rweb-log under systemd: 'log routerd info 100' -> 100 lines; '../etc/shadow' and a bad line count refused
+Not deployed: ledd (needs sketch v3; flash waits for approval)
+
+## Reboot test 20:11:
+Startup finished in 4.520s (firmware) + 1.379s (loader) + 3.726s (kernel) + 15.071s (userspace) = 24.698s 
+failed units: 0
+rfw                active
+routerd            active
+apd                active
+wand               active
+rweb               active
+rweb-apply.path    active
+rweb-diag.socket   active
+rweb-log.socket    active
+mdnsd              active
+wgd                active
+alertd             active
+botd               active
+sqmd               active
+upnpd              inactive
+arduino-router     active
+AP up on ch 36 (5 GHz, 80 MHz; asked for 80 MHz) in 1151 ms since apd start, 19090 ms since boot
+guest AP up on ch 36 as ossc router guest (wlan0g 10.43.0.1/24) in 781 ms
+
+## Live-path checks after deployment (board clock 2026-12-14 ~20:20 UTC = 2026-12-15 local)
+- rweb runs as its dynamic user with group rweb-logs (Groups: 984 64790).
+- Real apply path: a time-zone request (Etc/UTC -> Etc/UTC, labelled as a check) queued as rweb's user in
+  /var/lib/private/rweb/pending -> rweb-apply.service (its sandbox) -> timedatectl via timedated:
+  {"ok": true, "message": "time zone set to Etc/UTC; apd notices the new zone within 10 s"}; queue empty after.
+- rweb-diag.socket: "check auto -" -> "The internet works."; ping 4 1.1.1.1 4/4 (avg 39.7 ms); dns github.com;
+  traceroute 1.1.1.1 13 hops; "ping auto ;rm -rf /" -> "refused: bad request".
+- rweb-log.socket: 100 routerd lines; "../etc/shadow" and a bad line count refused.
+- Rollback slot: the second `deploy web` had copied the new rweb over rweb.prev; restored rweb.prev and
+  rweb.service.prev from ~/bin/stage.prev (yesterday's build).
+- Sketch v3 source on the board == repo (sha256 6412acd8...); compiled binary 83,596 bytes, sha256 98283bfc...
+- Click-through (headless Chrome, builder's run): 325 PASS / 0 FAIL in target/tmp/clickthrough3-log.txt;
+  screenshots viewed: access control (desktop), parental controls (phone, JS off), sidebar at 1440x900 scrolled
+  to its end (all 27 entries reachable).
+- Not exercised live (need a logged-in browser or a Wi-Fi client): access control, parental controls, DMZ,
+  IP-MAC binding, static routes, Wi-Fi schedule, reservations, scheduled reboot, admin password; covered by
+  the netns suites (rfw-devices 60, routerd-profiles 32, rweb 66) and unit tests.
+- 2026-12-15 04:18 IST: time zone set to Asia/Kolkata at the user's request (via the rweb apply path): ok; clock offset to the Mac 0 s; wand SNTP pool.ntp.org
+
+## LED night mode (approved by the user), 2026-12-15 04:19-04:25 IST
+- v3 recompiled on the board from the verified source: 83,596 bytes, sha256 98283bfc... (identical to the builder's build)
+- flash-sketch-only: loader verified, v2 slot saved (/var/lib/rustino/mcu-sketch-slot-before-20261215-042001.bin),
+  written + verified at 0x08100000; bootloader flag intact; the OpenOCD "khz"/"reset-start" messages are the same as
+  in both earlier successful flashes
+- ledd-mcu-test.sh on the real MCU: 10 PASS / 0 FAIL (off, 3, 7, 8 refused, daemon night level 1, status cleanup)
+- deploy led: ledd active, 2 MB RSS, status mcu ok, level 7, night mode off
+- apply path: LED settings queued unchanged -> "no change" (validated by root's apply)
+- reboot test 04:21: 0 failed units, all services up incl. ledd; ledd found the sketch 13 s after its start
+  (the MCU starts after the router); log wording for that wait fixed and ledd redeployed (test 0 failures again)
+
+## LED night mode on (user request), 2026-12-15 04:30 IST
+- led.toml via the admin page's apply path: [night] enabled = true, days all, 20:00-07:00, brightness 0 (off);
+  backup /etc/rustino/led.toml.rweb-bak; ledd restarted: "matrix level 0 (night)", next change 07:00 IST, mcu ok
+- Incident 04:23-04:31: a check `cp -p /usr/local/bin/ledd.prev /dev/null` (as root) copied that file's mode onto
+  /dev/null (0755 root:root), so non-root writes to /dev/null failed and scp/sftp broke. Restored chmod 0666 (still
+  char 1,3). No failed units; the only /dev/null denials logged were from those sudo sessions.

@@ -1,0 +1,1 @@
+{"kind":"lat","impl":"rust","env":"host","cond":"idle","test":"precheck","size":0,"trial":1,"method":"get_state","n":1,"ok":0,"errors":1,"warmup_errors":0,"aborted":false,"wall_s":0.001306,"cpu_s":0.000307,"req_frame_bytes":14,"result_bytes":0,"first_result":"","last_result":"","maxrss_kb":14312}

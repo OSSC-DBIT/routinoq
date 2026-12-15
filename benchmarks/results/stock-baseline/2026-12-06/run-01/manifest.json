@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "stack": "stock-baseline",
+  "run_id": "run-01",
+  "date": "2026-12-06",
+  "pilot": false,
+  "status": "complete",
+  "reconstructed": true,
+  "started": "2026-12-06T16:36:06.292437",
+  "finished": null,
+  "phases": [
+    "snapshot",
+    "footprint",
+    "coldstart",
+    "ipc",
+    "compute",
+    "ipcload"
+  ],
+  "config": {
+    "trials": 3,
+    "footprint_window_s": 30,
+    "coldstart_reps_exec": 30,
+    "coldstart_reps_run": 15,
+    "ipc_sizes": [
+      16,
+      64,
+      256,
+      4096,
+      65536
+    ],
+    "ipc_warmup": 100,
+    "ipc_iters": 5000,
+    "ipc_iters_64k": 2000,
+    "ipc_tput_calls": 4000,
+    "ipc_window": 32,
+    "compute_samples": 10000,
+    "compute_batches": 300,
+    "mcu_iters": 2000,
+    "mcu_warmup": 100,
+    "load_threads": 4,
+    "temp_abort_mc": 80000
+  },
+  "cli": {
+    "board": [
+      "run_board.py (pre-template, flat results dir)",
+      "--date 2026-12-06 --phases snapshot,footprint,coldstart,ipc,compute",
+      "--phases compute (re-run after VmHWM fix)",
+      "--phases ipcload"
+    ]
+  },
+  "board": {
+    "hostname": "OSSC",
+    "model": "Arduino UnoQ",
+    "kernel": "7.2.11-arduino1+",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "debian_version": "13.8",
+    "build_id": "20261109-806",
+    "glibc": "ldd (Debian GLIBC 2.41-12+deb13u5) 2.41",
+    "boot_time": "2026-12-06 10:41:59 (snapshot..compute) / 2026-12-06 17:25:03 (ipcload, after user cold power cycle)",
+    "governors": [
+      "schedutil"
+    ],
+    "running_services": null,
+    "router_cmdline": "/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready /usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1",
+    "router_version": "\"0.11.0\"",
+    "app_lab_apps": "suryagrid-edge stopped (arduino-app-cli app list, 2026-12-06)",
+    "docker_image": "ghcr.io/arduino/app-bricks/python-apps-base:0.13.2",
+    "docker_image_id": "sha256:b1ba2f153b3bbe8fce526372bb90676159580baca760e810d31eae02b761122f"
+  },
+  "board_binaries": {
+    "unoq-agent": "8b3205f6c21935a6556c070520709912d9ecfb9e4ab7742323ad4c998741806d (snapshot..ipc); 6701cccbe68554c21d0c4fc79074501c0d0606a38a3b9e72905ef6a927cdbe8a (compute re-run, ipcload)",
+    "run_board.py": "56403c19\u2026 (snapshot..compute); acc300a8\u2026 (ipcload, with Load manager)",
+    "stock_bench.py": "8eb78101\u2026 (snapshot..ipc); a86b75b2a1de\u2026 (compute re-run, ipcload)"
+  },
+  "thermal": {
+    "start_mc": 42500,
+    "peak_mc": 70300,
+    "peak_zone": null,
+    "end_mc": 65600,
+    "abort_mc": 80000,
+    "cooldown_target_c": null,
+    "cooldown_cap_s": null,
+    "cooldowns": [],
+    "peak_note": "max over per-run before/after samples (no 2 s sampler before the template)"
+  },
+  "freqs_start": {
+    "cpu0": 2016000,
+    "cpu1": 2016000,
+    "cpu2": 2016000,
+    "cpu3": 2016000
+  },
+  "freqs_end": {
+    "cpu0": 1305600,
+    "cpu1": 1305600,
+    "cpu2": 1305600,
+    "cpu3": 1305600
+  },
+  "phase_times": [],
+  "provenance_mac": {
+    "git_head": "none (no commits)",
+    "git_dirty": true,
+    "harness_tree_sha256": null
+  },
+  "notes": [
+    "Collected before the reusable template: no cooldown gate, no continuous thermal sampler, flat results dir.",
+    "Spans two boots: snapshot/footprint/coldstart/ipc/compute on the 10:41 boot; ipcload on the 17:25 boot after the user's cold power cycle. Board software state was identical (same image, router, App Lab apps stopped).",
+    "compute was re-run after the peak-RSS fix (VmHWM instead of inherited ru_maxrss); the first compute rows were removed.",
+    "maxrss_kb in this run's lat/tput meta lines is the inherited ru_maxrss: ignore it.",
+    "MCU phase not part of this dataset (sketch is WAIT_FOR_APP and suryagrid-edge was stopped)."
+  ]
+}

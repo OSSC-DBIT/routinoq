@@ -1,0 +1,40 @@
+# Board backups: factory image, MCU flash dumps, /home/arduino archives (large, contain Arduino firmware/user data)
+backup/
+
+# Any firmware dumps or images outside backup/
+*.bin
+*.hex
+*.elf
+*.img
+*.tar.zst
+*.tar.gz
+*.tgz
+
+# Rust build output
+target/
+
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+id_*
+*.token
+.cargo/credentials*
+*.local.toml
+
+# OS / editor noise
+.DS_Store
+*.swp
+
+# Python bytecode
+__pycache__/
+*.pyc
+testdata-private/
+
+# secrets: never commit
+sudo.txt
+*.pass
+
+# local session exports (private)
+/2026-*-userspavan*.txt

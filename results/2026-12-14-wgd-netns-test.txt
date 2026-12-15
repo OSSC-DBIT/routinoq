@@ -1,0 +1,58 @@
+# wgd (user-space WireGuard, boringtun protocol layer) on the board, 2026-12-13 ~23:45 UTC (2026-12-14 morning IST)
+# Unprivileged: user + net + mount + pid namespaces on the real kernel 7.2.11-arduino1+, nft 1.1.3; no sudo,
+# the board's real network untouched. Binary: 1,032,184 bytes stripped (aarch64, glibc <= 2.36).
+#
+# Unit + loopback tests (wgd-tests, built for aarch64, run on the board): 27 passed, 0 failed.
+# Lint: clippy -D warnings clean for the Mac and for aarch64-unknown-linux-gnu (ring built with zig cc).
+#
+# End to end: system/tests/wgd-netns-test.sh stage/{wgd,rfw,firewall.toml.example,firewall-vpn.toml,routerd,netbench}
+#   (third run, 2026-12-14 ~00:20 UTC: the real routerd answers DNS through the tunnel; rfw sysctl applied)
+#   vpnc (wgd client) --veth-- "server" ns (NAT host, 203.0.113.1 "internet") --veth-- usb0 ROUTER (wgd wg0, rfw)
+#   ROUTER wlan0 --veth-- LAN host 10.42.0.105
+# Throughput note: both tunnel ends run on the same 4-core board, so each byte is encrypted and decrypted
+# on the board twice; a phone-to-router tunnel costs the router half of that.
+wgd: wgd 0.1.0   kernel: 7.2.11-arduino1+
+PASS  genkey | pubkey: two distinct 44-char keys
+PASS  private key file is 0600
+PASS  wgd --check-config router.toml
+PASS  wgd --check-config client.toml
+PASS  refuses a group/world-readable private key
+      rp_filter: all=0 default=2
+PASS  base firewall (no vpn zone) loaded
+PASS  rfw check: shipped firewall + firewall-vpn.toml
+PASS  router wgd ready (after 13 ms)
+PASS  client wgd ready (after 12 ms)
+      router: info: wgd ready in 2.9 ms: wg0 10.44.0.1/24 port 51820 mtu 1420, 1 peer on wg0; public key
+PASS  wg0 is up with 10.44.0.1/24
+PASS  wg0 MTU 1420
+PASS  client got routes for its peer's allowed IPs (10.42.0.0/24, 203.0.113.0/24)
+PASS  without Allow-WireGuard the WAN blocks the handshake
+PASS  firewall with vpn zone loaded
+PASS  handshake through the firewall: client pings 10.44.0.1 (after 2796 ms)
+PASS  router status.json shows the handshake (after 5171 ms)
+      interface wg0 10.44.0.1/24 port 51820 (updated 0 s ago)   public key zDalLEyLcNSUNBZM3FlOsWPVwWy9AMsMirAtwenKvT4= peer laptop  xuO6GtFTf13Op2Gu+UCwqb/
+PASS  router -> client: ping 10.44.0.2
+PASS  routerd running on wlan0
+PASS  vpn -> routerd DNS over UDP through the tunnel: router.lan: NOERROR 10.42.0.1 (1.8 ms)
+PASS    DNS blocking applies to VPN clients: deny.test: NXDOMAIN  (1.5 ms)
+PASS  vpn -> router: DNS over TCP 10.42.0.1:53
+PASS  vpn -> LAN host 10.42.0.105:9000
+PASS    the LAN host sees the VPN address (no NAT inside)
+PASS  vpn -> internet 203.0.113.1:80 (full tunnel through the router)
+PASS    the internet sees the router's WAN address (masquerade)
+PASS  LAN host cannot open connections to the VPN client (no lan->vpn forwarding)
+PASS  spoofed inner source 10.44.0.9 is dropped
+PASS    and the real address still works
+PASS  peer add phone: client config with 10.44.0.3, router key, endpoint
+PASS    config still valid after peer add
+PASS    peer list shows laptop and phone
+PASS  SIGHUP reload: 2 peers (after 14 ms)
+PASS    the laptop's session survives the reload (no new handshake needed)
+PASS  peer remove phone
+PASS  TCP over the tunnel: 64 MiB in 1881 ms = 285 Mbit/s (both ends on one board)
+      router wgd: VmHWM:	 2664 kB VmRSS:	 2664 kB 
+PASS  SIGTERM: router wgd exits (after 278 ms)
+PASS    wg0 is gone
+PASS  router wgd ready again (after 15 ms)
+PASS  client recovers after the router restart (new handshake) (after 15376 ms)
+== 0 failure(s)

@@ -1,0 +1,26 @@
+
+# ---------------------------------------------------------------- VPN (wgd, added by `deploy vpn`)
+# WireGuard clients on wg0. They hold a key the router issued, so they are trusted like the LAN:
+# DNS (routerd on 10.42.0.1), SSH and the web UI. For guest-like treatment instead, set
+# input = "reject" and add DNS/ICMP rules like the Allow-Guest-* ones.
+[[zone]]
+name = "vpn"
+interfaces = ["wg0"]
+subnets = ["10.44.0.0/24"]  # anti-spoofing: only VPN addresses may arrive on wg0
+input = "accept"
+output = "accept"
+forward = "reject"
+
+[[forwarding]]
+src = "vpn"
+dest = "lan"
+
+[[forwarding]]
+src = "vpn"
+dest = "wan"                # full-tunnel clients reach the internet through the router
+
+[[rule]]
+name = "Allow-WireGuard"
+src = "wan"
+proto = "udp"
+dest_port = 51820

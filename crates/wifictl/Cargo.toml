@@ -1,0 +1,11 @@
+[package]
+name = "wifictl"
+version = "0.1.0"
+description = "Wi-Fi capabilities, regulatory domain, scans, interface and station state via nl80211 (replaces system/wifi-caps.py)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# the nl80211/genetlink client shared with apd
+nl80211 = { path = "../nl80211" }

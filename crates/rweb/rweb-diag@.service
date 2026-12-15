@@ -1,0 +1,51 @@
+# rweb-diag@.service: one diagnostic (started by rweb-diag.socket per connection). Reads one
+# request line on stdin, validates it again (host names and addresses only, no options), runs a
+# fixed ping / traceroute (ping -t per hop) / DNS lookup / "check internet", writes the answer to
+# stdout and exits. Not root: a dynamic user with only CAP_NET_RAW (ping), no access to rweb's
+# state, the configs or the secrets. See crates/rweb/README.md, "Diagnostics".
+
+[Unit]
+Description=rweb: one diagnostic for the web page
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+# fixed targets of "check internet" and the router's DNS (the request never chooses them)
+ExecStart=/usr/local/bin/rweb-diag --ping /usr/bin/ping --dns 10.42.0.1:53 --resolv /etc/resolv.conf --ip4 1.1.1.1 --ip6 2606:4700:4700::1111 --name example.com --http http://connectivitycheck.gstatic.com/generate_204
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=100
+
+DynamicUser=yes
+User=rweb-diag
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+UMask=0077
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+# (not ~@privileged: iputils ping drops its capabilities with capset, part of that group)
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+MemoryMax=48M
+# the traceroute runs five pings at once
+TasksMax=24

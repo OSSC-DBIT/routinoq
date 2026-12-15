@@ -1,0 +1,71 @@
+{
+  "uname": "Linux OSSC 7.2.11-arduino1+ #1 SMP PREEMPT Mon Nov  9 09:44:30 UTC 2026 aarch64 GNU/Linux",
+  "os_release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nDEBIAN_VERSION_FULL=13.8\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"",
+  "debian_version": "13.8",
+  "ldd": "ldd (Debian GLIBC 2.41-12+deb13u5) 2.41\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\nWritten by Roland McGrath and Ulrich Drepper.",
+  "lscpu": "Architecture:                            aarch64\nCPU op-mode(s):                          32-bit, 64-bit\nByte Order:                              Little Endian\nCPU(s):                                  4\nOn-line CPU(s) list:                     0-3\nVendor ID:                               Qualcomm\nModel name:                              Kryo-V2\nModel:                                   4\nThread(s) per core:                      1\nCore(s) per cluster:                     4\nSocket(s):                               -\nCluster(s):                              1\nStepping:                                0xa\nFrequency boost:                         disabled\nCPU(s) scaling MHz:                      90%\nCPU max MHz:                             2016.0000\nCPU min MHz:                             300.0000\nBogoMIPS:                                38.40\nFlags:                                   fp asimd evtstrm aes pmull sha1 sha2 crc32 cpuid\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-3\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Not affected\nVulnerability Spectre v1:                Mitigation; __user pointer sanitization\nVulnerability Spectre v2:                Not affected\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected",
+  "meminfo": "MemTotal:        3755708 kB\nMemFree:         2727464 kB\nMemAvailable:    3315112 kB\nBuffers:           39244 kB\nCached:           593052 kB\nSwapCached:            0 kB\nActive:           245612 kB\nInactive:         560272 kB\nActive(anon):       1592 kB\nInactive(anon):   211824 kB\nActive(file):     244020 kB\nInactive(file):   348448 kB\nUnevictable:       34772 kB\nMlocked:               0 kB\nSwapTotal:       1877852 kB\nSwapFree:        1877852 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:              1780 kB\nWriteback:             0 kB\nAnonPages:        208228 kB\nMapped:           291796 kB\nShmem:             39980 kB\nKReclaimable:      37248 kB\nSlab:              78752 kB\nSReclaimable:      37248 kB\nSUnreclaim:        41504 kB\nKernelStack:        5304 kB\nPageTables:         8152 kB\nSecPageTables:       564 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     3755704 kB\nCommitted_AS:    1817040 kB\nVmallocTotal:   135288315904 kB\nVmallocUsed:       28736 kB\nVmallocChunk:          0 kB\nPercpu:             1952 kB\nHardwareCorrupted:     0 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:      4096 kB\nFilePmdMapped:         0 kB\nCmaTotal:         270336 kB\nCmaFree:          269312 kB\nBalloon:               0 kB\nGPUActive:             0 kB\nGPUReclaim:            0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB",
+  "swaps": "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/zram0                              partition\t1877852\t\t0\t\t100",
+  "uptime": "17:46:39 up 21 min,  1 user,  load average: 0.37, 1.33, 1.72",
+  "loadavg": "0.37 1.33 1.72 1/328 4548",
+  "docker_version": "26.1.5+dfsg1",
+  "docker_images": "ghcr.io/arduino/app-bricks/python-apps-base:0.13.2 b1ba2f153b3b 906MB\nghcr.io/arduino/app-bricks/models-downloader:0.13.2 2c3e05d990b4 220MB\nghcr.io/arduino/app-bricks/llamacpp-runner:0.13.2 d4e846df26cc 203MB\nghcr.io/arduino/app-bricks/ei-models-runner:0.13.2 ebd56f436321 969MB\nghcr.io/arduino/app-bricks/tps:0.13.0 e3fe5a117260 178MB\ninfluxdb:2.7-alpine 81a53e86cb35 188MB",
+  "docker_ps": "rustino-bench-py ghcr.io/arduino/app-bricks/python-apps-base:0.13.2 Up Less than a second",
+  "router_unit": "# /usr/lib/systemd/system/arduino-router.service\n[Unit]\nDescription=Arduino Router Service\nAfter=network.target\nWants=network.target\nRequires=\n\n[Service]\nExecStart=/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock\nStandardOutput=journal\nStandardError=journal\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n\n\n# /run/systemd/generator/arduino-router.service.d/10-imola.conf\n[Service]\n# Put the micro in a ready state.\nExecStartPre=-/usr/bin/gpioset -c /dev/gpiochip1 -t0 37=0\nExecStart=\nExecStart=/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready '/usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1'\n# Restart the boot aninamtion if the router is stopped.\nExecStopPost=/usr/bin/gpioset -c /dev/gpiochip1 -t0 70=0\nExecStopPost=/usr/bin/gpioset -c /dev/gpiochip1 -t0 38=0\nExecStopPost=/usr/bin/gpioset -c /dev/gpiochip1 -t0 38=1",
+  "router_version": "\"0.11.0\"",
+  "image_python": "Python 3.13.18\narduino_app_bricks        0.13.2\narduino-router-bridge     0.5.1\nmsgpack                   1.2.4\nnumpy                     2.5.4\n13.7\nldd (Debian GLIBC 2.41-12+deb13u4) 2.41",
+  "governors": {
+    "cpu0": "schedutil",
+    "cpu1": "schedutil",
+    "cpu2": "schedutil",
+    "cpu3": "schedutil"
+  },
+  "freq_limits": {
+    "cpu0": [
+      "300000",
+      "2016000"
+    ],
+    "cpu1": [
+      "300000",
+      "2016000"
+    ],
+    "cpu2": [
+      "300000",
+      "2016000"
+    ],
+    "cpu3": [
+      "300000",
+      "2016000"
+    ]
+  },
+  "freqs": {
+    "cpu0": 1612800,
+    "cpu1": 1612800,
+    "cpu2": 1612800,
+    "cpu3": 1612800
+  },
+  "temps": {
+    "mapss-thermal": 42500,
+    "video-thermal": 41200,
+    "wlan-thermal": 40300,
+    "cpuss0-thermal": 42800,
+    "cpuss1-thermal": 43400,
+    "mdm0-thermal": 39600,
+    "mdm1-thermal": 40600,
+    "gpu-thermal": 40000,
+    "hm-center-thermal": 41800,
+    "camera-thermal": 40600
+  },
+  "thermal_trips_zone0": {
+    "trip_point_2_temp": "110000",
+    "trip_point_1_temp": "95000",
+    "trip_point_0_temp": "90000"
+  },
+  "router_cmdline": "/usr/bin/arduino-router --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready /usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1 ",
+  "ttyHS1_note": "not opened: baud taken from the router command line (--serial-baudrate)",
+  "ttyHS1_sysfs": {
+    "uevent": "MAJOR=237\nMINOR=1\nDEVNAME=ttyHS1",
+    "dev": "237:1"
+  },
+  "timestamp": "2026-12-06T17:46:43.452412"
+}

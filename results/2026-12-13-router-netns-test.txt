@@ -1,0 +1,34 @@
+# system/tests/router-netns-test.sh on the board (unprivileged user+net+mount namespaces, real kernel), 2026-12-13 ~18:35 UTC
+# wand (WAN DHCP) + routerd v2 (LAN + guest DHCP/DNS, blocking) + rfw (firewall/NAT) in a router namespace;
+# dnsmasq as the fake internet (DHCP + DNS); LAN and guest clients use wand as their DHCP client. Wi-Fi radio not involved.
+PASS  rfw rules loaded
+PASS  routerd --check-config
+PASS  router WAN lease via wand (10.55.0.x) (after 3250 ms)
+PASS  router default route via usb0 (after 250 ms)
+PASS  LAN client lease from routerd (10.42.0.1xx) (after 250 ms)
+PASS  guest client lease from routerd (10.43.0.1xx) (after 250 ms)
+PASS  LAN client DNS server is the router (after 250 ms)
+PASS  guest client DNS server is the router (after 250 ms)
+PASS  LAN: internet name forwarded upstream  [example.test: NOERROR 203.0.113.80 (1.4 ms)]
+PASS  LAN: router.lan is the LAN address  [router.lan: NOERROR 10.42.0.1 (0.7 ms)]
+PASS  LAN: own DHCP name resolves (lan view)  [ossc.lan: NOERROR 10.42.0.100 (0.6 ms)]
+PASS  guest: router.lan is the guest address  [router.lan: NOERROR 10.43.0.1 (0.8 ms)]
+PASS  guest: same name resolves to guest view  [ossc.lan: NOERROR 10.43.0.100 (0.7 ms)]
+PASS  guest never sees LAN client addresses
+PASS  blocking: listed domain's subdomain  [ads.blocked.test: NXDOMAIN  (0.8 ms)]
+PASS  blocking: ||rule^ entry  [x.tracker.test: NXDOMAIN  (0.7 ms)]
+PASS  blocking: inline deny  [deny.test: NXDOMAIN  (0.9 ms)]
+PASS  blocking applies on guest too  [ads.blocked.test: NXDOMAIN  (1.0 ms)]
+PASS  LAN: cached repeat is fast  [example.test: NOERROR 203.0.113.80 (1.2 ms)]
+PASS  LAN client -> internet web (NAT)
+PASS  guest client -> internet web (NAT)
+PASS  guest -> LAN client blocked
+PASS  internet -> LAN client blocked
+PASS  internet sees only the router's WAN address
+PASS  routerd status.json lists both LANs' leases (after 250 ms)
+PASS  status.json counts blocked queries (after 1250 ms)
+      dns-cached example.test: ok=500 ms: min=0.236 p50=0.415 p90=1.002 p99=1.249 max=1.544 mean=0.536 timeouts=0 bad=0
+      routerd RSS: 2580 kB
+== 0 failure(s)
+
+# Re-run 2026-12-13 ~23:45 UTC after the test scripts moved into their own PID namespace (no leaked processes): 26/26 PASS, 0 FAIL.

@@ -1,0 +1,50 @@
+# /etc/rustino/wireguard.toml: wgd, the router's WireGuard VPN (check: wgd --check-config PATH).
+# Peers are normally added with `sudo wgd peer add NAME --qr` (it edits this file and prints the
+# client config), then applied with `sudo systemctl reload wgd`.
+
+interface = "wg0"
+address = "10.44.0.1/24"         # the vpn zone (docs/status-files.md); the router is .1
+listen_port = 51820
+# mtu = 1420                     # WireGuard's default
+# private_key_file = "/etc/rustino/wg.key"   # default: the systemd credential, else this file
+
+# What generated client configs contain:
+# public_endpoint = "vpn.example.org:51820"  # how clients reach the router from outside (see README:
+#                                            # the router sits behind the server's NAT)
+client_dns = ["10.42.0.1"]                   # routerd on the LAN address
+# client_allowed_ips = ["0.0.0.0/0"]         # default: all traffic through the VPN
+#                                            # (`peer add --lan-only`: 10.42.0.0/24 + this subnet)
+
+# A road warrior (phone/laptop): it connects in, its endpoint is learned from its handshake.
+# [[peer]]
+# name = "phone"
+# public_key = "base64 public key of the phone"
+# allowed_ips = ["10.44.0.2/32"]
+# preshared_key_file = "/etc/rustino/wg-psk-phone"   # optional, 0600
+
+# A hub the router connects OUT to (works behind NAT without any port forwarding):
+# [[peer]]
+# name = "hub"
+# public_key = "base64 public key of the hub"
+# allowed_ips = ["10.44.0.254/32"]
+# endpoint = "hub.example.org:51820"
+# persistent_keepalive = 25
+
+# ---------------------------------------------------------------- VPN client (optional)
+# The router connects OUT to a remote WireGuard server (a VPN provider, the club's server) on a
+# second interface, next to the server above. Normally set up on the admin page (VPN > VPN client:
+# import a wg-quick .conf); by hand: write the private key with `sudo wgd genkey --file
+# /etc/rustino/wgc.key` (it prints the public key for the server), then uncomment and edit:
+# [client]
+# enabled = true
+# address = "10.77.0.2/32"                          # [Interface] Address: one IPv4 and/or one IPv6
+# peer_public_key = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="   # [Peer] PublicKey (the server's)
+# endpoint = "vpn.example.org:51820"                # [Peer] Endpoint; a name is looked up again on failover
+# allowed_ips = ["10.77.0.0/24", "172.30.0.0/24"]   # [Peer] AllowedIPs
+# persistent_keepalive = 25                         # default 25 s (0 = off)
+# mode = "split"                                    # "split": only allowed_ips; "full": the LAN's internet too
+# kill_switch = false                               # full mode: drop the LAN's internet while the tunnel is down
+# dns = ["10.77.0.1"]                               # [Interface] DNS: shown; routerd keeps answering the LAN
+# mtu = 1420                                        # [Interface] MTU
+# private_key_file = "/etc/rustino/wgc.key"         # the default (0600 root; never in this file)
+# preshared_key_file = "/etc/rustino/wgc.psk"       # [Peer] PresharedKey, if any (0600 root)

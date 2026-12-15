@@ -1,0 +1,11 @@
+# All board namespace suites, 2026-12-14 ~15:40 UTC, board on the Mac's USB-C (Internet Sharing), staged binaries + new rweb (redesign)
+rfw        rc=0   pass=20  fail=0   17s
+wand       rc=0   pass=16  fail=0   16s
+router     rc=0   pass=26  fail=0   7s
+rweb       rc=0   pass=49  fail=0   6s
+wgd        rc=0   pass=39  fail=0   33s
+mdnsd      rc=0   pass=39  fail=0   15s
+deployvpn  rc=0   pass=29  fail=0   123s
+leftovers: 0
+
+# Mac: cargo test --workspace 630 passed / 0 failed; clippy -D warnings clean for the Mac and aarch64

@@ -1,0 +1,129 @@
+# Live tests on the real router with a real phone (test phone, Android, "phone", MAC 02:00:00:00:00:50), 2026-12-15 05:20-06:30 IST
+# Every change was queued exactly as the admin page queues it (rweb pending -> rweb-apply.service as root, firewall
+# changes with rfw's 120 s rollback + Confirm); the user also used the admin page on the phone (login, Parental
+# controls: Pause / Resume / Confirm). Board on the Mac's USB-C; 5 GHz ch 36/149, 80 MHz.
+
+| # | Feature | What was done | Result (user's phone / router side) |
+|---|---|---|---|
+| 1 | Address reservation | reserve 10.42.0.50 for the phone; phone Wi-Fi off/on | PASS: phone got 10.42.0.50; websites load; admin page lists it |
+| - | router.lan | open http://router.lan | first FAIL on the phone: its Private DNS (AdGuard) bypassed the router's DNS; routerd answers router.lan on v4 and v6; with Private DNS off: PASS |
+| 2 | Access control (block) | block list + phone's MAC | PASS: wikipedia and the admin page do not load, phone stays associated |
+| 2b | Access control (unblock) | remove from block list | PASS: wikipedia loads, router.lan opens |
+| 3 | Parental schedule | profile "test", allowed 08:00-09:00 (it was 05:43) | PASS: no internet; admin page reachable; page shows "No internet now ... allowed again 08:00" |
+| 3b | Pause / Resume (user on the phone) | Pause now, Confirm, Resume, Confirm | PASS (internet off / back) |
+| 3c | Content filter | block example.com + SafeSearch for the profile | PASS: example.com blocked, wikipedia loads, google.com/safesearch shows filtering on |
+| 4 | IP & MAC binding (impostor) | bind 10.42.0.50 to a fake MAC | PASS: wikipedia and the admin page do not load |
+| 4b | IP & MAC binding (real) | bind 10.42.0.50 to the phone's MAC | PASS: wikipedia loads; page shows the binding |
+| - | input validation | a binding name with spaces/brackets | refused by root's apply ("names are 1-32 characters ...") |
+| 5 | Guest Wi-Fi isolation | phone on "ossc router guest" (10.43.0.100) | PASS: internet works, admin page 10.42.0.1 does not load |
+| 6 | Guest time limit | [guest] until = now + 3 min | PASS: guest network gone at 06:06:45 ("guest AP: switched off by the schedule"); phone moved to "ossc router" by itself |
+| 7 | Wi-Fi schedule (guest) | [[schedule]] guest off 06:09-06:11 | PASS: gone at 06:09, back at 06:11 (user + apd log) |
+| 7b | Wi-Fi schedule (all Wi-Fi) | [[schedule]] main off 06:13-06:15 | PASS: both networks off at 06:13, back at 06:15 ("Wi-Fi stopped (wlan0 down)" / "back on") |
+| 8 | Native Rust AP (no wpa_supplicant) | apd-native-trial 10 (today's apd, backend = "native") | phone re-associated by itself (HT+VHT, WPA2 4-way done, "client connected"), DHCP renewed, 433 Mbit/s link, router->phone ping 6/6 (IPv4) 3/3 (IPv6 link-local), 33 assured internet flows from the phone (443, 80, 5228, 5222) |
+| 9 | Static route (no phone needed) | 10.99.0.0/24 via 10.42.0.50 | PASS: kernel route (proto 82), `ip route get 10.99.0.7` via the phone; removed cleanly |
+| 10 | DMZ (no phone needed) | DMZ host 10.42.0.50; from the Mac to the router's WAN 192.168.2.24 | PASS for TCP/UDP: DMZ dnat counter 3 packets to the phone (8080 refused by the phone); SSH 22 stayed on the router; ICMP echo is not forwarded (router answers, TTL 64) |
+
+Cleanup (06:20): profile, binding, reservation removed, access control off, DMZ off: rfw show = 209 lines, 0 policy
+lines (the original ruleset); no rule names the phone.
+
+## Native AP trial 1 (06:16-06:26): a real bug found
+The phone associated and worked (above), but apd's native backend deauthenticated it 4 times on the main network and
+once on the guest network, each time with reason 34 right after a "lost 10 frames" CQM packet-loss report from the
+firmware, about a minute after association (the phone was 1 m away, -34 dBm; it is in power save most of the time:
+"inactive 27 s" in the station dump on the normal AP). The native backend kicked on the first report (hostapd's
+disassoc_low_ack); wpa_supplicant's AP mode ignores these reports, so the phone stays on the normal AP.
+Fix (crates/apd/src/native/bss.rs): a low-ACK report on an authorized station sends one poll (null frame, buffered
+for a sleeping station); only an unacknowledged poll, or none within LOW_ACK_PROBE_TIMEOUT_MS = 10 s, disassociates
+(reason 34); traffic from the station drops the poll; reports during the handshake are ignored. apd 80 tests (new:
+low_ack_poll_timeout_and_activity), clippy clean Mac + aarch64. After the trial apd.service came back by itself and
+the phone rejoined the normal AP.
+
+## Native AP trial 2 (06:29-06:40) with the fix
+connects 1, disconnects 1 (only "AP stopping" at the end), low-ACK reports 1 -> poll -> "answered the poll after lost
+frames: kept", unacknowledged 0, no answer 0. The phone stayed on the Rust AP for the whole 10 minutes. apd.service
+came back by itself afterwards; the phone rejoined the normal AP. The fixed apd was then deployed as the regular
+apd (`deploy apd`, 06:41; the wpa_supplicant path is unchanged by the fix).
+
+## Scheduled reboot test (06:41-06:47) and pause
+rweb-reboot.timer set through the apply path for Tue 06:44 (OnCalendar=Tue *-*-* 06:44:00). At 06:46 the Mac no
+longer saw the board on USB at all (no USB device, no bridge100), so whether the reboot fired and came back is not
+known: either the board was unplugged around then or it did not come back. The user stopped testing at 06:47 to take
+the board to college.
+TO DO FIRST at college: remove the weekly reboot (it repeats every Tuesday 06:44):
+  target/tmp/q 'Scheduled reboot off' '{"kind":"reboot-schedule","days":[],"at":null}'
+then check `journalctl --list-boots` / `journalctl -b -1 -n 50` for the 06:44 reboot, and the LED night mode
+(ledd status at/after 07:00 -> level 7).
+
+## College session 2026-12-15 09:40-12:10 IST: the reboot loop and its repair
+- Cause: the live test's rweb-reboot.timer (Tue 06:44). The board has no RTC: each boot started with an old clock
+  (Mon 20:45); when wand set the real time the clock jumped past Tue 06:44 and systemd fired the timer ~13 s into
+  every boot ("Starting rweb-reboot.service" -> "System is rebooting"); repeated warm reboots also left the SoC in
+  Qualcomm crash-dump mode (05c6:900e) once.
+- Repair over EDL (JCTL GND + USB_BOOT shorted, Mac): `qdl` (brew, v2.9.1) read the rootfs (20 GiB, 10 min) with
+  the firehose from the factory image; journal read on the server; debugfs removed rweb-reboot.timer/.service and the
+  timers.target.wants link; e2fsck fixed one orphan entry; `qdl write rootfs` (20 GiB, 9 min; firehose has no
+  sha256 command). First write attempt never started: qdl had reset the board out of EDL after the read.
+- Board booted 11:27 normally, 0 failed units, all services up, internet OK.
+- Code fix: REBOOT_SERVICE has ExecCondition uptime >= 900 s (+ unit test).
+- 11:35: the board's USB network link to the Mac stalled (board kept running, Wi-Fi up; adbd logged "UsbFfs:
+  offline" every few s; the Mac had lost all USB devices earlier) -> replug at 11:57 fixed it. Likely the Mac's USB.
+- Regression after the repair (~/bin/rc3, 12:00): 11 suites all pass (rfw 20, rfw-devices 60, wand 16, router 26,
+  routerd-profiles 32, rweb 66, wgd 39, mdnsd 39, ipv6 55, sqmd 43, upnpd 70); deploy-vpn 33 pass / 13 fail / 1 skip:
+  all 13 are the new, unfinished vpn-client checks run against the installed wgd/rfw (no client mode yet). Builder
+  resumed to finish WireGuard client + DDNS.
+- Mac: cargo test --workspace 988 passed, 1 failed (the unfinished rweb DDNS page).
+
+## WireGuard client + DDNS deployed, board on the server's USB-C (2026-12-15 13:00-13:30 IST)
+- Mac: cargo test --workspace 991 passed / 0 failed; clippy clean (Mac + aarch64).
+- Board regression on the new build (~/bin/rc4), 14 suites: rfw 20, rfw-devices 60, wand 16, router 26,
+  routerd-profiles 32, rweb 66, wgd 39, mdnsd 39, ipv6 55, sqmd 43, upnpd 70, deploy-vpn 59, wgd-client 81 (new),
+  ddnsd 40 (new) = 646 PASS / 0 FAIL / 0 SKIP, leftovers 0. (The first run was cut by a Cloudflare tunnel drop after
+  8 suites; the last 6 were rerun detached on the board with setsid/nohup.)
+- Live configs: new rfw ruleset identical (209 lines); new wgd check-config output identical; rweb check-config ok.
+- Root DSCP rewrite (needed by the VPN client's full mode): `nft -c` accepts `ip dscp set 7` as root (dry run).
+- Deployed: deploy script (old kept as deploy.prev), firewall (+ commit), vpn-client (wgd restarted, wg0 unchanged),
+  ddns (installed, off), web (VPN client + Dynamic DNS pages, scheduled-reboot uptime guard).
+- SQM for the college line: measured 86-90 down / 240 up Mbit/s, 2.9 ms ping -> 79000 / 216000 kbit
+  (home settings kept in /etc/rustino/sqm.toml.prev-home).
+- Reboot test 13:28: 22.8 s boot, 0 failed units, all services active (ddnsd and upnpd off by design), no reboot
+  timer, both Wi-Fi networks up at 17.2 s, LED ok, internet HTTP 200.
+
+## Afternoon fixes and the scheduled-reboot re-test (2026-12-15 13:35-14:05 IST, board on the server)
+- Reboot guard, without a reboot: schedule created through the apply path (22:30), rweb-reboot.service started by
+  hand at uptime 546 s -> "Skipped due to 'exec-condition'", board stayed up.
+- Reboot guard, end to end: schedule Tue 13:45 -> the board rebooted once at 13:45:20; 12.8 s into the new boot the
+  clock jump fired the timer again (this morning's loop trigger) -> "rweb-reboot.service: Skipped due to
+  'exec-condition'"; still up 5 min later, 0 failed units. Schedule removed afterwards (0 unit files left).
+- Fixes (Mac: 992 tests pass, clippy clean Mac + aarch64):
+  - apd: the channel planner no longer counts the router's own BSSIDs (main MAC, derived/configured guest MAC)
+    from the kernel's scan cache as neighbours (restart stayed on ch 36).
+  - rfw: WAN-type zones drop the uplink host's DHCP requests (udp 68 -> 67) silently with a counter before the
+    logged reject (golden rulesets: only these lines added; 46 tests).
+  - rweb: the session-timeout change rewrites the example's "# log out after N min" comment; custom comments stay.
+- Board suites with the fixes: rfw 20, rfw-devices 60, rweb 66, wgd 39, deploy-vpn 57 (+1 skip: the rollback-guard
+  check needs an older wgd in the stage, which no longer exists), wgd-client 81: 323 PASS / 0 FAIL.
+- Deployed: firewall (+commit), apd, web. Logged DHCP rejects since: 0.
+
+## AdGuard DNS upstream (user request, 2026-12-15 ~14:10 IST)
+/etc/routerd.toml [dns] upstreams = ["94.140.14.14", "94.140.15.15"] (was "resolv.conf"; backup
+/etc/routerd.toml.prev-adguard); routerd check-config ok, restarted. From the board via the router's DNS 10.42.0.1:
+wikipedia.org 42 ms (upstream), google.com 1.0 ms (cache), doubleclick.net / ads.youtube.com / app-measurement.com
+NXDOMAIN 0.6 ms (router blocklist), router.lan 10.42.0.1; github.com 42 ms then 1.0 / 0.7 ms (cache). AdGuard's
+resolvers answer from the college network in ~41 ms and return 0.0.0.0 for ad domains themselves.
+Undo: copy routerd.toml.prev-adguard back and `sudo deploy routerd`.
+
+## Server USB port independence (2026-12-15 ~14:30 IST)
+- A rear USB-A port with an A-to-C cable: the server logged "device not accepting address, error -71" at full speed
+  (electrical/signal problem, cable or port); an earlier A-to-C cable gave no USB events at all (charge-only).
+- Another port (usb 1-3) with a different cable: enumerated at once, enx02554e4f5102 up, board internet HTTP 200,
+  with no configuration change (the profile already followed the MAC-derived interface name).
+- Server NetworkManager profile unoq-usb now matches the board by MAC (802-3-ethernet.mac-address 02:55:4E:4F:51:02,
+  interface-name cleared): reactivated, 10.55.0.2 reachable, board internet HTTP 200. Same change in
+  system/server/setup-server-for-router.
+
+## Full test run on the server link (2026-12-15 14:26-14:38 IST, board on server port usb 1-3)
+Mac: cargo test --workspace 992 passed / 0 failed.
+Board, all 14 suites with the installed build (~/bin/rc4 == ~/bin/stage): rfw 20, rfw-devices 60, wand 16, router 26,
+routerd-profiles 32, rweb 66, wgd 39, mdnsd 39, ipv6 55, sqmd 43, upnpd 70, deploy-vpn 57 (+1 skip: rollback guard
+needs an older wgd in the stage), wgd-client 81, ddnsd 40 = 644 PASS / 0 FAIL / 1 SKIP, leftovers 0.
+Router afterwards: up since 14:21, 0 failed units, internet HTTP 200.

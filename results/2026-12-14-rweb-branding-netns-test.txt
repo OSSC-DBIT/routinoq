@@ -1,0 +1,41 @@
+# system/tests/rweb-netns-test.sh on the board, 2026-12-14 ~08:00 UTC: rweb with OSSC branding, UI polish and the alertd banner.
+# rweb 2,371,504 bytes stripped; 75 unit tests on the Mac.
+PASS  fresh sysfs for this network namespace
+PASS  rweb check-config
+PASS  first run: page says to run 'rweb passwd'
+PASS  rweb passwd wrote a hash ($argon2id$...)
+PASS  password not stored in clear text
+PASS  foreign Host header refused (DNS rebinding guard)
+PASS  Host router.lan accepted
+PASS  pages need a login (303 to /login)
+PASS  Content-Security-Policy header
+PASS  CSP: img-src 'self', no unsafe-inline
+PASS  X-Frame-Options DENY
+PASS  /logo.png without a login -> 200 image/png
+PASS  /logo.png cached for a year
+PASS  footer on /login
+PASS  wrong password -> 401
+PASS  right password -> session cookie
+PASS  session cookie is HttpOnly
+PASS  clients page lists the DHCP client
+PASS  hostile hostname escaped
+PASS  hostile hostname shown escaped
+PASS  hostile SSID escaped on overview
+PASS  footer on the overview (logged in)
+PASS  hot: banner on /wifi
+PASS  no alertd status file: no banner
+PASS  System page: alertd not running
+PASS  all pages render with partial status files
+PASS  POST without CSRF token -> 403
+PASS  CSRF token present in forms
+PASS  adblock change queued for 'rweb apply' (001797232266-6b14e3fc.json )
+PASS  queued routerd config: [dns.blocking] enabled = true, lans = [lan, guest]
+PASS  5 failures -> 429 even with the right password
+PASS  other client's session unaffected by the lockout
+PASS  rweb's sysfs shows this namespace's wlan0 (ifindex 3)
+PASS  /stats shows a rate for wlan0 (data-rx-bps="271182" data-tx-bps="33874657" )
+PASS  /stats?range=24h has charts
+PASS  /stats has no inline style
+      rweb RSS: 23792 kB
+PASS  statistics saved on SIGTERM (1300 bytes, mode 600)
+== 0 failure(s)

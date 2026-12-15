@@ -1,0 +1,66 @@
+# /etc/rustino/rweb.toml: rweb, the router's web admin page. Root owns this file; rweb reads it.
+# Check: rweb check-config /etc/rustino/rweb.toml. A missing file means exactly these defaults.
+
+listen = "10.42.0.1:80"                  # LAN address only (the firewall also blocks WAN input)
+allowed_hosts = ["router.lan", "router", "ossc.local"]   # plus the listen IP; anything else is refused
+state_dir = "/var/lib/rweb"              # systemd's StateDirectory= overrides it
+passwd_file = "/etc/rustino/rweb.passwd" # set with: sudo rweb passwd (credential rweb-passwd wins)
+session_idle_s = 1800                    # log out after 30 min without a request
+session_max_s = 43200                    # and after 12 h in any case
+firewall_confirm_s = 120                 # a firewall change rolls back unless confirmed in time
+
+# Statistics page (traffic per interface and device, CPU, memory, temperature, DNS). History:
+# 10 min at the sample interval, 24 h per minute, 30 days per hour; about 0.3 MB in memory.
+[stats]
+enabled = true
+interval_s = 5                           # seconds between samples (1..60)
+# state_file = "/var/lib/rweb/stats.json" # default: stats.json in the state directory; written
+#                                          # every 15 min and when rweb stops (flash wear)
+
+[status]
+routerd = "/run/routerd/status.json"
+apd = "/run/apd/status.json"
+wand = "/run/wand/state.json"
+wgd = "/run/wgd/status.json"
+alertd = "/run/alertd/status.json"       # temperature alerts: banner while "hot"; missing or older
+                                         # than 60 s = "alertd not running" (System page only)
+botd = "/run/botd/status.json"           # Telegram access page: bot state, chats asking for access
+proc_root = "/proc"                      # also the hostname in the header (sys/kernel/hostname)
+sys_root = "/sys"
+
+[files]
+ap = "/etc/rustino/ap.toml"
+routerd = "/etc/routerd.toml"
+wand = "/etc/rustino/wan.toml"
+firewall = "/etc/rustino/firewall.toml"
+botd = "/etc/rustino/botd.toml"          # Telegram access: [telegram] allowed_chat_ids
+alertd = "/etc/rustino/alertd.toml"      # Telegram access: chat_id (who gets temperature alerts)
+lan_psk = "/etc/rustino/ap.psk"          # written by `rweb apply` (root, 0600); rweb never reads it
+guest_psk = "/etc/rustino/ap-guest.psk"
+
+# Dotted key paths the pages may change. `rweb apply` refuses any other difference, so keep these
+# in step with apd's and routerd's config schemas.
+[keys]
+ap_ssid = "ssid"                         # ap.toml
+guest_enabled = "guest.enabled"          # ap.toml
+guest_ssid = "guest.ssid"                # ap.toml
+dns_upstreams = "dns.upstreams"          # routerd.toml
+adblock_enabled = "dns.blocking.enabled" # routerd.toml (routerd v2 [dns.blocking])
+adblock_lans = "dns.blocking.lans"       # routerd.toml: which LANs are filtered (absent = all)
+adblock_allow = "dns.blocking.allow"     # routerd.toml
+adblock_deny = "dns.blocking.deny"       # routerd.toml
+
+[commands]
+apd = "/usr/local/bin/apd"
+routerd = "/usr/local/bin/routerd"
+wand = "/usr/local/bin/wand"
+rfw = "/usr/local/bin/rfw"
+systemctl = "/usr/bin/systemctl"
+systemd_run = "/usr/bin/systemd-run"   # rfw's rollback watcher runs in its own scope
+apd_unit = "apd.service"
+routerd_unit = "routerd.service"
+wand_unit = "wand.service"
+botd = "/usr/local/bin/botd"           # botd --check-config on an edited botd.toml
+alertd = "/usr/local/bin/alertd"       # alertd --check-config on an edited alertd.toml
+botd_unit = "botd.service"
+alertd_unit = "alertd.service"

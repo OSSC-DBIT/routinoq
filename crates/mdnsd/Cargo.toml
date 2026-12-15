@@ -1,0 +1,24 @@
+[package]
+name = "mdnsd"
+version = "0.1.0"
+description = "mDNS / DNS-SD responder for the UNO Q router (hostname.local, _ssh._tcp, _http._tcp); replaces avahi-daemon"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/mdnsd.toml (same versions as routerd, apd, wgd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# rtnetlink: address dumps (RTM_GETADDR, parsed with its attribute reader on any OS) and, on Linux,
+# its socket for the dump and for address/link change events; the netlink unsafe stays in that crate
+nl80211 = { path = "../nl80211" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Per-interface UDP sockets: SO_BINDTODEVICE, SO_REUSEPORT, IP_MULTICAST_ALL, joins by ifindex
+# (std has none of these). Same version as routerd.
+socket2 = { version = "0.6", features = ["all"] }
+# poll(2) over the sockets; the only unsafe block is in src/linux/sys.rs
+libc = "0.2"
+# SIGTERM/SIGINT -> a flag plus a byte on the wake socket, without signal handlers of our own
+signal-hook = { version = "0.3", default-features = false }

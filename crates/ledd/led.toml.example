@@ -1,0 +1,12 @@
+# /etc/rustino/led.toml: ledd, the LED matrix's brightness and night mode (check: ledd check-config FILE).
+# A missing file means exactly these defaults. The levels are the sketch's: 0 = off .. 7 = full.
+
+brightness = 7                          # the normal level (0 = the matrix stays off)
+socket = "/var/run/arduino-router.sock" # the arduino-router's socket (MPU <-> MCU MessagePack-RPC)
+
+[night]
+enabled = false
+days = ["all"]                          # the nights it starts on: mon..sun, "all", "weekdays", "weekend"
+from = "22:00"                          # local time (/etc/localtime)
+to = "07:00"                            # before from: ends the next morning
+brightness = 0                          # 0 = off at night, 1..6 dimmed

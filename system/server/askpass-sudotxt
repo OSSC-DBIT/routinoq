@@ -1,0 +1,10 @@
+#!/bin/sh
+# askpass-sudotxt: print the server password kept in sudo.txt (line `sudo_pass=...`) for ssh's SSH_ASKPASS
+# and for `sudo -S` on the server. The value goes to stdout only (ssh/sudo read it); it is never logged.
+# sudo.txt stays outside git (.gitignore) and mode 0600.
+#   SSH_ASKPASS=system/server/askpass-sudotxt SSH_ASKPASS_REQUIRE=force ssh tower ...
+#   system/server/askpass-sudotxt | ssh tower 'sudo -S -p "" CMD'
+# SUDO_TXT_KEY picks another line (board_pass for the board's sudo); default sudo_pass (the server).
+f=${SUDO_TXT:-$(cd "$(dirname "$0")/../.." && pwd)/sudo.txt}
+k=${SUDO_TXT_KEY:-sudo_pass}
+sed -n "s/^$k=//p" "$f" | sed -n 1p | tr -d '\r' | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/"

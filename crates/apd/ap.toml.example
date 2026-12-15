@@ -1,0 +1,54 @@
+# /etc/rustino/ap.toml: apd configuration (check: sudo apd --check-config /etc/rustino/ap.toml)
+# Only country and ssid are required; everything else shows its default.
+
+country = "IN"                 # regulatory domain apd asks the kernel for at start-up
+ssid = "ardn5"
+# psk_file = "/etc/rustino/ap.psk"   # default: systemd credential wifi-psk, else this file (0600)
+# interface = "wlan0"
+# lan_address = "10.42.0.1/24"
+
+# Channel choice
+# bands = ["5", "2.4"]                                  # preference order
+# channels_5 = [36, 40, 44, 48, 149, 153, 157, 161, 165]
+# channels_24 = [1, 6, 11]
+# avoid_channels = []                                   # e.g. [149] next to a router on 149
+# width_5 = 80                                          # 80, 40 or 20; narrowed if not allowed
+# security = "wpa2"                                     # or "wpa2-wpa3"
+
+# Start-up
+# scan = "auto"              # "auto": skip the scan if the preferred channel is already complete
+# scan_timeout_ms = 2500     # 500-30000; on timeout the cached scan results are used
+# ap_timeout_ms = 10000      # wait for AP-ENABLED before trying the next candidate
+# interface_timeout_ms = 30000
+# wpa_supplicant = "/usr/sbin/wpa_supplicant"
+# runtime_dir = "/run/apd"   # default: $RUNTIME_DIRECTORY (systemd), else /run/apd
+
+# AP implementation (README "Native AP backend"). Default: one wpa_supplicant per AP.
+# backend = "wpa_supplicant"   # or "native": apd's own WPA2-PSK AP, both BSSes in this process
+# native_fallback = true       # native AP not up (or failing later): run wpa_supplicant instead
+# eapol_transport = "auto"     # "auto" (nl80211 control port if the driver has it), "nl80211", "packet"
+# max_stations = 32            # over both BSSes; also capped by the driver's limit
+# max_inactivity_s = 300       # idle clients are polled, then disassociated
+# gtk_rekey_s = 86400          # group key rekey period; 0 = never
+
+# Optional isolated guest network on the same radio and channel (rfw zone "guest").
+# Passphrase: /etc/rustino/ap-guest.psk or /etc/credstore/wifi-guest-psk (0600); without one the
+# guest stays off and the main AP is unaffected.
+# [guest]
+# ssid = "ardn5-guest"
+# enabled = true
+# interface = "wlan0g"
+# address = "10.43.0.1/24"
+# security = "wpa2"
+# isolate = true
+# mac = "16:b5:cd:e4:19:0b"  # default: wlan0's MAC with the locally-administered bit set
+# psk_file = "/etc/rustino/ap-guest.psk"
+# until = 1797300000         # optional: the guest network turns off at this time (unix s) and stays off
+
+# Wi-Fi schedule: windows (local time, /etc/localtime) when networks are OFF; at most 16.
+# A window belongs to the day it starts on; on <= off runs into the next day.
+# [[schedule]]
+# networks = ["guest"]       # "main" (both networks stop) and/or "guest"
+# days = ["mon", "tue", "wed", "thu", "fri"]   # or "all", "weekdays", "weekend"
+# off = "23:00"
+# on = "06:00"

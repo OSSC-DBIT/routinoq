@@ -1,0 +1,22 @@
+# Router baseline: NetworkManager "shared" AP (wpa_supplicant AP mode, 5 GHz ch 36, WPA2-CCMP) with
+# NM's dnsmasq for DHCP/DNS and NM's NAT; WAN = USB Ethernet (RTL8152, 192.168.0.107), upstream DNS 192.168.0.1.
+# Measured 2026-12-13 with crates/netbench (Rust, std only). Country IN set at runtime (wifi-caps.py --set-country).
+
+## DHCP (server-side, from dnsmasq's journal, Mac joining)
+DISCOVER -> OFFER   0.081 ms
+REQUEST  -> ACK     0.195 ms
+(the Mac took 1.28 s between OFFER and REQUEST: client time dominates)
+
+## DNS from the Mac over the AP Wi-Fi (netbench on macOS -> 10.42.0.1)
+dns-cached example.com: ok=500 ms: min=2.099 p50=2.586 p90=2.851 p99=103.522 max=104.286 mean=3.796 timeouts=0 bad=0
+dns-uncached *.example.com: ok=50 ms: min=21.818 p50=56.664 p90=827.988 p99=1668.593 max=1668.593 mean=221.290 (upstream/ISP dominated)
+dns-load example.com conc=16: ok=31484 qps=3147 ms: p50=3.808 p90=4.655 p99=103.699 (Wi-Fi bound)
+
+## DNS on the board itself (netbench aarch64 -> 10.42.0.1, isolates the server)
+dns-cached example.com: ok=2000 ms: min=0.045 p50=0.087 p90=0.102 p99=0.258 max=0.463 mean=0.088
+dns-load conc=1: ok=91169 qps=9116  p50=0.102 p99=0.316   dnsmasq cpu 5.20 s / 10.02 s wall  (17.5k queries per CPU-second)
+dns-load conc=4: ok=376307 qps=37628 p50=0.100 p99=0.298  dnsmasq cpu 7.97 s / 10.03 s wall  (47.2k queries per CPU-second)
+dnsmasq RSS 5952 KB (VmHWM 5952 KB). SoC temp 43.4 -> 48.7 C.
+
+## Memory of the network stack (RSS KB): NetworkManager 21508, wpa_supplicant 12404, dnsmasq 5952
+## Binary: /usr/sbin/dnsmasq 533688 bytes (+ shared libs)

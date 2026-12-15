@@ -1,0 +1,62 @@
+# routerd: LAN-side DHCPv4 server and caching DNS forwarder (replaces dnsmasq on the LAN).
+# Not installed anywhere yet. To deploy: copy the binary to /usr/local/bin/routerd, this file to
+# /etc/systemd/system/routerd.service, the config to /etc/routerd.toml (mode 0644, no secrets).
+# The interface name below must match lan_interface in /etc/routerd.toml.
+
+[Unit]
+Description=routerd LAN DHCPv4 server and caching DNS forwarder
+# Docs: crates/routerd/README.md in the rustino repo
+# DHCP binds to the LAN interface (SO_BINDTODEVICE), so the device must exist; stop with it.
+BindsTo=sys-subsystem-net-devices-wlan0.device
+After=sys-subsystem-net-devices-wlan0.device network.target
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/routerd --check-config /etc/routerd.toml
+ExecStart=/usr/local/bin/routerd --config /etc/routerd.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2
+
+# Identity and state: a transient user; leases live in /var/lib/routerd ($STATE_DIRECTORY).
+DynamicUser=yes
+StateDirectory=routerd
+StateDirectoryMode=0750
+UMask=0077
+
+# Only what :53/:67 and SO_BINDTODEVICE need.
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=yes
+
+# Filesystem, kernel and process isolation.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# Resource ceilings (routerd idles at a few MB).
+MemoryMax=64M
+TasksMax=16
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

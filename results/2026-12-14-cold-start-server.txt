@@ -1,0 +1,28 @@
+# Cold start on the server's USB link (checklist step 12), 2026-12-14 08:02 UTC
+# The board was moved from the Mac to the server "tower" (Precision 7820, Ubuntu 24.04), rear USB 3.0 port,
+# USB-A to C cable (the first port tried did not enumerate it). Server: NetworkManager profile unoq-usb (shared),
+# fixed lease 10.55.0.2. ufw (deny routed) + Docker (FORWARD DROP) did not need changes: NM's nm-sh-* rules accept
+# the board's DHCP/DNS and forward its traffic, with MASQUERADE for 10.55.0.0/24.
+# Board state: rfw, routerd v2, apd v2 (+ guest), rweb (stats), rebuilt ath.ko (user reg hints).
+
+## server
+usb 1-14: Arduino "UNO Q - OSSC" (2341:0078), cdc_ether -> enx02554e4f5102 (02:55:4e:4f:51:02), unoq-usb connected
+lease: 02:55:4e:4f:51:01 10.55.0.2 ossc-router (infinite)
+
+## board (via ssh -J tower arduino@10.55.0.2)
+usb0             UP             10.55.0.2/24 
+default via 10.55.0.1 dev usb0 proto dhcp src 10.55.0.2 metric 50 
+board->internet: HTTP 204 in 0.077028s
+step channel: ch 36 5180 MHz (5 GHz, 80 MHz, centre 5210 MHz; 0 BSS nearby) (27 fallback(s))
+AP up on ch 36 (5 GHz, 80 MHz; asked for 80 MHz) in 1125 ms since apd start, 17820 ms since boot
+guest AP up on ch 36 as ardn_gst (wlan0g 10.43.0.1/24) in 755 ms
+Startup finished in 4.561s (firmware) + 1.381s (loader) + 4.117s (kernel) + 13.231s (userspace) = 23.290s 
+multi-user.target reached after 13.101s in userspace.
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+multi-user.target @13.101s
+└─rweb.service @12.869s +231ms
+  └─routerd.service @12.591s +264ms
+    └─apd.service @12.328s +252ms
+      └─sys-subsystem-net-devices-wlan0.device @12.318s

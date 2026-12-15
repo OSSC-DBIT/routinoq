@@ -1,0 +1,22 @@
+# system/tests/wand-netns-test.sh on the board (unprivileged user+net namespaces, real kernel), 2026-12-13 ~18:10 UTC
+# Fixed during this run: DHCP replies with a not-yet-computed UDP checksum (TP_STATUS_CSUMNOTREADY via PACKET_AUXDATA)
+# were dropped; release_on_stop now also removes the released address. Upstream DHCP = dnsmasq 2.91 (3 s ping check before OFFER).
+PASS  wand --check-config: ok: wans [server (usb0, dhcp, metric 100), ethernet (enx*, dhcp, metric 200)]; probes [1.1.1.1] every 2s; time off; resolv /tmp/tmp.fzBs6BVnqQ/resolv.conf
+PASS  usb0 gets a DHCP lease (10.55.0.x) (after 3250 ms)
+PASS  enx* gets a DHCP lease (192.168.7.x) (after 250 ms)
+PASS  default route via usb0 is the active one (after 250 ms)
+PASS  backup default route via enx* exists (after 250 ms)
+PASS  resolv.conf points at the active WAN's DNS (after 250 ms)
+PASS  state.json written (after 250 ms)
+PASS  wand status works
+PASS  failover: enx* becomes active when usb0's internet is gone (after 4750 ms)
+PASS  resolv.conf follows the failover (192.168.7.1) (after 250 ms)
+PASS  failback: usb0 active again when its internet returns (after 3750 ms)
+PASS  usb0 link down: enx* takes over (after 250 ms)
+PASS  usb0 back: lease again and active again (after 250 ms)
+PASS  SIGTERM: usb0 keeps its address (release_on_stop off)
+PASS  SIGTERM: enx* address removed (release_on_stop on)
+PASS  DHCPRELEASE sent to the enx* server on stop
+== 0 failure(s)
+
+# Re-run 2026-12-13 ~23:45 UTC after the test scripts moved into their own PID namespace (no leaked processes): 16/16 PASS, 0 FAIL.

@@ -1,0 +1,37 @@
+# Docker test (containerd+docker re-enabled at boot, stage B otherwise), warm reboot, 2026-12-13
+boot 0: Startup finished in 4.471s (firmware) + 1.380s (loader) + 6.264s (kernel) + 12.963s (userspace) = 25.079s.
+  filesystems ready                 +8.2   @  20.3
+  modem DSP up (runs Wi-Fi fw)      +9.3   @  21.4
+  Wi-Fi firmware handshake         +10.0   @  22.1
+  Wi-Fi chip ready (wlan0)         +18.1   @  30.2
+  ssh listening                    +10.3   @  22.4
+  default target reached           +12.8   @  24.9
+  access point up                       -
+  Wi-Fi client connected           +25.6   @  37.7
+
+## checks
+router: active  ssh: active  default: multi-user.target
+MCU flag: present
+containerd.service enabled active
+docker.socket enabled active
+docker.service enabled active
+arduino-app-cli.service disabled inactive
+arduino-cloud-connector.service disabled inactive
+## failed
+## docker/containerd timing
+[   19.227364] OSSC systemd[1]: Startup finished in 4.471s (firmware) + 1.380s (loader) + 6.264s (kernel) + 12.963s (userspace) = 25.079s.
+[   16.248114] OSSC kernel: ath10k_snoc c800000.wifi: qmi chip_id 0x140 chip_family 0x4002 board_id 0xff soc_id 0x406700
+[   16.845808] OSSC systemd[1]: Started containerd.service - containerd container runtime.
+[   16.862202] OSSC systemd[1]: Starting docker.service - Docker Application Container Engine...
+[   18.176122] OSSC kernel: bridge: filtering via arp/ip/ip6tables is no longer available by default. Update your script
+[   18.412096] OSSC kernel: Initializing XFRM netlink socket
+[   19.072087] OSSC systemd[1]: Started docker.service - Docker Application Container Engine.
+
+# Boot type vs Wi-Fi ready (power-on -> wlan0), from boot-report, read 2026-12-13
+# cold = previous boot ended without reboot.target (power-off/halt or power cut); warm = sudo reboot
+cold  stock         26.7 s (2026-12-06 10:41)
+cold  stock         26.4 s (2026-12-06 17:10)
+cold  stock         26.6 s (2026-12-13 baseline)
+warm  stage A       30.5 s
+warm  stage B       29.6 s
+warm  docker test   30.2 s

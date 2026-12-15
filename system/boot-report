@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# boot-report: when did each boot milestone happen? Read-only (journal only).
+#
+#   boot-report [BOOT]    BOOT as for `journalctl -b` (default 0 = this boot, -1 = previous, ...)
+#
+# Columns: "+s" = seconds after userspace start (systemd taking over from the kernel);
+#          "@s" = seconds after power-on (adds the firmware and boot-loader time).
+# Both come from that boot's own "Startup finished in ..." journal line, so they work for past
+# boots too. systemd's total stops at its default target; for a network appliance the line that
+# matters is when wlan0 exists (and, in router mode, when the access point is up).
+set -euo pipefail
+
+B="${1:-0}"
+J=(journalctl -b "$B" -o short-monotonic --no-pager)
+
+first() { "${J[@]}" 2>/dev/null | grep -m1 -E "$1" | sed -E 's/^\[ *([0-9.]+)\].*/\1/' || true; }
+part()  { echo "$SF" | grep -oE "[0-9.]+s \($1\)" | grep -oE '^[0-9.]+' || true; }
+
+SF=$("${J[@]}" 2>/dev/null | grep -m1 'Startup finished in' | sed 's/^.*Startup finished in/Startup finished in/' || true)
+[ -n "$SF" ] || { echo "boot $B: no 'Startup finished' line (boot not finished, or no journal)" >&2; exit 1; }
+FW=$(part firmware); LD=$(part loader); KR=$(part kernel)
+[ -n "$KR" ] || { echo "boot $B: cannot parse: $SF" >&2; exit 1; }
+
+echo "boot $B: $SF"
+MILESTONES=(
+  "filesystems ready|Reached target local-fs.target"
+  "modem DSP up (runs Wi-Fi fw)|remote processor modem is now up"
+  "Wi-Fi firmware handshake|ath10k_snoc .*qmi chip_id"
+  "Wi-Fi chip ready (wlan0)|ath10k_snoc .*wcn3990 hw1.0 target"
+  "ssh listening|Started ssh.service"
+  "default target reached|Reached target (multi-user|graphical).target"
+  "access point up|AP-ENABLED"
+  "Wi-Fi client connected|device \(wlan0\): state change: .* -> activated"
+)
+for m in "${MILESTONES[@]}"; do
+  name=${m%%|*}
+  t=$(first "${m#*|}")
+  if [ -z "$t" ]; then
+    printf '  %-30s %8s\n' "$name" "-"
+  else
+    awk -v n="$name" -v t="$t" -v k="$KR" -v f="${FW:-0}" -v l="${LD:-0}" \
+      'BEGIN { printf "  %-30s %+7.1f   @%6.1f\n", n, t - k, f + l + t }'
+  fi
+done

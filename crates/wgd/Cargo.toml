@@ -1,0 +1,34 @@
+[package]
+name = "wgd"
+version = "0.1.0"
+description = "WireGuard VPN server and client in user space for the UNO Q router (boringtun protocol layer, own device loop)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The WireGuard protocol (Noise IK handshake, sessions, timers, cookies) from Cloudflare; the
+# `device` feature (its own threads, TUN code and UAPI socket) is deliberately not used.
+boringtun = { version = "0.7.1", default-features = false }
+# Keys are standard base64 (44 characters), as in wg(8) and the WireGuard apps.
+base64 = "0.22"
+# /etc/rustino/wireguard.toml (same versions as routerd, apd, rfw)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# `wgd peer add/remove` edit the config in place, keeping the user's comments and layout.
+toml_edit = "0.23"
+# /run/wgd/status.json (the status contract in docs/status-files.md)
+serde_json = "1"
+# Private keys and preshared keys from the OS random generator.
+getrandom = "0.3"
+# `wgd peer add --qr`: the client config as a terminal QR code for the phone app (no image deps).
+qrcode = { version = "0.14", default-features = false }
+# rtnetlink: its attribute builder (route/MTU messages, testable anywhere) and, on Linux, its
+# socket and address/link-up helpers; reused instead of a second netlink implementation
+nl80211 = { path = "../nl80211" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# /dev/net/tun ioctl (TUNSETIFF) and poll(2); every unsafe block is in src/linux/sys.rs
+libc = "0.2"
+# SIGTERM/SIGINT/SIGHUP -> flags, without signal handlers of our own
+signal-hook = { version = "0.3", default-features = false }

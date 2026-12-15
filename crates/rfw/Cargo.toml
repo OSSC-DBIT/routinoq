@@ -1,0 +1,18 @@
+[package]
+name = "rfw"
+version = "0.1.0"
+description = "Router firewall for the Arduino UNO Q (zones, forwardings, rules, port forwards; an OpenWrt firewall4 equivalent on nftables)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/firewall.toml (same versions as routerd and apd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# `rfw status` reads the counters from `nft -j list table inet rustino`
+serde_json = "1"
+# the apply-with-rollback watcher ignores SIGHUP without unsafe code (an SSH drop must not stop it)
+signal-hook = { version = "0.3", default-features = false }
+# parental-control schedules: the time zone (TZif) and local windows as UTC weekday/hour ranges
+rtime = { path = "../rtime" }

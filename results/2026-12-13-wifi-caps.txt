@@ -1,0 +1,119 @@
+# Wi-Fi capabilities of the UNO Q (phy0, ath10k_snoc WCN3990-family), read-only, 2026-12-13
+# From system/wifi-caps.py (nl80211 dump, no iw on the board). Upstream: dragons_lair5G on ch 149 (5745 MHz), 270 Mbit/s link.
+
+== phy0
+interface modes: IBSS, station, AP, monitor, P2P-client, P2P-GO, P2P-device
+antennas: tx mask 0x1, rx mask 0x1
+can run at the same time (each line is one allowed combination):
+  2 x {station} + 2 x {AP, P2P-client, P2P-GO} + 1 x {P2P-device}; total <= 4; different channels <= 1
+  2 x {station} + 2 x {P2P-client} + 1 x {AP, P2P-GO} + 1 x {P2P-device}; total <= 4; different channels <= 2
+  1 x {station} + 1 x {IBSS}; total <= 2; different channels <= 1
+band 2.4 GHz (HT):
+  ch   1 2412 MHz  30.0 dBm  
+  ch   2 2417 MHz  30.0 dBm  
+  ch   3 2422 MHz  30.0 dBm  
+  ch   4 2427 MHz  30.0 dBm  
+  ch   5 2432 MHz  30.0 dBm  
+  ch   6 2437 MHz  30.0 dBm  
+  ch   7 2442 MHz  30.0 dBm  
+  ch   8 2447 MHz  30.0 dBm  
+  ch   9 2452 MHz  30.0 dBm  
+  ch  10 2457 MHz  30.0 dBm  
+  ch  11 2462 MHz  30.0 dBm  
+  ch  12 2467 MHz  20.0 dBm  disabled no-IR(no AP)
+  ch  13 2472 MHz  20.0 dBm  disabled no-IR(no AP)
+  ch  14 2484 MHz  30.0 dBm  disabled
+band 5 GHz (HT+VHT):
+  ch  36 5180 MHz  23.0 dBm  no-IR(no AP)
+  ch  40 5200 MHz  23.0 dBm  no-IR(no AP)
+  ch  44 5220 MHz  23.0 dBm  no-IR(no AP)
+  ch  48 5240 MHz  23.0 dBm  no-IR(no AP)
+  ch  52 5260 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  56 5280 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  60 5300 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  64 5320 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 100 5500 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 104 5520 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 108 5540 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 112 5560 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 116 5580 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 120 5600 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 124 5620 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 128 5640 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 132 5660 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 136 5680 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 140 5700 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 144 5720 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 149 5745 MHz  30.0 dBm  no-IR(no AP)
+  ch 153 5765 MHz  30.0 dBm  no-IR(no AP)
+  ch 157 5785 MHz  30.0 dBm  no-IR(no AP)
+  ch 161 5805 MHz  30.0 dBm  no-IR(no AP)
+  ch 165 5825 MHz  30.0 dBm  no-IR(no AP)
+  ch 169 5845 MHz  27.0 dBm  no-IR(no AP) indoor-only
+  ch 173 5865 MHz  27.0 dBm  disabled no-IR(no AP) indoor-only
+regulatory domain (country): US
+  902-904 MHz @ 2 MHz, 30 dBm  
+  904-920 MHz @ 16 MHz, 30 dBm  
+  920-928 MHz @ 8 MHz, 30 dBm  
+  2400-2472 MHz @ 40 MHz, 30 dBm  
+  5150-5250 MHz @ 80 MHz, 23 dBm  AUTO-BW
+  5250-5350 MHz @ 80 MHz, 24 dBm  DFS AUTO-BW
+  5470-5730 MHz @ 160 MHz, 24 dBm  DFS
+  5730-5850 MHz @ 80 MHz, 30 dBm  AUTO-BW
+  5850-5895 MHz @ 40 MHz, 27 dBm  NO-OUTDOOR NO-IR AUTO-BW
+  5925-7125 MHz @ 320 MHz, 12 dBm  NO-OUTDOOR NO-IR
+  57240-71000 MHz @ 2160 MHz, 40 dBm  
+
+## After 'sudo nmcli device disconnect wlan0' + 'wifi-caps.py --set-country IN' (runtime user hint), 2026-12-13
+band 2.4 GHz (HT):
+  ch   1 2412 MHz  20.0 dBm  
+  ch   2 2417 MHz  20.0 dBm  
+  ch   3 2422 MHz  20.0 dBm  
+  ch   4 2427 MHz  20.0 dBm  
+  ch   5 2432 MHz  20.0 dBm  
+  ch   6 2437 MHz  20.0 dBm  
+  ch   7 2442 MHz  20.0 dBm  
+  ch   8 2447 MHz  20.0 dBm  
+  ch   9 2452 MHz  20.0 dBm  
+  ch  10 2457 MHz  20.0 dBm  
+  ch  11 2462 MHz  20.0 dBm  
+  ch  12 2467 MHz  20.0 dBm  no-IR(no AP)
+  ch  13 2472 MHz  20.0 dBm  no-IR(no AP)
+  ch  14 2484 MHz  30.0 dBm  disabled
+band 5 GHz (HT+VHT):
+  ch  36 5180 MHz  30.0 dBm  
+  ch  40 5200 MHz  30.0 dBm  no-IR(no AP)
+  ch  44 5220 MHz  30.0 dBm  no-IR(no AP)
+  ch  48 5240 MHz  30.0 dBm  no-IR(no AP)
+  ch  52 5260 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  56 5280 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  60 5300 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch  64 5320 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 100 5500 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 104 5520 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 108 5540 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 112 5560 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 116 5580 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 120 5600 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 124 5620 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 128 5640 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 132 5660 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 136 5680 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 140 5700 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 144 5720 MHz  24.0 dBm  no-IR(no AP) radar/DFS
+  ch 149 5745 MHz  30.0 dBm  
+  ch 153 5765 MHz  30.0 dBm  no-IR(no AP)
+  ch 157 5785 MHz  30.0 dBm  no-IR(no AP)
+  ch 161 5805 MHz  30.0 dBm  no-IR(no AP)
+  ch 165 5825 MHz  30.0 dBm  no-IR(no AP)
+  ch 169 5845 MHz  30.0 dBm  no-IR(no AP)
+  ch 173 5865 MHz  30.0 dBm  disabled
+regulatory domain (country): IN
+  2402-2482 MHz @ 40 MHz, 30 dBm  
+  5150-5250 MHz @ 80 MHz, 30 dBm  
+  5250-5350 MHz @ 80 MHz, 24 dBm  DFS
+  5470-5725 MHz @ 160 MHz, 24 dBm  DFS
+  5725-5875 MHz @ 80 MHz, 30 dBm  
+  5925-6425 MHz @ 320 MHz, 24 dBm  NO-OUTDOOR
+# Note: only ch 36 and ch 149 lost no-IR. The EEPROM regdomain is world-roaming (0x406c), so 5 GHz channels
+# stay passive unless a beacon was heard on them (beacon hint); dragons_lair5G is on 149, a neighbour likely on 36.

@@ -1,0 +1,96 @@
+# /etc/routerd.toml: routerd configuration (check with: routerd --check-config /etc/routerd.toml)
+
+# The main LAN: the Wi-Fi access point interface and the router's address on it.
+lan_interface = "wlan0"
+lan_address = "10.42.0.1/24"
+
+# Local DNS zone: <router_name>.<domain> is the router, <dhcp-hostname>.<domain> each client.
+# Every LAN has its own view: a client resolves the router (its own LAN's address) and the
+# clients of its own LAN only.
+domain = "lan"            # default "lan"
+router_name = "router"    # default "router"
+# state_dir = "/var/lib/routerd"   # lease files; systemd's StateDirectory= overrides it
+
+[dhcp]
+pool_start = "10.42.0.100"
+pool_end = "10.42.0.199"
+lease_seconds = 43200     # default 12 h; T1/T2 are 1/2 and 7/8 of it
+
+# Fixed addresses (may be inside or outside the pool; the pool skips them).
+# [[dhcp.static]]
+# mac = "aa:bb:cc:dd:ee:ff"
+# ip = "10.42.0.10"
+# name = "nas"
+
+# A guest LAN (apd's second access point). With name = "guest" everything below has defaults:
+# interface "wlan0g", address "10.43.0.1/24", pool .100-.199, lease 3600 s, isolated = true.
+# Its lease file is /var/lib/routerd/leases.guest. Keeping it away from the main LAN is rfw's job.
+# [[lan]]
+# name = "guest"
+# interface = "wlan0g"
+# address = "10.43.0.1/24"
+# pool_start = "10.43.0.100"
+# pool_end = "10.43.0.199"
+# lease_seconds = 3600
+# isolated = true
+
+[dns]
+# "resolv.conf": use the nameservers the WAN side writes (re-read when the file changes;
+# loopback stubs such as 127.0.0.53 are skipped). Or a list: ["1.1.1.1", "9.9.9.9:53"]
+upstreams = "resolv.conf"
+cache_size = 2048         # entries
+min_ttl = 0               # clamp for cached answers (seconds)
+max_ttl = 86400
+negative_ttl_max = 3600   # NXDOMAIN/NODATA cap (RFC 2308)
+timeout_ms = 1500         # per upstream attempt; then the next upstream is tried
+local_ttl = 60            # TTL of local answers (router, DHCP clients) and of blocked answers
+
+# Ad/tracker/malware blocking. Off by default. Lists are read from files only (routerd never
+# downloads anything; a separate timer puts them there): hosts format ("0.0.0.0 name"), one
+# domain per line, or "||domain^" rules. Blocking a name blocks everything under it.
+[dns.blocking]
+enabled = false
+lists = ["/var/lib/routerd/blocklists/*.txt"]   # '*' and '?' allowed in the file name only
+deny = []                 # extra names to block, e.g. ["ads.example.com"]
+allow = []                # never blocked (with everything under them); wins over the lists
+response = "nxdomain"     # or "null": 0.0.0.0 / :: answers
+# lans = ["lan", "guest"] # which LANs are filtered (default: all)
+
+# Per-client filtering ("parental controls" content filter). A profile's devices (by MAC) also get
+# the categories, their own block names and SafeSearch; `allow` wins over every list. Categories are
+# fixed names: adult, gambling, social, fakenews (files <category_dir>/<name>.txt, refreshed by the
+# blocklists timer; a missing file blocks nothing). IPv4 and IPv6 queries are both matched.
+# [dns]
+# category_dir = "/var/lib/routerd/categories"
+# [[dns.profile]]
+# name = "kids"
+# macs = ["aa:bb:cc:dd:ee:01"]
+# categories = ["adult", "gambling"]
+# block = ["tiktok.com"]
+# allow = ["school.example.org"]
+# safesearch = true          # Google, Bing, YouTube, DuckDuckGo SafeSearch through DNS
+
+# Static routes to networks behind a host on a LAN (kept installed by routerd; `ip route` shows
+# them as proto 82). An IPv6 link-local gateway needs lan = "<name>".
+# [[route]]
+# dest = "192.168.50.0/24"
+# gateway = "10.42.0.20"
+# metric = 100
+
+# IPv6 on the LANs: router advertisements (SLAAC; M and O flags off), RDNSS/DNSSL, a stateless
+# DHCPv6 server (DNS for clients that ask) and DNS on the router's IPv6 addresses. Each LAN gets a
+# /64: subnet N of the prefix wand gets delegated (DHCPv6-PD), else of a ULA /48 generated once.
+# Without this section routerd is IPv4 only (as before). Needs CAP_NET_ADMIN (routerd.service).
+[ipv6]
+enabled = true
+ula_prefix = "auto"       # or "fdxx:xxxx:xxxx::/48"; auto: random, kept in <state_dir>/ula-prefix
+ula = "fallback"          # "fallback": the ULA only while there is no delegated prefix; "always"
+wand_state = "/run/wand/state.json"   # where the delegated prefix comes from
+default_router = "auto"   # "auto": default router only with a WAN IPv6 default route AND a delegated prefix;
+                          # "always": also for a ULA-only LAN (with rfw masq6 = NAT66); "never"
+dhcpv6 = true             # stateless DHCPv6 (Information-Request: DNS server and domain)
+ra_interval_s = 600       # MaxRtrAdvInterval (4..1800); changes are advertised at once
+# lans = ["lan", "guest"] # which LANs get IPv6 (default: all)
+# [ipv6.subnet]           # subnet id of each LAN in the delegated prefix / the ULA /48
+# lan = 0                 # (default: the LAN's position: lan 0, then the [[lan]] tables in order)
+# guest = 1

@@ -1,0 +1,70 @@
+# Boot with `quiet` on the kernel command line (system/kernel-quiet apply), 2026-12-13
+# Read-only: ~/bin/boot-report over ssh. "+" = seconds after kernel start, "@" = seconds after power-on.
+# boot -1: last boot WITHOUT quiet (cold start; the kernel-quiet apply + halt ran at +47 s in this boot).
+# boot  0: first boot WITH quiet (cold start; the USB hub with HDMI monitor, keyboard, RTL8152 Ethernet
+#          adapter (no cable) and card reader was attached; boot -1 had no hub). One boot each.
+
+boot -1: Startup finished in 4.556s (firmware) + 1.382s (loader) + 6.291s (kernel) + 10.302s (userspace) = 22.533s.
+  filesystems ready                 +7.9   @  20.2
+  modem DSP up (runs Wi-Fi fw)      +8.9   @  21.1
+  Wi-Fi firmware handshake          +9.6   @  21.8
+  Wi-Fi chip ready (wlan0)         +14.9   @  27.2
+  ssh listening                     +9.9   @  22.1
+  default target reached           +10.1   @  22.4
+  Wi-Fi client connected           +22.3   @  34.6
+
+boot 0: Startup finished in 4.454s (firmware) + 1.381s (loader) + 3.829s (kernel) + 21.008s (userspace) = 30.675s.
+  filesystems ready                 +7.4   @  17.0
+  modem DSP up (runs Wi-Fi fw)      +8.0   @  17.7
+  Wi-Fi firmware handshake          +8.6   @  18.3
+  Wi-Fi chip ready (wlan0)         +13.4   @  23.0
+  ssh listening                     +8.9   @  18.5
+  default target reached           +20.9   @  30.5
+  Wi-Fi client connected           +20.7   @  30.3
+
+arduino-router ready (gpio 70=1, MCU animation ends): boot -1 +16.13 (@22.1), boot 0 +12.66 (@18.5)
+
+## Effect (power-on based)
+kernel stage           6.29 s -> 3.83 s   (-2.5 s; predicted 2-2.5 s from the serial-console volume)
+ssh listening          @22.1  -> @18.5    (-3.6 s)
+Wi-Fi chip ready       @27.2  -> @23.0    (-4.2 s)
+Wi-Fi client connected @34.6  -> @30.3    (-4.3 s)
+default target         @22.4  -> @30.5    (+8.1 s): NOT a slowdown of services. multi-user.target is ordered after
+  network-online.target (via adbd.service). NetworkManager-wait-online took 0.14 s in boot -1 but 12.09 s in
+  boot 0, finishing at +24.50, i.e. when wlan0 activated. Cause not yet confirmed (boot 0 also had the hub's
+  Ethernet adapter attached). The systemd "Startup finished" total is therefore not comparable across these two.
+
+## The "stuck on the infinity animation" report
+Not a boot hang. After `sudo halt` (boot -1, +47 s) Linux was halted and the board stayed powered. The stock
+arduino-router drop-in (/run/systemd/generator/arduino-router.service.d/10-imola.conf, "Restart the boot
+animation if the router is stopped") runs ExecStopPost gpioset 70=0, 38=0, 38=1 (MCU reset). The MCU loader
+then plays the boot animation until gpio 70 goes high again, which never happens while Linux is halted.
+So the infinity animation loops forever on a halted board until power is removed. Normal; MCU untouched.
+
+## Other observations in boot 0
+- MultiMedia1 "ASoC: no backend DAIs enabled" (kernel, prio 3, so still printed with quiet): appears right after
+  a user login (+34.5 s after the ssh login in boot -1, +60.6 s after the TTY login in boot 0). The login starts
+  the user's pipewire/wireplumber/pipewire-pulse, which opens the sound card. Harmless; goes away with the audio
+  stack removal.
+- USB Ethernet on the hub works at driver level: RTL8152 (0bda:8152) bound to r8152 at +6.2 s, interface
+  enx207bd51a908d, NetworkManager state "unavailable" (no cable). Link and DHCP not yet tested.
+- MCU flag present; system "running"; no failed units; arduino-router, ssh, NetworkManager active.
+
+## Follow-up: cold start with `quiet`, hub unplugged (boot 8de62c4a, 2026-12-13 12:13 UTC)
+boot 0: Startup finished in 4.469s (firmware) + 1.381s (loader) + 3.752s (kernel) + 8.966s (userspace) = 18.568s.
+  filesystems ready                 +7.0   @  16.6
+  modem DSP up (runs Wi-Fi fw)      +7.6   @  17.2
+  Wi-Fi firmware handshake          +8.3   @  17.9
+  Wi-Fi chip ready (wlan0)         +12.1   @  21.7
+  ssh listening                     +8.4   @  18.0
+  default target reached            +8.7   @  18.3
+  Wi-Fi client connected           +19.4   @  29.0
+arduino-router ready (MCU animation ends): +12.15 (@18.0)
+NetworkManager-wait-online: 0.14 s (12.09 s with the hub attached). Without the hub the default target is
+reached at @18.3, so the 12 s wait in the hub boot came with the hub (its Ethernet adapter is the likely
+reason; not isolated). Health: system running, no failed units, MCU flag present, quiet in /proc/cmdline.
+
+## Totals so far (cold starts, power-on based)
+                      stock (3 boots)   trimmed    trimmed + quiet (no hub)
+systemd total         28.4-28.9 s       22.6 s     18.6 s
+Wi-Fi client conn.    @33.4-33.6        @34.6      @29.0

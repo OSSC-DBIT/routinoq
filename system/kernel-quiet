@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# kernel-quiet: stop the kernel and systemd from writing their whole boot log to the 115200-baud
+# debug serial console (ttyMSM0), by adding `quiet` to the kernel command line. Measured cost
+# without it: about 2.6 s of the kernel stage (results/2026-12-13-boot-drivers.txt). With it,
+# warnings and errors still reach the console, the full log still goes to the journal, and serial
+# login is unchanged.
+#
+#   sudo kernel-quiet status   show the running and configured command lines
+#   sudo kernel-quiet apply    back up, then add `quiet` to the default boot entry and /etc/kernel/cmdline
+#   sudo kernel-quiet undo     restore both files from the backup
+#
+# Only the entry of the running kernel is edited. The older entry (7.0.0) stays untouched as a
+# fallback: with a screen and keyboard it can be picked from the systemd-boot menu.
+# /etc/kernel/cmdline is updated too, so entries written by future kernel updates keep `quiet`.
+set -euo pipefail
+
+ENTRIES=/boot/efi/loader/entries
+CMDLINE=/etc/kernel/cmdline
+BACKUP=/var/lib/rustino/kernel-quiet
+KVER=$(uname -r)
+
+die() { echo "kernel-quiet: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo kernel-quiet $1"; }
+
+find_entry() {
+  local m=("$ENTRIES"/*-"$KVER".conf)
+  [ "${#m[@]}" -eq 1 ] && [ -f "${m[0]}" ] || die "expected one entry for kernel $KVER in $ENTRIES, found: ${m[*]}"
+  awk -v k="$KVER" '$1 == "version" && $2 == k { f = 1 } END { exit !f }' "${m[0]}" \
+    || die "${m[0]} does not say version $KVER"
+  echo "${m[0]}"
+}
+
+has_quiet() { grep -qE '(^|[[:space:]])quiet([[:space:]]|$)' "$1"; }
+
+status() {
+  need_root status
+  local e; e=$(find_entry)
+  echo "running cmdline: $(cat /proc/cmdline)"
+  echo "boot entry:      $e"
+  echo "                 $(grep -E '^options' "$e")"
+  if [ -f "$CMDLINE" ]; then echo "$CMDLINE: $(cat "$CMDLINE")"; fi
+  if [ -d "$BACKUP" ]; then echo "state: applied (backup in $BACKUP)"; else echo "state: not applied"; fi
+}
+
+apply() {
+  need_root apply
+  [ ! -e "$BACKUP" ] || die "already applied (backup in $BACKUP); run 'sudo kernel-quiet undo' first"
+  local e; e=$(find_entry)
+  [ "$(grep -cE '^options[[:space:]]' "$e")" = 1 ] || die "expected exactly one options line in $e"
+  ! has_quiet "$e" || die "$e already has quiet"
+
+  mkdir -p "$BACKUP"
+  cp "$e" "$BACKUP/entry.conf"
+  echo "$e" > "$BACKUP/entry-path"
+  if [ -f "$CMDLINE" ]; then cp "$CMDLINE" "$BACKUP/cmdline"; fi
+  {
+    echo "before: $(grep -E '^options' "$e")"
+    sed -i -E 's/^(options[[:space:]].*[^[:space:]])[[:space:]]*$/\1 quiet/' "$e"
+    if [ -f "$CMDLINE" ] && ! has_quiet "$CMDLINE"; then sed -i -E '1s/[[:space:]]*$/ quiet/' "$CMDLINE"; fi
+    sync
+    echo "after:  $(grep -E '^options' "$e")"
+    if [ -f "$CMDLINE" ]; then echo "$CMDLINE: $(cat "$CMDLINE")"; fi
+  } | tee "$BACKUP/apply.log"
+
+  # Verify before anyone reboots: the entry still boots a kernel, and the loader sees `quiet`.
+  grep -qE '^linux[[:space:]]' "$e" && grep -qE '^initrd[[:space:]]' "$e" \
+    || die "entry lost its linux/initrd lines; run 'sudo kernel-quiet undo' now"
+  if bootctl list 2>/dev/null | grep -qE '^[[:space:]]*options:.*[[:space:]]quiet$'; then
+    echo "check: systemd-boot sees the new options" | tee -a "$BACKUP/apply.log"
+  else
+    die "systemd-boot does not show 'quiet'; run 'sudo kernel-quiet undo' before rebooting"
+  fi
+  chmod 0644 "$BACKUP/apply.log"
+  echo "done. Power off and on to test: sudo halt, then unplug and replug."
+}
+
+undo() {
+  need_root undo
+  [ -d "$BACKUP" ] || die "nothing to undo: $BACKUP not found"
+  local e; e=$(cat "$BACKUP/entry-path")
+  cp "$BACKUP/entry.conf" "$e"
+  if [ -f "$BACKUP/cmdline" ]; then cp "$BACKUP/cmdline" "$CMDLINE"; fi
+  sync
+  echo "restored: $(grep -E '^options' "$e")"
+  rm -rf "$BACKUP"
+}
+
+case "${1:-}" in
+  status) status ;;
+  apply)  apply ;;
+  undo)   undo ;;
+  *)      sed -n '2,12p' "$0"; exit 2 ;;
+esac

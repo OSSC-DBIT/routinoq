@@ -1,0 +1,47 @@
+# Boot after stage A (applab boot-off), board OSSC, boot 2026-12-13 02:19:32 (board clock)
+# Baseline for comparison: results/2026-12-13-boot-baseline.txt (28.510 s)
+## boot
+2026-12-13 02:19:32
+Startup finished in 4.489s (firmware) + 1.381s (loader) + 6.379s (kernel) + 11.613s (userspace) = 23.864s 
+graphical.target reached after 11.477s in userspace.
+## checks
+router: active  router-serial: active
+MCU flag: present
+## applab
+UNIT                               AT BOOT    NOW
+containerd.service                 disabled   inactive
+docker.socket                      disabled   inactive
+docker.service                     disabled   inactive
+arduino-app-cli.service            disabled   inactive
+arduino-cloud-connector.service    disabled   inactive
+## failed units
+## critical-chain
+
+graphical.target @11.477s
+└─multi-user.target @11.466s
+  └─blueman-mechanism.service @8.690s +2.763s
+    └─basic.target @8.621s
+      └─sockets.target @8.590s
+        └─systemd-hostnamed.socket @8.571s
+          └─sysinit.target @8.326s
+            └─systemd-tmpfiles-setup.service @8.172s +116ms
+              └─local-fs.target @8.067s
+                └─boot-efi.mount @8.007s +43ms
+                  └─systemd-fsck@dev-disk-by\x2duuid-91F6\x2d6DBE.service @7.713s +270ms
+                    └─dev-disk-by\x2duuid-91F6\x2d6DBE.device @7.542s
+## blame top 15
+5.664s dev-mmcblk0p73.device
+3.252s arduino-router-serial.service
+3.052s user@103.service
+3.040s user@1000.service
+2.763s blueman-mechanism.service
+2.266s udisks2.service
+1.603s systemd-udev-trigger.service
+1.595s debos-grow-rootfs.service
+1.342s accounts-daemon.service
+1.324s networking.service
+1.191s NetworkManager.service
+1.136s polkit.service
+ 788ms avahi-daemon.service
+ 772ms e2scrub_reap.service
+ 759ms wtmpdb-update-boot.service

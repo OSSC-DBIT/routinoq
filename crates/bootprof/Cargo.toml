@@ -1,0 +1,13 @@
+[package]
+name = "bootprof"
+version = "0.1.0"
+description = "Boot timing report and driver timeline from the systemd journal (replaces system/boot-report and system/boot-drivers.py)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# journalctl -o json export; fields may be strings, byte arrays or arrays of repeated values
+serde_json = "1"
+# the scripts' regular expressions (ASCII kernel/journal text); much smaller than `regex`
+regex-lite = "0.1"

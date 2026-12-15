@@ -1,0 +1,10 @@
+[package]
+name = "rtime"
+version = "0.1.0"
+description = "Time zones (TZif + POSIX TZ rules) and weekly schedules for the UNO Q router (rfw, apd, rweb, ledd)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# No dependencies: the zone files are parsed here, the schedules are plain arithmetic.
+[dependencies]

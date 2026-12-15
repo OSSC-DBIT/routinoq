@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# apd-native-trial: first on-radio trial of apd's native (Rust, no wpa_supplicant) AP backend, with automatic
+# rollback. As root on the board:
+#   sudo apd-native-trial [MINUTES]        (default 10; Ctrl-C ends it early)
+# It installs the staged native-capable apd as /usr/local/bin/apd.new (the deployed apd is not touched), makes
+# /etc/rustino/ap-native.toml (= ap.toml with `backend = "native"`), stops apd.service and runs apd.new in the
+# foreground with debug logging. On exit, whatever the reason (time up, Ctrl-C, apd.new exiting, an error),
+# apd.new is stopped and apd.service (the wpa_supplicant AP) is started again. Log:
+# /var/lib/rustino/apd-native-trial-<time>.log. While it runs: join `ardn5` and `ardn_gst` with phones, browse,
+# check guest isolation, try a wrong password; `wifictl stations wlan0` lists the native AP's stations.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+MIN=${1:-10}
+S=/home/arduino/bin/stage
+ETC=/etc/rustino
+die() { echo "apd-native-trial: $*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "needs root (sudo)"
+case "$MIN" in ''|*[!0-9]*) die "minutes must be a number";; esac
+[ -x "$S/apd-native" ] || die "missing $S/apd-native"
+install -d -m 0700 /var/lib/rustino
+LOG=/var/lib/rustino/apd-native-trial-$(date +%Y%m%d-%H%M%S).log
+install -m 0755 "$S/apd-native" /usr/local/bin/apd.new
+{ echo 'backend = "native"'; cat "$ETC/ap.toml"; } > "$ETC/ap-native.toml"
+chmod 0644 "$ETC/ap-native.toml"
+apd.new --check-config "$ETC/ap-native.toml" || die "config check failed; nothing was stopped"
+apd.new --dry-run --config "$ETC/ap-native.toml" 2>&1 | grep -E "^native backend|EAPOL|START_AP" || true
+
+PID=
+restore() {
+  trap - EXIT INT TERM
+  [ -n "$PID" ] && kill "$PID" 2>/dev/null && sleep 2
+  [ -n "$PID" ] && kill -9 "$PID" 2>/dev/null || true
+  echo "== restoring the normal AP (apd.service, wpa_supplicant backend)"
+  systemctl start apd.service
+  sleep 4
+  journalctl -u apd.service -n 3 -o cat --no-pager | grep -E "AP up" || systemctl is-active apd.service
+  echo "== trial log: $LOG"
+}
+trap restore EXIT INT TERM
+
+echo "== stopping apd.service; running the native AP for $MIN min (Ctrl-C to end early)"
+systemctl stop apd.service
+APD_DEBUG=1 timeout "$((MIN * 60))" apd.new --config "$ETC/ap-native.toml" > "$LOG" 2>&1 &
+PID=$!
+sleep 6
+grep -E "AP up|native|fallback|error|fail" "$LOG" | tail -8 || true
+echo "== running; connect phones now. Live log: sudo tail -f $LOG"
+wait "$PID" || true
+PID=

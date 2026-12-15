@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# boot-trim: step 1 of the UNO Q boot speed-up. Turns off, at boot, what a headless router does not
+# need. Nothing is uninstalled, and `sudo boot-trim undo` restores exactly the recorded state.
+#
+#   boot-trim status       show the current state
+#   sudo boot-trim apply   record the current state, then trim (reboot afterwards)
+#   sudo boot-trim undo    restore the recorded state (reboot afterwards)
+#
+# App Lab is handled separately by `applab`. Deliberately NOT touched here:
+#   - the MCU and everything that talks to it: arduino-router, arduino-router-serial,
+#     arduino-burn-bootloader-unoq and its flag file (if the flag goes, the next boot reflashes the MCU);
+#   - access: ssh, adbd (the way back in if Wi-Fi or ssh breaks), avahi (OSSC.local);
+#   - Wi-Fi: NetworkManager, wpa_supplicant, and the Qualcomm firmware helpers rmtfs, tqftpserv, urm,
+#     remoteproc_audio_fixup;
+#   - key_events (runs an Arduino script if a volume key is held at boot: a recovery hook);
+#   - qbootctl (marks the boot slot good), thermald, time sync, AppArmor, zram, timers.
+set -euo pipefail
+
+STATE=/var/lib/rustino/boot-trim.state
+MCU_FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
+TARGET=multi-user.target          # console boot instead of the desktop (lightdm + xfce)
+UNITS=(
+  ModemManager.service            # no modem on this board
+  bluetooth.service               # a router does not need Bluetooth
+  blueman-mechanism.service       # Bluetooth desktop helper
+  udisks2.service                 # desktop disk automount
+  accounts-daemon.service         # desktop login accounts
+  debos-grow-rootfs.service       # re-grows the already-grown root disk at every boot
+)
+
+need_root() {
+  [ "$(id -u)" -eq 0 ] || { echo "needs root: sudo boot-trim $1" >&2; exit 1; }
+}
+
+exists() { systemctl cat "$1" >/dev/null 2>&1; }
+
+status() {
+  echo "default target: $(systemctl get-default)"
+  printf '%-28s %s\n' UNIT "AT BOOT"
+  local u s
+  for u in "${UNITS[@]}"; do
+    s=$(systemctl is-enabled "$u" 2>/dev/null || true)
+    printf '%-28s %s\n' "$u" "${s:-not-found}"
+  done
+  if [ -f "$STATE" ]; then echo "trim: applied (state in $STATE)"; else echo "trim: not applied"; fi
+  if [ -f "$MCU_FLAG" ]; then echo "MCU loader flag: present"; else echo "MCU loader flag: MISSING"; fi
+}
+
+apply() {
+  need_root apply
+  [ ! -e "$STATE" ] || { echo "already applied; run 'sudo boot-trim undo' first" >&2; exit 1; }
+  [ -f "$MCU_FLAG" ] || {
+    echo "refusing: $MCU_FLAG is missing, so the next boot would reflash the MCU loader" >&2
+    exit 1
+  }
+  mkdir -p "$(dirname "$STATE")"
+  local u
+  {
+    echo "default $(systemctl get-default)"
+    for u in "${UNITS[@]}"; do
+      if exists "$u"; then echo "$u $(systemctl is-enabled "$u" 2>/dev/null || true)"; fi
+    done
+  } > "$STATE"
+  systemctl set-default "$TARGET"
+  for u in "${UNITS[@]}"; do
+    if exists "$u"; then systemctl disable "$u" || echo "WARNING: could not disable $u" >&2; fi
+  done
+  echo "trimmed. Reboot to take effect: sudo reboot"
+}
+
+undo() {
+  need_root undo
+  [ -f "$STATE" ] || { echo "nothing to undo: $STATE not found" >&2; exit 1; }
+  while read -r unit state; do
+    case "$unit:$state" in
+      default:*)      systemctl set-default "$state" ;;
+      *:enabled)      systemctl enable "$unit" ;;
+      *:masked)       systemctl mask "$unit" ;;
+      *:disabled)     systemctl disable "$unit" ;;
+      *)              echo "left as is: $unit ($state)" ;;
+    esac || echo "WARNING: could not restore $unit to $state" >&2
+  done < "$STATE"
+  rm -f "$STATE"
+  echo "restored. Reboot to take effect: sudo reboot"
+}
+
+case "${1:-status}" in
+  status) status ;;
+  apply)  apply; status ;;
+  undo)   undo; status ;;
+  *)      sed -n '2,7p' "$0"; exit 2 ;;
+esac

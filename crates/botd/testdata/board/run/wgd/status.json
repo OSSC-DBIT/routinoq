@@ -1,0 +1,6 @@
+{"version":1,"updated":1797224700,"interface":"wg0","address":"10.44.0.1/24","listen_port":51820,
+ "public_key":"HIgo9xNzJMWLKASShiTqIybxZ0U3wGLiUeJ1PKf8ykw=",
+ "peers":[{"name":"phone","public_key":"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=","allowed_ips":["10.44.0.2/32"],
+           "endpoint":"203.0.113.7:40000","last_handshake_s":12,"rx_bytes":2048,"tx_bytes":3145728},
+          {"name":"laptop","public_key":"yTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=","allowed_ips":["10.44.0.3/32"],
+           "endpoint":null,"last_handshake_s":null,"rx_bytes":0,"tx_bytes":0}]}

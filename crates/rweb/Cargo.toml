@@ -1,0 +1,37 @@
+[package]
+name = "rweb"
+version = "0.1.0"
+description = "Web admin page for the UNO Q router (an OpenWrt LuCI equivalent; runs unprivileged)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# HTTP server: axum on hyper/tokio, HTTP/1 only, forms + query extractors, nothing else.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "form", "query"] }
+# Single-threaded runtime (same as routerd); signal for a clean SIGTERM.
+tokio = { workspace = true, features = ["signal"] }
+# Status files (JSON) and configs (TOML) are read through serde.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# Edits keep the admin's comments and layout and leave unknown keys alone.
+toml_edit = { version = "0.23", default-features = false, features = ["parse", "display"] }
+# Password hashing (argon2id, PHC string format) with the OS RNG for salts.
+argon2 = "0.5"
+# Session and CSRF tokens from the OS RNG.
+getrandom = "0.3"
+# `rweb passwd`: read the new password without echoing it.
+rpassword = "7"
+# Time zones and weekly schedules (parental controls, Wi-Fi schedule, LED night mode, time page).
+rtime = { path = "../rtime" }
+
+[build-dependencies]
+# build.rs gzips style.css and app.js once (pure-Rust deflate; nothing of it ends up in the binary).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+# The tests decompress the served .gz assets and compare them with the originals.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Drive the router in tests (ServiceExt::oneshot) without opening sockets.
+tower = { version = "0.5", features = ["util"] }

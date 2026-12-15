@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# flash-sketch-only: write ONE compiled Arduino sketch to the UNO Q MCU's sketch slot (0x08100000) and nothing else.
+#
+#   sudo flash-sketch-only /home/arduino/mcu-matrix/build/ossc_matrix.ino.elf-zsk.bin
+#   sudo flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-*.bin     (put the saved slot back)
+#
+# Unlike Arduino's flash_sketch.cfg (used by `arduino-cli upload`), this NEVER writes the loader at 0x08000000:
+# Arduino's script rewrites the loader whenever it differs from the core's copy; here a differing loader means
+# "stop, write nothing". Also never: burn-bootloader, chip/mass erase, option bytes, the old 0x080F0000 slot.
+# In one OpenOCD session (the board's own /opt/openocd, GPIO SWD, as in the 2026-12-06 backup):
+#   1. read-only: the MCU's loader must be byte-identical to arduino:zephyr 1.1.0's loader (the sketch is built
+#      against it); else it stops without writing (exit 3)
+#   2. read-only: save the first 256 KB of the sketch slot to /var/lib/rustino/ (for --restore)
+#   3. erase + write the sketch at 0x08100000 only (the sector erase covers just the sketch's own sectors),
+#      verify it, then Arduino's own closing sequence (reset halt; resume; magic word; clear DHCSR.C_DEBUGEN)
+set -euo pipefail
+export PATH="/usr/sbin:/sbin:/usr/bin:/bin"
+LOADER=/home/arduino/.arduino15/packages/arduino/hardware/zephyr/1.1.0/firmwares/zephyr-arduino_uno_q_stm32u585xx.elf
+FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
+OCD=/opt/openocd
+SLOT=0x08100000
+SLOT_MAX=786432
+die() { echo "flash-sketch-only: $*" >&2; exit "${2:-1}"; }
+
+[ "$(id -u)" -eq 0 ] || die "needs root (sudo)"
+restore=0
+if [ "${1:-}" = "--restore" ]; then restore=1; shift; fi
+SK=${1:-}
+[ -n "$SK" ] && [ -f "$SK" ] || die "usage: sudo $0 [--restore] FILE"
+[ -e "$FLAG" ] || die "$FLAG is missing: the board would reflash its loader at boot; not touching the MCU"
+[ -f "$LOADER" ] || die "missing $LOADER"
+[ -x "$OCD/bin/openocd" ] || die "missing $OCD/bin/openocd"
+size=$(stat -c %s "$SK")
+[ "$size" -gt 1024 ] && [ "$size" -le "$SLOT_MAX" ] || die "$SK: $size bytes is not a sketch size (1 KB .. 768 KB)"
+if [ "$restore" -eq 0 ]; then
+  [ "$(head -c 4 "$SK" | od -A n -t x1 | tr -d ' \n')" = "7f454c46" ] || die "$SK is not a dynamic sketch (.elf-zsk.bin)"
+fi
+case "$SK" in *\"*|*\ *|*\{*|*\}*|*\[*|*\]*|*\$*) die "$SK: path must not contain spaces, quotes, braces, brackets or \$";; esac
+
+install -d -m 0700 /var/lib/rustino
+SAVE=/var/lib/rustino/mcu-sketch-slot-before-$(date +%Y%m%d-%H%M%S).bin
+LOG=/var/lib/rustino/flash-sketch-only-$(date +%Y%m%d-%H%M%S).log
+echo "sketch: $SK ($size bytes, sha256 $(sha256sum "$SK" | cut -c1-16))"
+echo "slot:   $SLOT (loader at 0x08000000 is verified read-only, never written)"
+
+# The write steps exist only inside the "loader matches" branch, and every step's failure is caught, so the
+# result never depends on how `shutdown` unwinds a script.
+TCL=$(mktemp /var/lib/rustino/flash-XXXXXX.tcl)
+cat > "$TCL" <<EOF
+reset_config srst_only srst_nogate srst_push_pull connect_assert_srst
+init
+reset halt
+flash info 0
+set written 0
+if {[catch {flash verify_image $LOADER}] != 0} {
+  echo RUSTINO-LOADER-MISMATCH
+} else {
+  echo RUSTINO-LOADER-OK
+  if {[catch {dump_image $SAVE $SLOT 0x40000}] != 0} {
+    echo RUSTINO-SAVE-FAILED
+  } else {
+    echo RUSTINO-SAVED
+    if {[catch {flash write_image erase $SK $SLOT bin}] != 0} {
+      echo RUSTINO-WRITE-FAILED
+    } elseif {[catch {flash verify_image $SK $SLOT bin}] != 0} {
+      echo RUSTINO-VERIFY-FAILED
+    } else {
+      echo RUSTINO-WRITTEN
+      set written 1
+    }
+  }
+}
+reset halt
+resume
+sleep 100
+if {\$written} { mww 0x40036400 0xCAFFEEEE }
+mww 0xE000EDF0 0xA05F0000
+shutdown
+EOF
+
+set +e
+timeout 1800 "$OCD/bin/openocd" -s "$OCD" -f openocd_gpiod.cfg -f "$TCL" > "$LOG" 2>&1
+rc=$?
+set -e
+grep -E "RUSTINO-|Error|error|wrote|verified|dumped" "$LOG" | grep -v "^Info : .*breakpoint" | tail -12 || true
+if grep -q RUSTINO-LOADER-MISMATCH "$LOG"; then die "the MCU's loader differs from the core's: nothing was written (log: $LOG)" 3; fi
+grep -q RUSTINO-LOADER-OK "$LOG" || die "OpenOCD did not reach the loader check (rc $rc; log: $LOG); nothing was written"
+grep -q RUSTINO-SAVE-FAILED "$LOG" && die "could not save the current slot; nothing was written (log: $LOG)"
+grep -q RUSTINO-WRITTEN "$LOG" || die "write/verify did not complete (rc $rc; log: $LOG). The previous slot is saved in $SAVE: sudo $0 --restore $SAVE"
+echo "done: sketch written and verified at $SLOT; MCU restarted. Previous slot saved: $SAVE (log $LOG)"

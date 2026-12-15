@@ -1,0 +1,7 @@
+# rrouter (Rust port of arduino-router v0.11.0, commit cb7b2cecee1c), 2026-12-13
+# Mac: 12 unit + 10 protocol + 7 server tests pass. Board (aarch64 test binaries run on the real kernel):
+#   unit 12/12, protocol 10/10, server 6/6 (binary_cli_and_sigterm skipped: it embeds the Mac's binary path).
+# Found on the board only: after $/serial/close, the port could not be reopened (EBUSY) because rrouter took
+# TIOCEXCL on open but never released it; go.bug.st/serial releases it (TIOCNXCL) in Close(). Fixed (Drop impl).
+# Not yet run against the real MCU or App Lab: `sudo deploy mcu-link` (undo: `sudo deploy mcu-link-revert`).
+# Binary 2,079,392 bytes (1,033,104 without the tls feature).

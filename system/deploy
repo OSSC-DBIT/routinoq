@@ -1,0 +1,709 @@
+#!/usr/bin/env bash
+# deploy: put the Rust router components into service on the UNO Q, one at a time, with checks and a
+# way back for each. Everything comes from the staging directory (default /home/arduino/bin/stage),
+# which holds the binaries, unit files and example configs built on the Mac.
+#
+#   sudo deploy status                  what is installed / running (no changes)
+#   sudo deploy firewall                rfw: apply with a 120 s automatic rollback, then...
+#   sudo deploy firewall-commit         ...confirm it (from a NEW ssh session), make it the boot firewall
+#   sudo deploy routerd                 routerd v2 (status file, guest/blocking support; same config)
+#   sudo deploy apd                     apd v2 (faster start-up, status file; same config)
+#   sudo deploy web                     rweb admin page on http://10.42.0.1/ (asks for the admin password),
+#                                       with its diagnostics helper (rweb-diag.socket) and its read-only
+#                                       journal reader for the System log page (rweb-log.socket)
+#   sudo deploy guest                   guest Wi-Fi (asks for its name and password)
+#   sudo deploy guest-off | guest-on    switch the guest Wi-Fi off / on (guest-debug: 40 s verbose log)
+#   sudo deploy blocklists              download a public DNS blocklist (and the parental-control category
+#                                       lists), turn blocking on, weekly refresh
+#   sudo deploy led                     ledd: LED matrix brightness and night mode (needs the night-mode sketch)
+#   sudo deploy wan                     wand replaces NetworkManager; reverts by itself after 5 min...
+#   sudo deploy wan-commit              ...unless you commit it (from a NEW ssh session)
+#   sudo deploy wan-revert              back to NetworkManager now
+#   sudo deploy vpn                     wgd WireGuard server + its firewall zone (120 s rollback, then commit)
+#   sudo deploy vpn-off                 stop and disable wgd (the VPN client's routes, kill switch included, go too)
+#   sudo deploy vpn-client              wgd with the VPN client ([client], wgc0); set it up on the admin page (VPN)
+#   sudo deploy vpn-client-off          switch the VPN client off ([client] enabled = false; routes + kill switch removed)
+#   sudo deploy ddns                    ddnsd (dynamic DNS); runs only while ddns.toml says enabled = true (admin page)
+#   sudo deploy ddns-off                stop and disable ddnsd (config, secret and state stay)
+#   sudo deploy sqm                     sqmd (cake shaping); runs only while sqm.toml says enabled = true
+#   sudo deploy upnp                    upnpd (UPnP/NAT-PMP); runs only while upnp.toml says enabled = true
+#   sudo deploy mdns                    mdnsd (Rust) replaces avahi-daemon for OSSC.local + services
+#   sudo deploy alerts                  alertd: Telegram/Discord alert when the CPU stays above 45 °C
+#   sudo deploy bot                     botd: the club bot (Discord + Telegram commands and notifications)
+#   sudo deploy mdns-revert             back to avahi-daemon   (deploy mdns-preview: the config it would write)
+#   sudo deploy mcu-link                rrouter (Rust) replaces the Go arduino-router; MCU firmware untouched
+#   sudo deploy mcu-link-revert         back to the Go arduino-router
+#   sudo deploy tools                   install the Rust tools: bootprof, pkgplan, wifictl, netbench
+#   sudo deploy cleanup                 remove thermald, cron and the Python leftovers (asks first)
+#   sudo deploy rollback NAME           previous binary + unit of NAME (routerd, apd, rfw, wand, rweb, rweb-diag,
+#                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd)
+set -euo pipefail
+
+S=${STAGE:-/home/arduino/bin/stage}
+BIN=/usr/local/bin
+UNITS=/etc/systemd/system
+ETC=/etc/rustino
+FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
+
+die() { echo "deploy: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo deploy ${1:-}"; }
+need_stage() { local f; for f in "$@"; do [ -e "$S/$f" ] || die "missing $S/$f (stage it from the Mac first)"; done; }
+safe_text() { case "$1" in *\\*|*\"*|*$'\n'*) return 1;; esac; [ -n "$1" ]; }
+
+# install a binary/unit, keeping the previous version as NAME.prev for `deploy rollback`
+put_bin() { local n=$1; [ -e "$BIN/$n" ] && cp -p "$BIN/$n" "$BIN/$n.prev"; install -m 0755 "$S/$n" "$BIN/$n"; }
+put_unit() { local u=$1; [ -e "$UNITS/$u" ] && cp -p "$UNITS/$u" "$UNITS/$u.prev"; install -m 0644 "$S/$u" "$UNITS/$u"; }
+put_conf() { local src=$1 dst=$2; [ -e "$dst" ] || { install -D -m 0644 "$S/$src" "$dst"; echo "   wrote $dst from $src"; }; }
+
+# (pipelines here never stop reading early, e.g. `| head` or `| grep -q`: under pipefail the writer's SIGPIPE
+#  would turn a success into a failure)
+wait_log() { # wait_log UNIT SINCE REGEX SECONDS
+  local i; for i in $(seq "$4"); do journalctl -u "$1" --since "$2" -o cat --no-pager | grep -E "$3" >/dev/null && return 0; sleep 1; done; return 1; }
+
+deploy_status() {
+  local u
+  for u in rfw rustino-nat routerd apd wand wand-wait-online NetworkManager rweb rweb-apply.path rweb-diag.socket rweb-log.socket rweb-reboot.timer wgd mdnsd avahi-daemon alertd botd sqmd upnpd ledd ddnsd systemd-timesyncd thermald cron; do
+    # (is-enabled/is-active print their answer AND exit non-zero for "disabled", "inactive", "not-found")
+    printf '%-22s boot=%-9s now=%s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null | sed -n 1p)" "$(systemctl is-active "$u" 2>/dev/null | sed -n 1p)"
+  done
+  echo "resolv.conf: $(readlink /etc/resolv.conf || echo 'regular file') -> $(grep -m2 nameserver /etc/resolv.conf | tr '\n' ' ')"
+  echo "default route: $(ip -4 route show default | sed -n '1,2p' | tr '\n' ';')"
+  # the VPN client and DDNS from their status files (0644; no secrets in them)
+  local vc dd
+  vc=$(sed -n '/"client"/,$p' /run/wgd/status.json 2>/dev/null | grep -m1 -o '"state": *"[a-z ]*"' | sed 's/.*: *//; s/"//g') || true
+  echo "vpn client: ${vc:-none}$(grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && echo ' (configured)')$(ip -4 route show proto 83 2>/dev/null | grep -q unreachable && echo ', kill switch route present')"
+  dd=$(grep -m1 -o '"state": *"[a-z]*"' /run/ddnsd/status.json 2>/dev/null | sed 's/.*: *//; s/"//g') || true
+  echo "ddns: ${dd:-not running}"
+  [ -e "$FLAG" ] && echo "MCU flag: present" || echo "MCU flag: MISSING (do not reboot; tell Claude)"
+}
+
+deploy_firewall() {
+  need_root firewall; need_stage rfw rfw.service firewall.toml.example
+  put_bin rfw; put_unit rfw.service; put_conf firewall.toml.example "$ETC/firewall.toml"
+  systemctl daemon-reload
+  rfw check "$ETC/firewall.toml"
+  rfw sysctl >/dev/null
+  say "applying with a 120 s automatic rollback"
+  rfw apply --confirm 120
+  echo
+  echo "NOW: open a NEW ssh session to the board and run:  sudo deploy firewall-commit"
+  echo "If you cannot get in, wait 2 minutes: the old firewall comes back by itself."
+}
+
+deploy_firewall_commit() {
+  need_root firewall-commit
+  rfw confirm
+  systemctl enable rfw.service
+  # rfw's ruleset already replaced rustino-nat's table; stop the old unit from coming back at boot
+  systemctl disable rustino-nat.service 2>/dev/null || true
+  systemctl stop rustino-nat.service 2>/dev/null || true
+  # its ExecStop deletes `table ip rustino`, which rfw has already removed: that failure is expected
+  systemctl reset-failed rustino-nat.service 2>/dev/null || true
+  rfw status | sed -n '1,15p'
+  say "firewall committed (rfw.service enabled at boot, rustino-nat disabled)"
+}
+
+restart_checked() { # restart_checked UNIT REGEX SECONDS
+  local since; since=$(date '+%Y-%m-%d %H:%M:%S')
+  systemctl daemon-reload
+  systemctl restart "$1"
+  if wait_log "$1" "$since" "$2" "$3"; then journalctl -u "$1" --since "$since" -o cat --no-pager | tail -6; return 0; fi
+  journalctl -u "$1" --since "$since" -o cat --no-pager | tail -20
+  die "$1 did not report ready in $3 s; 'sudo deploy rollback ${1%.service}' restores the previous version"
+}
+
+deploy_routerd() {
+  need_root routerd; need_stage routerd routerd.service
+  "$S/routerd" --check-config /etc/routerd.toml
+  put_bin routerd; put_unit routerd.service
+  restart_checked routerd.service 'ready in' 15
+  sleep 6; [ -s /run/routerd/status.json ] && echo "   status.json: $(head -c 160 /run/routerd/status.json)..." || echo "   (no status.json yet)"
+}
+
+deploy_apd() {
+  need_root apd; need_stage apd wifictl apd.service
+  "$S/apd" --check-config "$ETC/ap.toml"
+  put_bin apd; put_bin wifictl; put_unit apd.service
+  say "restarting the access point (Wi-Fi clients reconnect in a few seconds)"
+  # a start inside a Wi-Fi off time (ap.toml [[schedule]]) logs "schedule: Wi-Fi off" instead
+  restart_checked apd.service 'AP up on ch|schedule: Wi-Fi off' 45
+}
+
+deploy_web() {
+  need_root web; need_stage rweb rweb.service rweb-apply.service rweb-apply.path rweb.toml.example rweb-diag rweb-diag.socket rweb-diag@.service rweb-log rweb-log.socket rweb-log@.service
+  # rweb.service joins this group for the System log's helper socket (root:rweb-logs 0660): create it first
+  getent group rweb-logs >/dev/null || groupadd --system rweb-logs
+  put_bin rweb; put_unit rweb.service; put_unit rweb-apply.service; put_unit rweb-apply.path
+  # the Diagnostics page's helper: one unprivileged rweb-diag (CAP_NET_RAW only) per request
+  put_bin rweb-diag; put_unit rweb-diag.socket; put_unit rweb-diag@.service
+  # the System log page's helper: one rweb-log (group systemd-journal, no network) per request
+  put_bin rweb-log; put_unit rweb-log.socket; put_unit rweb-log@.service
+  put_conf rweb.toml.example "$ETC/rweb.toml"
+  rweb check-config "$ETC/rweb.toml"
+  if [ ! -s "$ETC/rweb.passwd" ]; then say "set the admin password for the router page"; rweb passwd; fi
+  chmod 0640 "$ETC/rweb.passwd"
+  systemctl daemon-reload
+  systemctl enable --now rweb.service rweb-apply.path rweb-diag.socket rweb-log.socket
+  # `enable --now` does not restart a running rweb: restart so a redeploy really runs the new binary
+  restart_checked rweb.service 'listening on' 15
+  sleep 2
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: router.lan' http://10.42.0.1/login || true)
+  [ "$code" = 200 ] && say "admin page up: http://router.lan/ or http://10.42.0.1/ (from the Wi-Fi)" || die "admin page answered $code; journalctl -u rweb"
+}
+
+deploy_guest() {
+  need_root guest
+  grep -q '^\[guest\]' "$ETC/ap.toml" && die "$ETC/ap.toml already has [guest]; edit it there"
+  local ssid psk psk2
+  read -rp "Guest Wi-Fi name: " ssid
+  safe_text "$ssid" || die "the name must be non-empty, without quotes or backslashes"
+  read -rsp "Guest Wi-Fi password (8-63 characters): " psk; echo
+  read -rsp "Repeat it: " psk2; echo
+  [ "$psk" = "$psk2" ] || die "passwords differ"
+  [ ${#psk} -ge 8 ] && [ ${#psk} -le 63 ] || die "8 to 63 characters"
+  ( umask 077; printf '%s' "$psk" > "$ETC/ap-guest.psk" ); chmod 0600 "$ETC/ap-guest.psk"; unset psk psk2
+  cp -p "$ETC/ap.toml" "$ETC/ap.toml.prev"; cp -p /etc/routerd.toml /etc/routerd.toml.prev
+  printf '\n[guest]\nenabled = true\nssid = "%s"\n' "$ssid" >> "$ETC/ap.toml"
+  grep -q 'name = "guest"' /etc/routerd.toml || printf '\n[[lan]]\nname = "guest"\n' >> /etc/routerd.toml
+  apd --check-config "$ETC/ap.toml" && routerd --check-config /etc/routerd.toml || {
+    cp -p "$ETC/ap.toml.prev" "$ETC/ap.toml"; cp -p /etc/routerd.toml.prev /etc/routerd.toml; die "config check failed; restored"; }
+  rfw show | grep 'wlan0g' >/dev/null || echo "WARNING: the firewall has no guest zone for wlan0g; guests would be unprotected"
+  nm_release_guest
+  restart_checked routerd.service 'ready in' 15
+  restart_checked apd.service 'AP up on ch' 45
+  sleep 8; ip -br addr show wlan0g || true
+  say "guest network '$ssid' is up if wlan0g shows 10.43.0.1 above (apd logs: journalctl -u apd)"
+}
+
+# While NetworkManager still runs (until `deploy wan-commit`), keep it off the guest interface: managing
+# wlan0g, it randomized its MAC and attached its own wpa_supplicant (with a P2P device) to it, which reset
+# wlan0g to station mode under apd's AP (seen 2026-12-14). wlan0 has been unmanaged since ap-swap.
+nm_release_guest() {
+  local f=/etc/NetworkManager/conf.d/90-rustino-wlan0.conf
+  [ -e "$f" ] || return 0
+  grep -q 'interface-name:wlan0g' "$f" && return 0
+  printf '[keyfile]\nunmanaged-devices=interface-name:wlan0;interface-name:wlan0g\n' > "$f"
+  nmcli general reload conf 2>/dev/null || systemctl reload NetworkManager 2>/dev/null || true
+  sleep 1
+  echo "   NetworkManager: wlan0g now $(nmcli -t -f DEVICE,STATE device status 2>/dev/null | sed -n 's/^wlan0g://p' | sed -n 1p) ($f)"
+}
+
+set_guest_enabled() { # set_guest_enabled true|false: the `enabled` line of [guest] in ap.toml
+  awk -v v="$1" '/^\[/ {s = ($0 == "[guest]")} s && /^enabled *=/ {$0 = "enabled = " v} {print}' "$ETC/ap.toml" > "$ETC/ap.toml.new"
+  cat "$ETC/ap.toml.new" > "$ETC/ap.toml"; rm -f "$ETC/ap.toml.new"   # (cat keeps the file's owner and mode)
+}
+
+deploy_guest_onoff() { # deploy_guest_onoff true|false
+  need_root "guest-$([ "$1" = true ] && echo on || echo off)"
+  grep -q '^\[guest\]' "$ETC/ap.toml" || die "no [guest] in $ETC/ap.toml (sudo deploy guest)"
+  cp -p "$ETC/ap.toml" "$ETC/ap.toml.prev"
+  set_guest_enabled "$1"
+  apd --check-config "$ETC/ap.toml" >/dev/null || { cp -p "$ETC/ap.toml.prev" "$ETC/ap.toml"; die "config check failed; restored"; }
+  [ "$1" = true ] && nm_release_guest
+  restart_checked apd.service 'AP up on ch' 45
+  say "guest Wi-Fi enabled = $1"
+}
+
+deploy_guest_debug() {
+  need_root guest-debug
+  grep -q '^\[guest\]' "$ETC/ap.toml" || die "no [guest] in $ETC/ap.toml (sudo deploy guest)"
+  local w=/usr/local/sbin/wpa_supplicant-debug out=/home/arduino/guest-debug.log since
+  printf '#!/bin/sh\n# deploy guest-debug: wpa_supplicant with debug output (no -K: keys stay hidden)\nexec /usr/sbin/wpa_supplicant -dd -t "$@"\n' > "$w"
+  chmod 0755 "$w"
+  cp -p "$ETC/ap.toml" "$ETC/ap.toml.debug-prev"
+  { echo "wpa_supplicant = \"$w\""; cat "$ETC/ap.toml.debug-prev"; } > "$ETC/ap.toml.new"
+  cat "$ETC/ap.toml.new" > "$ETC/ap.toml"; rm -f "$ETC/ap.toml.new"
+  set_guest_enabled true
+  if ! apd --check-config "$ETC/ap.toml" >/dev/null; then
+    cat "$ETC/ap.toml.debug-prev" > "$ETC/ap.toml"; rm -f "$ETC/ap.toml.debug-prev" "$w"; die "config check failed; restored"
+  fi
+  since=$(date '+%Y-%m-%d %H:%M:%S')
+  say "apd with verbose wpa_supplicant for 40 s (the Wi-Fi drops for about a second, twice)"
+  systemctl restart apd.service; sleep 40
+  journalctl -u apd.service --since "$since" -o short-monotonic --no-pager \
+    | grep -viE 'psk|passphrase|pmk|ptk|gtk|gmk|sae.*(pw|password)|hexdump.*key|key.*hexdump' > "$out" || true
+  chown arduino: "$out" 2>/dev/null || true
+  cat "$ETC/ap.toml.debug-prev" > "$ETC/ap.toml"; rm -f "$ETC/ap.toml.debug-prev" "$w"
+  restart_checked apd.service 'AP up on ch' 45
+  say "debug log: $out ($(wc -l < "$out") lines); apd is back on its normal config"
+}
+
+deploy_blocklists() {
+  need_root blocklists
+  local d=/var/lib/routerd/blocklists url="https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+  mkdir -p "$d"
+  say "downloading the StevenBlack unified hosts list (ads + malware)"
+  curl -fsSL --max-time 60 -o "$d/stevenblack.txt.new" "$url" && mv "$d/stevenblack.txt.new" "$d/stevenblack.txt"
+  echo "   $(grep -c '^0\.0\.0\.0 ' "$d/stevenblack.txt") domains"
+  # parental controls' content categories (routerd [[dns.profile]] categories = [...]): fixed names,
+  # fixed URLs, into routerd's category_dir; a list that fails to download keeps its old copy
+  local cd=/var/lib/routerd/categories cat src base=https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates
+  mkdir -p "$cd"; chmod 0755 "$cd"
+  say "downloading the content category lists (adult, gambling, social, fakenews)"
+  for cat in adult:porn gambling:gambling social:social fakenews:fakenews; do
+    src=${cat#*:}; cat=${cat%%:*}
+    curl -fsSL --max-time 120 -o "$cd/$cat.txt.new" "$base/$src-only/hosts" && mv "$cd/$cat.txt.new" "$cd/$cat.txt" \
+      && echo "   category $cat: $(grep -c '^0\.0\.0\.0 ' "$cd/$cat.txt") domains" || echo "   category $cat: download failed (kept the old list, if any)"
+  done
+  if ! grep -q '^\[dns.blocking\]' /etc/routerd.toml; then
+    cp -p /etc/routerd.toml /etc/routerd.toml.prev
+    printf '\n[dns.blocking]\nenabled = true\nlists = ["/var/lib/routerd/blocklists/*.txt"]\n' >> /etc/routerd.toml
+    routerd --check-config /etc/routerd.toml || { cp -p /etc/routerd.toml.prev /etc/routerd.toml; die "config check failed; restored"; }
+  fi
+  cat > "$UNITS/routerd-blocklists.service" <<EOF
+[Unit]
+Description=Refresh routerd's DNS blocklist
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl -fsSL --max-time 120 -o $d/stevenblack.txt.new $url
+ExecStart=/bin/mv $d/stevenblack.txt.new $d/stevenblack.txt
+# the content categories of parental controls ('-': one failed list does not stop the others)
+ExecStart=-/bin/sh -c 'for c in adult:porn gambling:gambling social:social fakenews:fakenews; do s=\$\${c#*:}; n=\$\${c%%%%:*}; /usr/bin/curl -fsSL --max-time 120 -o $cd/\$\$n.txt.new $base/\$\$s-only/hosts && /bin/mv $cd/\$\$n.txt.new $cd/\$\$n.txt; done'
+EOF
+  printf '[Unit]\nDescription=Weekly routerd blocklist refresh\n[Timer]\nOnCalendar=weekly\nRandomizedDelaySec=6h\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > "$UNITS/routerd-blocklists.timer"
+  systemctl daemon-reload; systemctl enable --now routerd-blocklists.timer
+  restart_checked routerd.service 'blocklist' 30
+}
+
+deploy_wan() {
+  need_root wan; need_stage wand wand.service wan.toml.example
+  systemctl is-active -q apd || die "apd must be running first: its Wi-Fi is the way back in if the WAN breaks"
+  put_bin wand; put_unit wand.service; put_conf wan.toml.example "$ETC/wan.toml"
+  wand --check-config "$ETC/wan.toml"
+  systemctl daemon-reload
+  say "automatic revert to NetworkManager in 5 minutes unless 'sudo deploy wan-commit' runs"
+  systemctl stop rustino-wan-revert.timer 2>/dev/null || true
+  systemd-run --quiet --unit=rustino-wan-revert --on-active=300 /usr/local/sbin/deploy wan-revert
+  [ -L /etc/resolv.conf ] || cp -p /etc/resolv.conf /etc/resolv.conf.nm
+  systemctl stop NetworkManager.service
+  ln -sfn /run/wand/resolv.conf /etc/resolv.conf
+  systemctl start wand.service
+  # wait until wand reports an active WAN (wait-online succeeds as soon as one is active)
+  wand wait-online --timeout 45 || echo "deploy: no active WAN after 45 s" >&2
+  wand status || true
+  if curl -s -o /dev/null -m 8 -w '%{http_code}\n' https://www.google.com | grep 200 >/dev/null; then
+    say "internet works through wand. From a NEW ssh session run:  sudo deploy wan-commit"
+  else
+    echo "deploy: no internet through wand; reverting now" >&2; deploy_wan_revert; exit 1
+  fi
+}
+
+deploy_wan_commit() {
+  need_root wan-commit
+  systemctl stop rustino-wan-revert.timer 2>/dev/null || true
+  systemctl enable wand.service
+  # NetworkManager stays installed as the fallback ('sudo deploy wan-revert'), but off.
+  systemctl disable NetworkManager.service NetworkManager-wait-online.service NetworkManager-dispatcher.service 2>/dev/null || true
+  systemctl disable --now systemd-timesyncd.service 2>/dev/null || true
+  # Not enabling wand-wait-online: adbd (which creates usb0) is ordered after network-online.target,
+  # so waiting there for a WAN would stall usb0 itself for the whole timeout.
+  say "wand committed: NetworkManager and timesyncd disabled at boot"
+}
+
+deploy_wan_revert() {
+  need_root wan-revert
+  systemctl stop rustino-wan-revert.timer 2>/dev/null || true
+  systemctl disable --now wand.service 2>/dev/null || true
+  [ -e /etc/resolv.conf.nm ] && { rm -f /etc/resolv.conf; cp -p /etc/resolv.conf.nm /etc/resolv.conf; }
+  systemctl enable NetworkManager.service NetworkManager-wait-online.service 2>/dev/null || true
+  systemctl enable --now systemd-timesyncd.service 2>/dev/null || true
+  systemctl start NetworkManager.service
+  sleep 5; nmcli connection up usb-wan >/dev/null 2>&1 || true
+  say "back on NetworkManager"; ip -4 route show default
+}
+
+deploy_vpn() {
+  need_root vpn; need_stage wgd wgd.service wireguard.toml.example firewall-vpn.toml
+  [ -c /dev/net/tun ] || die "/dev/net/tun is missing (wgd needs TUN)"
+  put_bin wgd; put_unit wgd.service
+  put_conf wireguard.toml.example "$ETC/wireguard.toml"
+  # the router's private key: made here once, 0600 root, read by the unit as the credential wg-key
+  if [ ! -s "$ETC/wg.key" ]; then
+    ( umask 077; wgd genkey > "$ETC/wg.key.new" && mv "$ETC/wg.key.new" "$ETC/wg.key" )
+    echo "   new private key in $ETC/wg.key (0600)"
+  fi
+  chown root:root "$ETC/wg.key"; chmod 0600 "$ETC/wg.key"
+  wgd --check-config "$ETC/wireguard.toml"
+  restart_checked wgd.service 'wgd ready' 15
+  systemctl enable wgd.service
+  ip -br addr show wg0 || true
+  # firewall: the vpn zone (wg0) and the WAN port 51820, through rfw's automatic rollback
+  if [ -e "$ETC/firewall.toml" ] && command -v rfw >/dev/null; then
+    if grep -q '^name = "vpn"' "$ETC/firewall.toml"; then
+      echo "   firewall.toml already has the vpn zone"
+    else
+      cp -p "$ETC/firewall.toml" "$ETC/firewall.toml.prev"
+      cat "$S/firewall-vpn.toml" >> "$ETC/firewall.toml"
+      if ! rfw check "$ETC/firewall.toml"; then
+        cp -p "$ETC/firewall.toml.prev" "$ETC/firewall.toml"; die "vpn zone rejected by rfw check; firewall.toml restored"
+      fi
+      echo "   added the vpn zone + Allow-WireGuard to $ETC/firewall.toml (previous: firewall.toml.prev)"
+    fi
+    # the file can have the zone while the running rules do not (a missed confirm window rolled them back)
+    if nft list chain inet rustino input_vpn >/dev/null 2>&1; then
+      echo "   the running firewall already has the vpn zone"
+    else
+      say "firewall: loading the vpn zone with a 120 s automatic rollback"
+      rfw apply --confirm 120
+      echo "NOW: from a NEW ssh session run:  sudo deploy firewall-commit   (missed it? run  sudo deploy vpn  again)"
+    fi
+  else
+    echo "   (rfw is not deployed: no firewall filtering yet; the vpn zone is added by 'deploy firewall' later"
+    echo "    only if you append $S/firewall-vpn.toml to $ETC/firewall.toml)"
+  fi
+  say "VPN up. Add a device: sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr], then sudo systemctl reload wgd"
+}
+
+deploy_vpn_off() {
+  need_root vpn-off
+  systemctl disable --now wgd.service 2>/dev/null || true
+  # a VPN client with the kill switch leaves its unreachable route behind on purpose (no leak while wgd
+  # restarts); with wgd off for good it would block the LAN's internet in full mode: remove it
+  if [ -x "$BIN/wgd" ]; then "$BIN/wgd" client-cleanup 2>/dev/null || true; fi
+  say "wgd stopped and disabled (keys and config stay in $ETC; the firewall's vpn rules are harmless without it)"
+}
+
+# The VPN client (wgd [client], wgc0) is set up on the admin page (VPN > VPN client), which writes
+# [client], the keys (root, 0600) and the vpnc firewall zone through rweb's apply path. This step installs
+# the wgd that has it (the server part behaves exactly as before) and checks that rfw knows full mode.
+deploy_vpn_client() {
+  need_root vpn-client; need_stage wgd wgd.service firewall-vpnc.toml
+  [ -c /dev/net/tun ] || die "/dev/net/tun is missing (wgd needs TUN)"
+  [ -e "$ETC/wireguard.toml" ] || die "no $ETC/wireguard.toml: deploy the VPN server first (sudo deploy vpn)"
+  # full mode uses the vpnc zone's full_tunnel (rfw marks the LAN's connections); older rfw refuses it
+  if [ -e "$ETC/firewall.toml" ] && command -v rfw >/dev/null; then
+    local t; t=$(mktemp)
+    { cat "$ETC/firewall.toml"; sed 's/^mss_clamp = true /full_tunnel = ["lan"]\nmss_clamp = true /' "$S/firewall-vpnc.toml"; } > "$t"
+    if grep -q '^name = "vpnc"' "$ETC/firewall.toml"; then
+      echo "   firewall.toml already has the vpnc zone (set up from the admin page)"
+    elif rfw check "$t" >/dev/null 2>&1; then
+      echo "   rfw knows the VPN client's zone (split and full mode)"
+    else
+      echo "   WARNING: the installed rfw refuses the vpnc zone with full_tunnel: split mode works, full mode needs"
+      echo "            the new rfw first (sudo deploy firewall, then sudo deploy firewall-commit from a new session)"
+    fi
+    rm -f "$t"
+  fi
+  put_bin wgd; put_unit wgd.service
+  wgd --check-config "$ETC/wireguard.toml"
+  restart_checked wgd.service 'wgd ready' 15
+  systemctl enable wgd.service
+  if grep -q '^\[client\]' "$ETC/wireguard.toml"; then sleep 1; { wgd status 2>/dev/null || true; } | sed -n '/^client/,$p'; fi
+  say "VPN client ready: set it up on the admin page, VPN > VPN client (import the .conf). The page needs rweb from this stage: sudo deploy web"
+}
+
+# enabled = false in [client] (inserted after the header if missing); wgd removes the client's routes
+# (kill switch included) on reload. Its settings, keys and firewall zone stay (Remove on the VPN page).
+deploy_vpn_client_off() {
+  need_root vpn-client-off
+  local f="$ETC/wireguard.toml"
+  if [ -e "$f" ] && grep -q '^\[client\]' "$f"; then
+    cp -p "$f" "$f.prev"
+    # replace `enabled = ...` inside [client]; without one (enabled by default) add it after the header
+    awk '/^\[/ {inc = ($0 == "[client]")} inc && /^enabled *=/ {print "enabled = false"; next} {print}' "$f" > "$f.new"
+    grep -q '^enabled = false' "$f.new" || awk '{print} $0 == "[client]" {print "enabled = false"}' "$f" > "$f.new"
+    chmod 0644 "$f.new"
+    if ! wgd --check-config "$f.new" >/dev/null; then rm -f "$f.new"; die "the edited $f does not pass wgd --check-config; nothing changed"; fi
+    mv "$f.new" "$f"
+    echo "   [client] enabled = false in $f (previous: wireguard.toml.prev)"
+    systemctl reload wgd.service 2>/dev/null || true
+    sleep 1
+  else
+    echo "   no [client] in $f"
+  fi
+  if [ -x "$BIN/wgd" ]; then "$BIN/wgd" client-cleanup || true; fi
+  say "VPN client off (settings and keys stay; switch it on again on the VPN page, or Remove it there)"
+}
+
+deploy_ddns() {
+  need_root ddns; need_stage ddnsd ddnsd.service ddns.toml.example
+  put_bin ddnsd
+  put_conf ddns.toml.example "$ETC/ddns.toml"
+  # the unit loads the secret with LoadCredential=, which fails without the file: create it (empty = not
+  # configured) BEFORE the unit is installed; an existing secret is never touched
+  [ -e "$ETC/ddns.secret" ] || install -m 0600 -o root -g root /dev/null "$ETC/ddns.secret"
+  chown root:root "$ETC/ddns.secret"; chmod 0600 "$ETC/ddns.secret"
+  ddnsd --check-config "$ETC/ddns.toml"
+  put_unit ddnsd.service
+  systemctl daemon-reload
+  if config_on ddnsd "$ETC/ddns.toml"; then
+    systemctl enable ddnsd.service
+    restart_checked ddnsd.service 'ddnsd .* starting' 10
+    say "ddnsd running (enabled = true in $ETC/ddns.toml); status: ddnsd status"
+  else
+    systemctl disable --now ddnsd.service 2>/dev/null || true
+    say "ddnsd installed, off (enabled = false): set it up on the admin page (Network > Dynamic DNS); needs rweb from this stage (sudo deploy web)"
+  fi
+}
+
+deploy_ddns_off() {
+  need_root ddns-off
+  systemctl disable --now ddnsd.service 2>/dev/null || true
+  say "ddnsd stopped and disabled (ddns.toml, the secret and /var/lib/ddnsd stay)"
+}
+
+# sqmd / upnpd run exactly while their config says enabled = true (the web page switches both the
+# config and the unit); `--check-config` prints "ok: disabled ..." otherwise.
+config_on() { local out; out=$("$1" --check-config "$2") || die "$2 is not valid; nothing changed"; case "$out" in "ok: disabled"*) return 1;; esac; return 0; }
+
+deploy_sqm() {
+  need_root sqm; need_stage sqmd sqmd.service sqm.toml.example
+  put_bin sqmd; put_unit sqmd.service
+  put_conf sqm.toml.example "$ETC/sqm.toml"
+  sqmd --check-config "$ETC/sqm.toml"
+  sqmd probe || true
+  systemctl daemon-reload
+  if config_on sqmd "$ETC/sqm.toml"; then
+    systemctl enable sqmd.service
+    restart_checked sqmd.service 'sqmd .* starting' 10
+    say "sqmd shaping (enabled = true in $ETC/sqm.toml); status: sqmd status"
+  else
+    systemctl disable --now sqmd.service 2>/dev/null || true
+    say "sqmd installed, off (enabled = false): switch it on from the web page (SQM), or set enabled = true and run this again"
+  fi
+}
+
+deploy_upnp() {
+  need_root upnp; need_stage upnpd upnpd.service upnp.toml.example
+  command -v nft >/dev/null || die "nft is missing (upnpd loads its own table with it)"
+  put_bin upnpd; put_unit upnpd.service
+  put_conf upnp.toml.example "$ETC/upnp.toml"
+  upnpd --check-config "$ETC/upnp.toml"
+  upnpd ruleset usb0 | nft -c -f - || die "nft refuses upnpd's table"
+  systemctl daemon-reload
+  if config_on upnpd "$ETC/upnp.toml"; then
+    awk '/^\[/ {s = ($0 == "[upnp]")} s && /^enabled *= *true/ {f = 1} END {exit !f}' "$ETC/firewall.toml" 2>/dev/null \
+      || echo "WARNING: firewall.toml has no [upnp] enabled = true: mappings stay blocked (the web page's UPnP switch sets it)"
+    systemctl enable upnpd.service
+    restart_checked upnpd.service 'upnpd .* starting' 10
+    say "upnpd running (enabled = true in $ETC/upnp.toml); status: upnpd status"
+  else
+    systemctl disable --now upnpd.service 2>/dev/null || true
+    say "upnpd installed, off (enabled = false): switch it on from the web page (UPnP); that also sets [upnp] in firewall.toml (confirm it)"
+  fi
+}
+
+DROPIN=/etc/systemd/system/arduino-router.service.d/90-rrouter.conf
+
+deploy_mcu_link() {
+  need_root mcu-link; need_stage rrouter
+  [ -e "$FLAG" ] || die "MCU flag $FLAG missing; refusing"
+  put_bin rrouter
+  mkdir -p "$(dirname "$DROPIN")"
+  printf '%s\n' \
+    '# rrouter (Rust) instead of the Go arduino-router: same arguments as 10-imola.conf.' \
+    '# The ExecStartPre/ExecStopPost GPIO lines of 10-imola.conf stay in force.' \
+    '[Service]' \
+    'ExecStart=' \
+    "ExecStart=/usr/local/bin/rrouter --unix-port /var/run/arduino-router.sock --serial-port /dev/ttyHS1 --serial-baudrate 115200 --after-ready '/usr/bin/gpioset -c /dev/gpiochip1 -t0 70=1'" \
+    > "$DROPIN"
+  say "restarting the MCU link (the LED matrix replays the boot animation until rrouter is ready)"
+  restart_checked arduino-router.service 'after-ready|ready' 20
+  systemctl show -p MainPID,MemoryCurrent arduino-router.service
+  stty -F /dev/ttyHS1 -a 2>/dev/null | sed -n 1p || true
+  say "rrouter is the MCU link now; undo: sudo deploy mcu-link-revert"
+}
+
+deploy_mcu_link_revert() {
+  need_root mcu-link-revert
+  rm -f "$DROPIN"
+  systemctl daemon-reload
+  systemctl restart arduino-router.service
+  say "back on the Go arduino-router"
+}
+
+# avahi's static services (/etc/avahi/services/*.service, e.g. Arduino's _arduino._tcp with the board's
+# serial number) as mdnsd [[service]] entries, so the Arduino IDE still finds the board
+avahi_services_as_toml() {
+  local f
+  for f in /etc/avahi/services/*.service; do
+    [ -e "$f" ] || continue
+    awk -v src="$f" '
+      function val(s) { sub(/^[^>]*>/, "", s); sub(/<.*$/, "", s); gsub(/"/, "", s); return s }
+      /<name/        { name = val($0); gsub(/%h/, "{hostname}", name) }
+      /<type>/       { type = val($0) }
+      /<port>/       { port = val($0) }
+      /<txt-record>/ { txt = txt (txt == "" ? "" : ", ") "\"" val($0) "\"" }
+      /<\/service>/  { if (type != "" && port != "") {
+                         printf "\n# from %s\n[[service]]\nname = \"%s\"\ntype = \"%s\"\nport = %s\n", src, name, type, port
+                         if (txt != "") printf "txt = [%s]\n", txt }
+                       type = ""; port = ""; txt = "" }' "$f"
+  done
+}
+
+deploy_mdns() {
+  need_root mdns; need_stage mdnsd mdnsd.service mdnsd.toml.example
+  put_bin mdnsd; put_unit mdnsd.service
+  if [ ! -e "$ETC/mdnsd.toml" ]; then
+    { cat "$S/mdnsd.toml.example"; avahi_services_as_toml; } > "$ETC/mdnsd.toml.new"
+    chmod 0644 "$ETC/mdnsd.toml.new"; mv "$ETC/mdnsd.toml.new" "$ETC/mdnsd.toml"
+    echo "   wrote $ETC/mdnsd.toml (example + avahi's services: $(grep -c '^# from /etc/avahi' "$ETC/mdnsd.toml"))"
+  fi
+  mdnsd --check-config "$ETC/mdnsd.toml"
+  say "stopping avahi-daemon (kept installed; undo: sudo deploy mdns-revert)"
+  systemctl disable --now avahi-daemon.socket avahi-daemon.service 2>/dev/null || true
+  restart_checked mdnsd.service 'is ours|announcing' 10
+  systemctl enable mdnsd.service
+  systemctl show -p MemoryCurrent mdnsd.service
+  say "check from a device on ardn5: ping $(sed -n 1p /etc/hostname).local   (Mac: dns-sd -B _ssh._tcp)"
+}
+
+deploy_alerts() {
+  need_root alerts; need_stage alertd alertd.service alertd.toml.example
+  put_bin alertd; put_unit alertd.service
+  put_conf alertd.toml.example "$ETC/alertd.toml"
+  # The unit loads both secrets with LoadCredential=, which needs the files to exist: an empty file means
+  # "channel not configured". Existing files (a saved token or webhook) are never touched.
+  # A secret handed over from the Mac lands as /home/arduino/.<name>.new (0600, never printed): move it into place.
+  local f
+  for f in telegram.token discord.webhook; do
+    if [ -s "/home/arduino/.$f.new" ]; then
+      install -m 0600 -o root -g root "/home/arduino/.$f.new" "$ETC/$f" && rm -f "/home/arduino/.$f.new"
+      echo "   installed $ETC/$f (from /home/arduino/.$f.new, now removed)"
+    fi
+    [ -e "$ETC/$f" ] || install -m 0600 /dev/null "$ETC/$f"
+    chown root:root "$ETC/$f"; chmod 0600 "$ETC/$f"
+  done
+  alertd --check-config "$ETC/alertd.toml"
+  restart_checked alertd.service 'watching' 15
+  systemctl enable alertd.service
+  if [ -s "$ETC/telegram.token" ] && ! grep -qE '^chat_id *=' "$ETC/alertd.toml"; then
+    say "Telegram: send /start to your bot, then run: sudo alertd chat-ids   and put the chat_id line in $ETC/alertd.toml"
+  fi
+  say "alerts running; send a test to every configured channel: sudo alertd test"
+}
+
+deploy_bot() {
+  need_root bot; need_stage botd botd.service botd.toml.example
+  put_bin botd; put_unit botd.service
+  # Config handed over from the Mac (IDs only, no secrets) as /home/arduino/botd.toml.new: check, then install.
+  if [ -s /home/arduino/botd.toml.new ]; then
+    botd --check-config /home/arduino/botd.toml.new || die "/home/arduino/botd.toml.new is not valid; nothing changed"
+    [ -e "$ETC/botd.toml" ] && cp -p "$ETC/botd.toml" "$ETC/botd.toml.prev"
+    install -m 0644 -o root -g root /home/arduino/botd.toml.new "$ETC/botd.toml" && rm -f /home/arduino/botd.toml.new
+    echo "   installed $ETC/botd.toml (previous: botd.toml.prev)"
+  fi
+  [ -s "$ETC/botd.toml" ] || die "no $ETC/botd.toml: Claude hands one over as /home/arduino/botd.toml.new (the example's placeholder IDs never pass the check)"
+  # Tokens: handed over as /home/arduino/.<name>.new (0600), never printed; an empty file = that frontend off.
+  local f
+  for f in discord-bot.token telegram.token; do
+    if [ -s "/home/arduino/.$f.new" ]; then
+      install -m 0600 -o root -g root "/home/arduino/.$f.new" "$ETC/$f" && rm -f "/home/arduino/.$f.new"
+      echo "   installed $ETC/$f (from /home/arduino/.$f.new, now removed)"
+    fi
+    [ -e "$ETC/$f" ] || install -m 0600 /dev/null "$ETC/$f"
+    chown root:root "$ETC/$f"; chmod 0600 "$ETC/$f"
+  done
+  botd --check-config "$ETC/botd.toml"
+  restart_checked botd.service 'gateway ready as|telegram: connected as' 30
+  systemctl enable botd.service
+  say "bot running. Discord invite link: botd invite-url --config $ETC/botd.toml; Telegram: send /id to the bot"
+}
+
+deploy_mdns_preview() {
+  local t; t=$(mktemp); { cat "$S/mdnsd.toml.example"; avahi_services_as_toml; } > "$t"
+  grep -vE '^\s*#|^\s*$' "$t"; "$S/mdnsd" --check-config "$t"; rm -f "$t"
+}
+
+deploy_mdns_revert() {
+  need_root mdns-revert
+  systemctl disable --now mdnsd.service 2>/dev/null || true
+  systemctl enable --now avahi-daemon.socket avahi-daemon.service
+  say "back on avahi-daemon"
+}
+
+deploy_tools() {
+  need_root tools; need_stage bootprof pkgplan wifictl netbench
+  local t; for t in bootprof pkgplan wifictl netbench; do put_bin "$t"; done
+  bootprof report 0 | sed -n '1,3p'
+  say "tools installed in $BIN (they replace boot-report, boot-drivers.py, debloat-plan.py, wifi-caps.py)"
+}
+
+deploy_cleanup() {
+  need_root cleanup
+  command -v pkgplan >/dev/null || die "run 'sudo deploy tools' first (pkgplan replaces the Python planner)"
+  # thermald: Intel's daemon, no config, no effect on this Qualcomm SoC (the kernel throttles by itself).
+  # cron: nothing uses it; systemd timers cover scheduling. The Python packages: only our old tools used them.
+  local pk="thermald cron python3-apt python-apt-common iso-codes distro-info-data"
+  local want; want=$(for p in $pk; do dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' "$p" 2>/dev/null | awk '$1=="ii"{print $2}'; done)
+  [ -n "$want" ] || { say "nothing to remove"; return; }
+  local sim; sim=$(apt-get -s purge $want 2>&1 | awk '/^Purg /{print $2}' | sed 's/:arm64$//' | sort)
+  echo "apt would remove: $(echo $sim)"
+  local extra; extra=$(comm -13 <(echo "$want" | sort) <(echo "$sim"))
+  [ -z "$extra" ] || die "apt would also remove: $(echo $extra); not doing it"
+  read -rp "Remove these $(echo "$sim" | wc -l) packages? [y/N] " a; [ "$a" = y ] || { echo "skipped"; return; }
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -y purge $want
+  say "removed; python3 itself stays (docker.io -> criu -> python3-pycriu needs it)"
+}
+
+deploy_led() {
+  need_root led; need_stage ledd ledd.service led.toml.example
+  put_bin ledd; put_unit ledd.service
+  put_conf led.toml.example "$ETC/led.toml"
+  ledd check-config "$ETC/led.toml"
+  systemctl daemon-reload && systemctl enable ledd.service && systemctl restart ledd.service
+  sleep 3
+  # "does not provide led_level" until the night-mode sketch is flashed (system/mcu-matrix)
+  [ -s /run/ledd/status.json ] && echo "   status.json: $(cat /run/ledd/status.json)" || echo "   (no status.json yet)"
+}
+
+deploy_rollback() {
+  need_root rollback; local n=${1:-} u
+  case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd";; esac
+  [ -e "$BIN/$n.prev" ] || die "no previous $n binary"
+  # configs that use new keys would stop the older binary (unknown keys are refused): say so instead
+  if [ "$n" = wgd ] && grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && ! "$BIN/wgd.prev" --check-config "$ETC/wireguard.toml" >/dev/null 2>&1; then
+    die "the previous wgd does not know [client] in $ETC/wireguard.toml: remove the VPN client on the VPN page (or sudo deploy vpn-client-off and delete [client]) first"
+  fi
+  if [ "$n" = rfw ] && grep -q '^full_tunnel' "$ETC/firewall.toml" 2>/dev/null && ! "$BIN/rfw.prev" check "$ETC/firewall.toml" >/dev/null 2>&1; then
+    die "the previous rfw does not know full_tunnel in $ETC/firewall.toml: set the VPN client to split mode (or remove it) on the VPN page first"
+  fi
+  # install (unlink + new file), never cp onto the binary: a running one gives "Text file busy"
+  install -m 0755 "$BIN/$n.prev" "$BIN/$n"
+  for u in "$n.service" "$n.socket" "$n@.service"; do
+    [ -e "$UNITS/$u.prev" ] && cp -p "$UNITS/$u.prev" "$UNITS/$u"
+  done
+  systemctl daemon-reload
+  # (rweb-diag and rweb-log run per request from their sockets: nothing to restart)
+  systemctl try-restart "$n.service" || true
+  say "$n rolled back to the previous version"
+}
+
+case "${1:-}" in
+  status) deploy_status ;;
+  firewall) deploy_firewall ;;
+  firewall-commit) deploy_firewall_commit ;;
+  routerd) deploy_routerd ;;
+  apd) deploy_apd ;;
+  web) deploy_web ;;
+  led) deploy_led ;;
+  guest) deploy_guest ;;
+  blocklists) deploy_blocklists ;;
+  wan) deploy_wan ;;
+  wan-commit) deploy_wan_commit ;;
+  wan-revert) deploy_wan_revert ;;
+  vpn) deploy_vpn ;;
+  vpn-off) deploy_vpn_off ;;
+  vpn-client) deploy_vpn_client ;;
+  vpn-client-off) deploy_vpn_client_off ;;
+  ddns) deploy_ddns ;;
+  ddns-off) deploy_ddns_off ;;
+  sqm) deploy_sqm ;;
+  upnp) deploy_upnp ;;
+  mdns) deploy_mdns ;;
+  alerts) deploy_alerts ;;
+  bot) deploy_bot ;;
+  guest-off) deploy_guest_onoff false ;;
+  guest-on) deploy_guest_onoff true ;;
+  guest-debug) deploy_guest_debug ;;
+  mdns-revert) deploy_mdns_revert ;;
+  mdns-preview) deploy_mdns_preview ;;
+  mcu-link) deploy_mcu_link ;;
+  mcu-link-revert) deploy_mcu_link_revert ;;
+  tools) deploy_tools ;;
+  cleanup) deploy_cleanup ;;
+  rollback) shift; deploy_rollback "${1:-}" ;;
+  *) sed -n '2,39p' "$0"; exit 2 ;;
+esac

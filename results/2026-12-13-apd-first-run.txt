@@ -1,0 +1,17 @@
+# apd (Rust) takes wlan0 over from NetworkManager (system/ap-swap apd), 2026-12-13 14:58 UTC, hub + Ethernet attached
+step interface: wlan0 ifindex 3 phy 0 type station after 0 ms
+step link: wlan0 up in station mode in 448 ms
+step country: IN in effect after 0 ms
+step scan: TimedOut, 7 BSS in 4047 ms          <- 4 s scan timeout dominates; shorten (scan only preferred channels)
+step channel: ch 36 5180 MHz (5 GHz, 20 MHz; 1 BSS nearby) (5 fallback(s))
+step ap: wpa_supplicant beaconing on ch 36 after 937 ms
+step address: 10.42.0.1/24 on wlan0 in 0 ms
+AP up on ch 36 (5 GHz, 20 MHz; asked for 20 MHz) in 5438 ms since apd start
+Mac re-associated 0.8 s after AP-ENABLED (EAPOL 4-way handshake OK), routerd unchanged.
+20 MHz because ch 40/44/48 stay no-IR (no beacon hint), so 40/80 MHz on 36 is not allowed. Mac link 86.7 Mbit/s.
+apd RSS 2.3 MB (+ its wpa_supplicant child 11.0 MB). NM's own wpa_supplicant (11.3 MB) still runs, now unused.
+
+# Userspace inventory after apd (RSS, MB): NetworkManager 19.8, systemd 14.9, udevd 13.4, systemd --user 12.1,
+# wpa_supplicant (NM, idle) 11.3, wpa_supplicant (apd) 11.0, journald 10.8, arduino-router 9.6, thermald 8.4
+# (Intel's daemon: no config, polling, no effect on this SoC), adbd 8.3, rmtfs 7.9, logind 7.4, timesyncd 6.7,
+# sshd 5.9, dbus 5.0, avahi 3.9, cron 2.4, apd 2.3, routerd 2.2. free -m used: 332 MB.

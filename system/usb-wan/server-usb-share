@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# server-usb-share: run ON THE SERVER (Ubuntu with NetworkManager). Shares the server's internet
+# with the Arduino UNO Q over the USB-C cable: NetworkManager "shared" mode on the board's USB
+# network card gives the board an address by DHCP (10.55.0.x) and NATs it out of the server's
+# default route. Only this one interface is affected; 'off' removes it again.
+#   sudo ./server-usb-share on | off | status
+set -euo pipefail
+IF=enx02554e4f5102     # the board's NCM function, host side (MAC 02:55:4e:4f:51:02)
+CON=unoq-usb
+NET=10.55.0.1/24       # must differ from the board's Wi-Fi LAN (10.42.0.0/24)
+case "${1:-status}" in
+  on)
+    [ "$(id -u)" -eq 0 ] || { echo "needs root: sudo $0 on" >&2; exit 1; }
+    command -v nmcli >/dev/null || { echo "NetworkManager (nmcli) not found on this server" >&2; exit 1; }
+    nmcli -t -f NAME connection show | grep -qx "$CON" || \
+      nmcli connection add type ethernet ifname "$IF" con-name "$CON" autoconnect yes \
+        ipv4.method shared ipv4.addresses "$NET" ipv6.method disabled >/dev/null
+    if ip link show "$IF" >/dev/null 2>&1; then nmcli connection up "$CON"; else
+      echo "profile $CON ready; it activates when the board's USB network card ($IF) appears"; fi
+    ;;
+  off)
+    [ "$(id -u)" -eq 0 ] || { echo "needs root: sudo $0 off" >&2; exit 1; }
+    nmcli connection delete "$CON" 2>/dev/null || true
+    ;;
+  status)
+    ip -br addr show "$IF" 2>/dev/null || echo "$IF: not present (board not connected, or its USB network not up)"
+    nmcli -f GENERAL.STATE,IP4.ADDRESS connection show "$CON" 2>/dev/null || echo "profile $CON: not created"
+    echo "ip_forward=$(cat /proc/sys/net/ipv4/ip_forward)"
+    ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# ap-swap: hand the Wi-Fi access point (wlan0) between NetworkManager and the Rust apd.
+#
+#   sudo ap-swap apd [STAGING]   install apd + wifictl from STAGING (default /home/arduino/bin),
+#                                copy SSID/password from NM's rustino-ap profile (never printed),
+#                                dry-run, then let apd run the AP (also at boot). Rolls back to NM
+#                                automatically if the AP is not up within 45 s.
+#   sudo ap-swap nm              back to NetworkManager's AP (the rustino-ap profile)
+#   ap-swap status
+#
+# routerd (DHCP/DNS) and rustino-nat (NAT) are not touched: they follow wlan0 either way.
+# Run it over the Ethernet/USB WAN, not over the Wi-Fi it is changing.
+set -euo pipefail
+
+NMCON=rustino-ap
+NMFILE=/etc/NetworkManager/system-connections/$NMCON.nmconnection
+NMCONF=/etc/NetworkManager/conf.d/90-rustino-wlan0.conf
+CFG=/etc/rustino/ap.toml
+PSK=/etc/rustino/ap.psk
+
+die() { echo "ap-swap: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo ap-swap $1"; }
+
+status() {
+  printf 'apd.service: boot=%s now=%s\n' "$(systemctl is-enabled apd 2>/dev/null || true)" "$(systemctl is-active apd 2>/dev/null || true)"
+  echo "NetworkManager manages wlan0: $(nmcli -g GENERAL.NM-MANAGED device show wlan0 2>/dev/null || echo '?')"
+  echo "$NMCON autoconnect: $(nmcli -g connection.autoconnect connection show "$NMCON" 2>/dev/null || echo '?')"
+  command -v wifictl >/dev/null && wifictl iface wlan0 2>/dev/null || true
+}
+
+to_nm() {
+  need_root nm
+  systemctl disable --now apd.service 2>/dev/null || true
+  rm -f "$NMCONF"
+  nmcli general reload conf
+  nmcli device set wlan0 managed yes
+  nmcli connection modify "$NMCON" connection.autoconnect yes
+  local i; for i in 1 2 3; do nmcli connection up "$NMCON" >/dev/null 2>&1 && break; sleep 3; done
+  status
+}
+
+to_apd() {
+  need_root apd
+  local s=${1:-/home/arduino/bin}
+  local f; for f in apd wifictl apd.service; do [ -f "$s/$f" ] || die "missing $s/$f"; done
+  [ -f "$NMFILE" ] || die "missing $NMFILE (the NM AP profile to copy SSID/password from)"
+
+  # SSID and password from NM's keyfile. GKeyFile escapes (\s \\ \n ...) are not decoded here:
+  # refuse instead of guessing, so the AP never comes up with a mangled password.
+  local ssid psk
+  ssid=$(sed -n 's/^ssid=//p' "$NMFILE" | head -n1)
+  psk=$(sed -n 's/^psk=//p' "$NMFILE" | head -n1)
+  [ -n "$ssid" ] && [ -n "$psk" ] || die "no ssid/psk in $NMFILE"
+  case "$ssid$psk" in *\\*|*\"*) die "SSID or password contains \\ or \"; write $CFG and $PSK by hand (see crates/apd/README.md)";; esac
+
+  install -m 0755 "$s/apd" "$s/wifictl" /usr/local/bin/
+  install -m 0644 "$s/apd.service" /etc/systemd/system/apd.service
+  install -d -m 0755 /etc/rustino
+  ( umask 077; printf '%s' "$psk" > "$PSK" ); chmod 0600 "$PSK"; unset psk
+  printf '# /etc/rustino/ap.toml (written by ap-swap from NM profile %s)\ncountry = "IN"\nssid = "%s"\n' "$NMCON" "$ssid" > "$CFG"
+  chmod 0644 "$CFG"
+  apd --check-config "$CFG"
+  echo "== dry run (no AP change)"
+  apd --config "$CFG" --dry-run || die "dry run failed; nothing was changed"
+  systemctl daemon-reload
+
+  echo "== handing wlan0 to apd"
+  nmcli connection modify "$NMCON" connection.autoconnect no
+  # wlan0g: apd's guest AP (NetworkManager would otherwise attach its own wpa_supplicant to it)
+  printf '[keyfile]\nunmanaged-devices=interface-name:wlan0;interface-name:wlan0g\n' > "$NMCONF"
+  nmcli general reload conf
+  nmcli device set wlan0 managed no
+  local since; since=$(date '+%Y-%m-%d %H:%M:%S')
+  systemctl enable --now apd.service
+  local i; for i in $(seq 45); do
+    if journalctl -u apd --since "$since" -o cat --no-pager | grep -q 'AP up on ch'; then
+      journalctl -u apd --since "$since" -o cat --no-pager
+      status
+      return 0
+    fi
+    sleep 1
+  done
+  journalctl -u apd --since "$since" -o cat --no-pager | tail -20
+  echo "ap-swap: apd did not bring the AP up in 45 s; rolling back to NetworkManager" >&2
+  to_nm
+  exit 1
+}
+
+case "${1:-}" in
+  apd)    shift; to_apd "$@" ;;
+  nm)     to_nm ;;
+  status) status ;;
+  *)      sed -n '2,12p' "$0"; exit 2 ;;
+esac

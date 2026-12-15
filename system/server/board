@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# board: run a command on the OSSC router board from the Mac (direct USB link, or through the server).
+#   system/server/board 'CMD'           as arduino (key login)
+#   system/server/board --sudo 'CMD'    as root: sudo reads board_pass from sudo.txt on stdin (never printed)
+# The jump host (tower) logs in with sudo_pass via askpass-sudotxt.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export SSH_ASKPASS="$here/askpass-sudotxt" SSH_ASKPASS_REQUIRE=force DISPLAY=${DISPLAY:-:0}
+# Where the board is: BOARD=host overrides; else the Mac's Internet Sharing link (192.168.2.24) if it answers on
+# port 22, else through the server (10.55.0.2 via `-J tower`).
+if [ -n "${BOARD:-}" ]; then host=$BOARD; opts=(-o HostKeyAlias=ossc.local -o ConnectTimeout=20 -o LogLevel=ERROR)
+elif nc -z -G 3 192.168.2.24 22 2>/dev/null; then host=192.168.2.24; opts=(-o HostKeyAlias=ossc.local -o ConnectTimeout=20 -o LogLevel=ERROR)
+else host=10.55.0.2; opts=(-o HostKeyAlias=ossc.local -o ConnectTimeout=30 -o LogLevel=ERROR -J tower); fi
+if [ "${1:-}" = "--sudo" ]; then
+  shift
+  SUDO_TXT_KEY=board_pass "$here/askpass-sudotxt" | ssh "${opts[@]}" "arduino@$host" "sudo -S -p '' bash -c $(printf '%q' "$*")"
+else
+  ssh "${opts[@]}" "arduino@$host" "$@" < /dev/null
+fi

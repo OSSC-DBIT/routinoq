@@ -1,0 +1,21 @@
+[package]
+name = "sqmd"
+version = "0.1.0"
+description = "Smart queue management for the UNO Q router: cake (or htb + fq_codel) on the active WAN, ingress through an ifb; replaces sqm-scripts"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/sqm.toml (same versions as routerd, apd, wgd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/sqmd/status.json (the status contract in docs/status-files.md)
+serde_json = "1"
+# rtnetlink: its attribute builder/parser and message framing (tc requests are built and tested on
+# any OS), its route/address dump parsers and, on Linux, its socket. sqmd itself has no unsafe code.
+nl80211 = { path = "../nl80211" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# SIGTERM/SIGINT/SIGHUP -> flags plus a byte on the wake socket, without signal handlers of our own
+signal-hook = { version = "0.3", default-features = false }

@@ -1,0 +1,20 @@
+[package]
+name = "alertd"
+version = "0.1.0"
+description = "Telegram alerts when the UNO Q router gets too hot (thermal zones, sustain + hysteresis, rate-limited repeats)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# /etc/rustino/alertd.toml (same versions as routerd, apd, wgd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/alertd/status.json, the Telegram request bodies and responses
+serde_json = "1"
+# HTTPS to api.telegram.org: a small blocking client. No default features: its "rustls" feature
+# would pull aws-lc-rs (C + cmake); "rustls-no-provider" + a ring provider set in code
+# (src/telegram.rs) instead, and Mozilla's roots compiled in (no system CA files needed).
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# Only for rustls::crypto::ring::default_provider(); same features as rrouter's optional TLS.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

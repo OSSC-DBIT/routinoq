@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/rtime", "crates/unoq-proto", "crates/unoq-agent", "crates/routerd", "crates/netbench", "crates/nl80211", "crates/wifictl", "crates/apd", "crates/bootprof", "crates/pkgplan", "crates/rfw", "crates/wand", "crates/rweb", "crates/wgd", "crates/rrouter", "crates/mdnsd", "crates/alertd", "crates/botd", "crates/sqmd", "crates/upnpd", "crates/ledd", "crates/ddnsd"]
+# crates/unoq-fw (Embassy firmware, thumbv8m.main-none-eabihf) will live outside the default
+# members: it builds for a different target with its own .cargo/config.toml and memory.x.
+exclude = ["crates/unoq-fw"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+rust-version = "1.85"
+
+[workspace.dependencies]
+rmp = { version = "0.8.15", default-features = false }
+heapless = "0.9.4"
+tokio = { version = "1.54", features = ["rt", "net", "io-util", "time", "macros", "sync"] }
+rmpv = "1.3.1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# panic stays "unwind" (default): tokio task panics surface as JoinError instead of killing the agent.
+
+[profile.profiling]
+inherits = "release"
+strip = "none"
+debug = "line-tables-only"

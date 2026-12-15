@@ -1,0 +1,128 @@
+# Boot baseline, stock image 20261109-806, board OSSC (192.168.0.190), boot 2026-12-13 01:22:29 (board clock)
+# Read-only: systemd-analyze over ssh, 2026-12-13
+Startup finished in 4.510s (firmware) + 1.382s (loader) + 6.425s (kernel) + 16.191s (userspace) = 28.510s 
+graphical.target reached after 13.514s in userspace.
+
+## default target: graphical.target
+
+## blame
+22.498s fwupd-refresh.service
+14.545s fstrim.service
+13.255s fwupd.service
+ 6.466s dev-mmcblk0p73.device
+ 3.196s user@103.service
+ 3.031s user@1000.service
+ 2.917s blueman-mechanism.service
+ 2.619s debos-grow-rootfs.service
+ 2.278s udisks2.service
+ 1.838s docker.service
+ 1.608s systemd-udev-trigger.service
+ 1.240s containerd.service
+ 1.044s accounts-daemon.service
+  882ms NetworkManager.service
+  872ms wtmpdb-update-boot.service
+  820ms polkit.service
+  726ms adbd.service
+  671ms ssh.service
+  655ms ModemManager.service
+  616ms avahi-daemon.service
+  593ms bluetooth.service
+  593ms systemd-logind.service
+  542ms networking.service
+  521ms systemd-hostnamed.service
+  504ms urm.service
+  475ms alsa-restore.service
+  453ms dbus.service
+  453ms thermald.service
+  408ms dev-hugepages.mount
+  396ms dev-mqueue.mount
+  395ms NetworkManager-wait-online.service
+  384ms run-lock.mount
+  378ms modprobe@fuse.service
+  370ms systemd-fsck-root.service
+  370ms sys-kernel-debug.mount
+  368ms zramswap.service
+  364ms modprobe@drm.service
+  354ms systemd-udevd.service
+  345ms modprobe@configfs.service
+  345ms systemd-fsck@dev-disk-by\x2duuid-91F6\x2d6DBE.service
+
+## critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+graphical.target @13.514s
+└─multi-user.target @13.505s
+  └─arduino-app-cli.service @13.495s
+    └─docker.service @11.642s +1.838s
+      └─containerd.service @10.373s +1.240s
+        └─network.target @10.323s
+          └─NetworkManager.service @9.429s +882ms
+            └─dbus.service @8.935s +453ms
+              └─basic.target @8.798s
+                └─sockets.target @8.781s
+                  └─docker.socket @8.598s +133ms
+                    └─sysinit.target @8.407s
+                      └─systemd-tmpfiles-setup.service @8.246s +125ms
+                        └─local-fs.target @8.176s
+                          └─run-user-103.mount @12.964s
+                            └─local-fs-pre.target @2.531s
+                              └─systemd-tmpfiles-setup-dev.service @2.450s +66ms
+                                └─systemd-tmpfiles-setup-dev-early.service @2.250s +130ms
+                                  └─kmod-static-nodes.service @1.639s +330ms
+                                    └─systemd-journald.socket @1.420s
+                                      └─system.slice @959ms
+                                        └─-.slice @959ms
+
+## enabled units
+arduino-router-serial.path
+accounts-daemon.service
+adbd.service
+apparmor.service
+arduino-app-cli.service
+arduino-avahi-serial.service
+arduino-burn-bootloader-unoq.service
+arduino-cloud-connector.service
+arduino-router-serial.service
+arduino-router.service
+avahi-daemon.service
+blueman-mechanism.service
+bluetooth.service
+containerd.service
+cron.service
+debos-grow-rootfs.service
+docker.service
+e2scrub_reap.service
+getty@.service
+key_events.service
+lightdm.service
+ModemManager.service
+networking.service
+NetworkManager-dispatcher.service
+NetworkManager-wait-online.service
+NetworkManager.service
+qbootctl.service
+remoteproc_audio_fixup.service
+rmtfs.service
+ssh.service
+sshd-keygen.service
+systemd-pstore.service
+systemd-timesyncd.service
+thermald.service
+tqftpserv.service
+udisks2.service
+urm.service
+wpa_supplicant.service
+wtmpdb-update-boot.service
+zramswap.service
+avahi-daemon.socket
+docker.socket
+remote-fs.target
+apt-daily-upgrade.timer
+apt-daily.timer
+dpkg-db-backup.timer
+e2scrub_all.timer
+fstrim.timer
+fwupd-refresh.timer
+logrotate.timer
+man-db.timer

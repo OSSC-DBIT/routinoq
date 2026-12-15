@@ -1,0 +1,111 @@
+# Driver/firmware timeline of the trimmed cold boot (2026-12-13), kernel-clock timestamps from the journal (_SOURCE_MONOTONIC_TIMESTAMP)
+# Script: run on the board with python3 (read-only). Findings: serial console replay 24.2 KiB @115200 = 2.15 s at 1.06 s; console loglevel 7; 126 modules loaded; cpufreq online at 12.83 s (initial freq 2995200 kHz, not slow)
+Startup finished in 4.465s (firmware) + 1.382s (loader) + 6.211s (kernel) + 10.546s (userspace) = 22.606s.
+userspace starts at 6.211 s (kernel clock)
+
+## kernel-stage milestones (s since kernel start)
+  eMMC detected                     3.39
+  initramfs /init starts            3.32
+  root fs mounted (ro)              5.78
+  systemd starts                    6.34
+  udev coldplug done                9.81
+  modem remoteproc available       12.87
+  adsp (audio DSP) up              13.50
+  partitions found (/home)         13.64
+  filesystems ready                14.35
+  modem DSP up                     15.33
+  Wi-Fi chip ready                 21.43
+
+## biggest silent gaps in the kernel log before userspace (s)
+   0.54  after @0.38 'CPUidle PSCI: Initialized CPU PM domain topology using OSI mode'
+         before @0.92 'Freeing initrd memory: 23908K'
+   2.17  after @1.06 'printk: legacy console [ttyMSM0] enabled'
+         before @3.23 'irq: IRQ95: trimming hierarchy from :soc@0:interrupt-controller@f20000'
+   1.11  after @3.47 'mmcblk0rpmb: mmc0:0001 BUTC42 16.0 MiB, chardev (510:0)'
+         before @4.58 '/soc@0/geniqup@4ac0000/i2c@4a84000/encoder@58/connector: Fixed depende'
+   0.23  after @5.54 'msm_dpu 5e01000.display-controller: [drm] Cannot find any crtc or size'
+         before @5.78 'EXT4-fs (mmcblk0p73): mounted filesystem 7d1a952e-822a-40ee-a513-41225'
+   0.44  after @5.80 'Check board data table'
+         before @6.24 'System time advanced to timestamp on /var/lib/systemd/timesync/clock: '
+   0.25  after @6.41 'Installed transient /etc/machine-id file.'
+         before @6.65 'bpf-restrict-fs: BPF LSM hook not enabled in the kernel, BPF LSM not s'
+
+## driver activity, kernel log grouped by driver (first..last, n), 0-35 s
+  System                         6.24 ..   6.24  n=1
+  systemd                        6.34 ..   6.34  n=1
+  Hostname                       6.40 ..   6.40  n=1
+  Installed                      6.41 ..   6.41  n=1
+  bpf-restrict-fs                6.65 ..   6.65  n=1
+  Queued                         7.25 ..   7.25  n=1
+  Created                        7.27 ..   7.39  n=6
+  Started                        7.40 ..   8.30  n=3
+  proc-sys-fs-binfmt_misc.automount   7.45 ..   7.45  n=1
+  Expecting                      7.47 ..   7.52  n=3
+  Reached                        7.54 ..   7.64  n=6
+  Listening                      7.67 ..   7.80  n=6
+  systemd-pcrextend.socket       7.75 ..   7.75  n=1
+  systemd-pcrlock.socket         7.77 ..   7.77  n=1
+  Mounting                       7.83 ..   7.92  n=5
+  sys-kernel-tracing.mount       7.90 ..   7.90  n=1
+  Starting                       7.94 ..   8.18  n=10
+  fuse                           8.05 ..   8.05  n=1
+  systemd-hibernate-clear.service   8.06 ..   8.06  n=1
+  systemd-pcrmachine.service     8.12 ..   8.12  n=1
+  systemd-tpm2-setup-early.service   8.14 ..   8.14  n=1
+  Mounted                        8.21 ..   8.28  n=4
+  Collecting                     8.23 ..   8.23  n=1
+  Received                       8.71 ..   8.71  n=1
+  qcom_rng                      12.42 ..  12.42  n=1
+  pm4125_codec                  12.57 ..  13.97  n=3
+  mc                            12.65 ..  12.65  n=1
+  videodev                      12.70 ..  12.70  n=1
+  qcom-venus                    12.79 ..  12.79  n=1
+  cpufreq                       12.83 ..  12.83  n=1
+  cpu                           12.84 ..  12.84  n=1
+  cfg80211                      12.87 ..  12.87  n=1
+  remoteproc                    12.87 ..  15.33  n=8
+  Loaded                        12.90 ..  12.90  n=2
+  ath10k_snoc                   13.06 ..  21.50  n=7
+  Bluetooth                     13.06 ..  14.91  n=21
+  qcom_q6v5_pas                 13.34 ..  15.68  n=2
+  qcom,fastrpc                  13.59 ..  13.59  n=1
+  qcom,apr                      13.62 ..  13.70  n=4
+  va_macro                      13.83 ..  13.83  n=1
+  rx_macro                      13.86 ..  13.86  n=1
+  qcom-soundwire                13.88 ..  13.92  n=3
+  pm4125-codec                  13.89 ..  13.93  n=2
+  zram0                         15.26 ..  15.26  n=1
+  Adding                        15.30 ..  15.30  n=1
+  file                          16.35 ..  16.35  n=1
+  read                          16.50 ..  16.53  n=2
+  bcdVersion                    16.50 ..  16.51  n=2
+  ath                           21.61 ..  28.33  n=11
+  wlan0                         28.11 ..  28.33  n=9
+
+## firmware loads
+    0.00  psci: PSCIv1.0 detected in firmware.
+    0.00  psci: [Firmware Bug]: failed to set PC mode: -3
+    0.97  qcom_scm firmware:scm: qseecom: found qseecom with version 0x1402000
+    0.97  qcom_scm firmware:scm: qseecom: untested machine, skipping
+    5.51  msm_dpu 5e01000.display-controller: Direct firmware load for qcom/a702_sqe.fw failed with error -2
+    5.52  msm_dpu 5e01000.display-controller: [drm:adreno_request_fw [msm]] *ERROR* failed to load a702_sqe.fw
+    8.06  systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=
+   13.00  remoteproc remoteproc1: Booting fw image qcom/qcm2290/adsp.mbn, size 12826756
+   14.74  Bluetooth: hci0: QCA Downloading qca/apnv11.bin
+   15.11  remoteproc remoteproc0: Booting fw image qcom/qcm2290/modem.mbn, size 8881672
+   21.45  ath10k_snoc c800000.wifi: firmware ver  api 5 features wowlan,mgmt-tx-by-reference,non-bmi,single-chan-info-per-channel 
+
+## remote processors (sysfs)
+  remoteproc0: name=modem state=running firmware=qcom/qcm2290/modem.mbn
+  remoteproc1: name=adsp state=running firmware=qcom/qcm2290/adsp.mbn
+
+## loaded modules: 126, total 10108 KiB
+  GPU/display                   11  anx7625 drm drm_client_lib drm_display_helper drm_dp_aux_bus drm_exec drm_gpuvm drm_kms_helper gpu_sched gpucc_qcm2290 msm
+  audio                         36  apr q6adm q6afe q6afe_clocks q6afe_dai q6asm q6asm_dai q6core q6routing qcom_q6v5_pas snd snd_compress snd_hwdep snd_pcm snd_pcm_dmaengine snd_q6dsp_c
+  camera/video                  13  mc qcom_camss_ope v4l2_isp v4l2_mem2mem venus_core venus_dec venus_enc videobuf2_common videobuf2_dma_contig videobuf2_memops videobuf2_v4l2 videobuf2
+  Bluetooth                      4  bluetooth btbcm btqca hci_uart
+  Wi-Fi                          7  ath ath10k_core ath10k_snoc cfg80211 libarc4 mac80211 rfkill
+  Qualcomm DSP/remoteproc/IPC   20  fastrpc mdt_loader pdr_interface qcom_common qcom_glink_smem qcom_pd_mapper qcom_pdr_msg qcom_pil_info qcom_pon qcom_q6v5 qcom_rng qcom_stats qcom_sys
+  USB/net                        5  phy_qcom_qmp_usbc phy_qcom_qusb2 typec usb_f_acm usb_f_fs
+  netfilter/bridge               3  ip_tables llcc_qcom x_tables
+  other                         27  backlight cec dispcc_qcm2290 ecc ecdh_generic fuse gpi i2c_qcom_geni icc_bwmon kpp libcomposite lmh ocmem pinctrl_lpass_lpi pinctrl_sm6115_lpass_lpi qcrypto regmap_sdw rmtfs_mem rtc_pm8xxx slimbus soc_usb socinfo soundcore spi_geni_qcom spidev u_serial ubwc_config

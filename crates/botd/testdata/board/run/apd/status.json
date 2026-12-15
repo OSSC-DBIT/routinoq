@@ -1,0 +1,9 @@
+{"version":1,"updated":1797224700,"country":"IN",
+ "aps":[{"role":"lan","interface":"wlan0","ssid":"ardn5","channel":36,"freq":5180,"width":80,"band":"5","up_since":1796951100,
+         "clients":[{"mac":"aa:bb:cc:00:00:01","signal_dbm":-57,"connected_s":197,"inactive_ms":804,"rx_bitrate_mbps":96.3,
+                     "tx_bitrate_mbps":433.3,"rx_bytes":3250000,"tx_bytes":12582912},
+                    {"mac":"aa:bb:cc:00:00:02","signal_dbm":-71,"connected_s":5400,"inactive_ms":20,"rx_bitrate_mbps":null,
+                     "tx_bitrate_mbps":null,"rx_bytes":1000,"tx_bytes":2000},
+                    {"mac":"aa:bb:cc:00:00:03","signal_dbm":-40,"connected_s":30,"rx_bytes":0,"tx_bytes":0,"new_field":true}]},
+        {"role":"guest","interface":"wlan0g","ssid":"ardn_gst","channel":36,"freq":5180,"width":20,"band":"5","up_since":1796951100,
+         "clients":[{"mac":"de:ad:be:ef:00:04","signal_dbm":-65,"connected_s":600,"inactive_ms":100,"rx_bytes":100,"tx_bytes":200}]}]}

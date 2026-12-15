@@ -1,0 +1,111 @@
+# /etc/rustino/rweb.toml: rweb, the router's web admin page. Root owns this file; rweb reads it.
+# Check: rweb check-config /etc/rustino/rweb.toml. A missing file means exactly these defaults.
+
+listen = "10.42.0.1:80"                  # LAN address only (the firewall also blocks WAN input)
+allowed_hosts = ["router.lan", "router", "ossc.local"]   # plus the listen IP; anything else is refused
+state_dir = "/var/lib/rweb"              # systemd's StateDirectory= overrides it
+passwd_file = "/etc/rustino/rweb.passwd" # set with: sudo rweb passwd (credential rweb-passwd wins)
+session_idle_s = 1800                    # log out after 30 min without a request
+session_max_s = 43200                    # and after 12 h in any case
+firewall_confirm_s = 120                 # a firewall change rolls back unless confirmed in time
+
+# Statistics page (traffic per interface and device, CPU, memory, temperature, DNS). History:
+# 10 min at the sample interval, 24 h per minute, 30 days per hour; about 0.3 MB in memory.
+[stats]
+enabled = true
+interval_s = 5                           # seconds between samples (1..60)
+# state_file = "/var/lib/rweb/stats.json" # default: stats.json in the state directory; written
+#                                          # every 15 min and when rweb stops (flash wear)
+
+[status]
+routerd = "/run/routerd/status.json"
+apd = "/run/apd/status.json"
+wand = "/run/wand/state.json"
+wgd = "/run/wgd/status.json"
+alertd = "/run/alertd/status.json"       # temperature alerts: banner while "hot"; missing or older
+                                         # than 60 s = "alertd not running" (System page only)
+botd = "/run/botd/status.json"           # Telegram access page: bot state, chats asking for access
+sqmd = "/run/sqmd/status.json"           # SQM page: shaping state, rates, drops
+upnpd = "/run/upnpd/status.json"         # UPnP page: state and the active mappings
+ledd = "/run/ledd/status.json"           # LED page: brightness now, night mode, MCU reached
+localtime = "/etc/localtime"             # the system time zone (parental-control times, Time page)
+zoneinfo = "/usr/share/zoneinfo"         # the zone database (Time page's list: zone1970.tab)
+proc_root = "/proc"                      # also the hostname in the header (sys/kernel/hostname)
+sys_root = "/sys"
+
+[files]
+ap = "/etc/rustino/ap.toml"
+routerd = "/etc/routerd.toml"
+wand = "/etc/rustino/wan.toml"
+firewall = "/etc/rustino/firewall.toml"
+botd = "/etc/rustino/botd.toml"          # Telegram access: [telegram] allowed_chat_ids
+alertd = "/etc/rustino/alertd.toml"      # Telegram access: chat_id (who gets temperature alerts)
+sqm = "/etc/rustino/sqm.toml"            # SQM page: enabled, download_kbit, upload_kbit
+upnp = "/etc/rustino/upnp.toml"          # UPnP page: enabled (with firewall.toml [upnp] enabled)
+wireguard = "/etc/rustino/wireguard.toml" # backup and restore only
+mdnsd = "/etc/rustino/mdnsd.toml"        # backup and restore only
+rweb = "/etc/rustino/rweb.toml"          # this file: in the backup, never restored from the page;
+                                         # the Administration page changes only session_idle_s
+led = "/etc/rustino/led.toml"            # LED page: brightness, [night]
+reboot_timer = "/etc/systemd/system/rweb-reboot.timer"     # scheduled reboot (System page), written by rweb apply
+reboot_service = "/etc/systemd/system/rweb-reboot.service"
+lan_psk = "/etc/rustino/ap.psk"          # written by `rweb apply` (root, 0600); rweb never reads it
+guest_psk = "/etc/rustino/ap-guest.psk"
+# Secrets for a backup "with passwords and keys": read by `rweb apply` (root) only, after it has
+# checked the admin password; the peers' wg-psk-NAME files next to wg_key are included too.
+wg_key = "/etc/rustino/wg.key"
+telegram_token = "/etc/rustino/telegram.token"
+discord_token = "/etc/rustino/discord-bot.token"
+discord_webhook = "/etc/rustino/discord.webhook"
+
+# Dotted key paths the pages may change. `rweb apply` refuses any other difference, so keep these
+# in step with apd's and routerd's config schemas.
+[keys]
+ap_ssid = "ssid"                         # ap.toml
+guest_enabled = "guest.enabled"          # ap.toml
+guest_ssid = "guest.ssid"                # ap.toml
+dns_upstreams = "dns.upstreams"          # routerd.toml
+adblock_enabled = "dns.blocking.enabled" # routerd.toml (routerd v2 [dns.blocking])
+adblock_lans = "dns.blocking.lans"       # routerd.toml: which LANs are filtered (absent = all)
+adblock_allow = "dns.blocking.allow"     # routerd.toml
+adblock_deny = "dns.blocking.deny"       # routerd.toml
+ap_bands = "bands"                       # ap.toml: band preference, ["5", "2.4"] or ["2.4", "5"]
+
+[commands]
+apd = "/usr/local/bin/apd"
+routerd = "/usr/local/bin/routerd"
+wand = "/usr/local/bin/wand"
+rfw = "/usr/local/bin/rfw"
+systemctl = "/usr/bin/systemctl"
+systemd_run = "/usr/bin/systemd-run"   # rfw's rollback watcher runs in its own scope
+apd_unit = "apd.service"
+routerd_unit = "routerd.service"
+wand_unit = "wand.service"
+botd = "/usr/local/bin/botd"           # botd --check-config on an edited botd.toml
+alertd = "/usr/local/bin/alertd"       # alertd --check-config on an edited alertd.toml
+botd_unit = "botd.service"
+alertd_unit = "alertd.service"
+sqmd = "/usr/local/bin/sqmd"           # sqmd --check-config on an edited sqm.toml
+upnpd = "/usr/local/bin/upnpd"         # upnpd --check-config on an edited upnp.toml
+sqmd_unit = "sqmd.service"             # on: enable --now (or reload when running); off: disable --now
+upnpd_unit = "upnpd.service"
+wgd = "/usr/local/bin/wgd"             # restore: wgd --check-config on wireguard.toml
+mdnsd = "/usr/local/bin/mdnsd"         # restore: mdnsd --check-config on mdnsd.toml
+wgd_unit = "wgd.service"
+mdnsd_unit = "mdnsd.service"
+ledd = "/usr/local/bin/ledd"           # LED page: ledd check-config on an edited led.toml
+ledd_unit = "ledd.service"
+timedatectl = "/usr/bin/timedatectl"   # Time page: timedatectl set-timezone ZONE
+rweb = "/usr/local/bin/rweb"           # Administration page: rweb check-config on rweb.toml
+rweb_unit = "rweb.service"
+
+# Diagnostics page: ping, traceroute, DNS lookup and "check internet" run in rweb-diag (its own
+# unprivileged unit with only CAP_NET_RAW, started per request by rweb-diag.socket), because rweb
+# itself may only talk to the LAN.
+[diag]
+socket = "/run/rweb-diag.sock"
+
+# System log page: journalctl with fixed options runs in rweb-log (rweb-log.socket, root:rweb-logs
+# 0660; a dynamic user in group systemd-journal, no network), read-only.
+[logs]
+socket = "/run/rweb-log.sock"

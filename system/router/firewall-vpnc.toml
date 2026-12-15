@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------- VPN client (wgd [client], added by the admin page)
+# wgc0 is the router's own tunnel to a remote WireGuard server (a VPN provider, the club's server):
+# someone else's network, so nothing may come in from it by itself (input drop; answers to what the
+# LAN started come back through conntrack). The LAN goes out through it, masqueraded: the remote end
+# sees the router's tunnel address. The admin page's apply path (rweb apply, root) adds this block
+# when the VPN client is set up and removes it again, through rfw's 120 s confirm/rollback:
+# - split mode: exactly this block (the LAN reaches the remote networks; internet stays on the WAN);
+# - full mode: also `full_tunnel = ["lan"]` in the zone (rfw marks the LAN's connections DSCP 7 so
+#   wgd's `tos 0x1c` route takes them; the kernel has no policy routing) and the rule below that keeps
+#   the LAN's IPv6 off the WAN (an IPv4 tunnel would otherwise be bypassed over IPv6);
+# - "guest network too": `full_tunnel = ["lan", "guest"]` and a forwarding guest -> vpnc.
+[[zone]]
+name = "vpnc"
+interfaces = ["wgc0"]
+input = "drop"
+output = "accept"
+forward = "reject"
+masq = true
+mss_clamp = true            # TCP MSS to the tunnel's MTU (1420 by default)
+
+[[forwarding]]
+src = "lan"
+dest = "vpnc"

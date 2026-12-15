@@ -1,0 +1,79 @@
+# alertd: Telegram/Discord alerts when the UNO Q router gets too hot. Not installed anywhere yet.
+# To deploy: binary -> /usr/local/bin/alertd, this file -> /etc/systemd/system/alertd.service,
+# config -> /etc/rustino/alertd.toml (0644, no secrets), bot token -> /etc/rustino/telegram.token,
+# Discord webhook URL -> /etc/rustino/discord.webhook (both 0600 root; an EMPTY file means "not
+# configured", and both files must exist, see LoadCredential below). See crates/alertd/README.md.
+
+[Unit]
+Description=alertd temperature alerts (Telegram, Discord)
+# Docs: crates/alertd/README.md in the rustino repo
+# No After=network-online.target: alerts wait in alertd's queue and are retried with backoff.
+# A broken config (or a missing credential file, which fails the unit with 243/CREDENTIALS) must
+# not restart forever: at most 5 starts in 5 minutes, then the unit stays failed.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+# Fails only on a config syntax/value error; a missing token, chat_id or webhook is not an error.
+ExecStartPre=/usr/local/bin/alertd --check-config /etc/rustino/alertd.toml
+ExecStart=/usr/local/bin/alertd --config /etc/rustino/alertd.toml
+Restart=on-failure
+RestartSec=10
+
+# The secrets reach alertd as systemd credentials ($CREDENTIALS_DIRECTORY/<name>, readable only
+# by this service); the files themselves stay root-only (0600). LoadCredential= has no "optional"
+# form: a missing source file fails the unit. So the deploy steps create both files (empty) and
+# an empty credential means "this channel is not configured". (ImportCredential= would skip a
+# missing one, but only searches /etc/credstore/ and friends, not /etc/rustino/.)
+LoadCredential=telegram-token:/etc/rustino/telegram.token
+LoadCredential=discord-webhook:/etc/rustino/discord.webhook
+# 0755 so /run/alertd/status.json (written 0644) is readable by rweb and `alertd status`.
+RuntimeDirectory=alertd
+RuntimeDirectoryMode=0755
+UMask=0077
+
+# A transient user and no capabilities: it only reads /sys and /proc, writes its status file and
+# makes outgoing HTTPS connections.
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+# /sys (thermal zones) and /proc/sys become read-only; reading them is all alertd does.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Not set on purpose: ProcSubset=pid. It hides /proc/loadavg, /proc/uptime and
+# /proc/sys/kernel/hostname, which go into the messages.
+# AF_INET/AF_INET6: HTTPS to api.telegram.org / discord.com and DNS; AF_UNIX: the journal and
+# glibc's name service (nscd/systemd-resolved, if present).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+# The sampling loop, one delivery thread per channel, and ureq's short-lived DNS lookup threads
+# (one per request; a hung lookup can linger past its 5 s timeout). A few MB of memory.
+MemoryMax=32M
+TasksMax=16
+LimitNOFILE=64
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

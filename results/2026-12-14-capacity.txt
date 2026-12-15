@@ -1,0 +1,15 @@
+# Capacity of the OSSC router, measured 2026-12-14 ~09:30 UTC (board on the server's USB link, 5 GHz ch 36 80 MHz)
+## measured
+board download via the server (Cloudflare 50 MB x3): 83, 86, 86 Mbit/s
+board upload via the server (20 MB):                  252 Mbit/s
+USB link board <-> server:                            480 Mbit/s signalling (USB 2.0 high speed, ECM)
+Wi-Fi clients at the time: 4 (signal -58..-70 dBm, rx link rates 325-433 Mbit/s); load average 0.33
+## limits
+Wi-Fi stations: 32 (driver/firmware max_stations; the main and guest networks share the radio)
+DHCP pools: 100 addresses on the main network (10.42.0.100-199), 100 on the guest network (10.43.0.100-199)
+DNS (routerd): ~49,700 queries/s measured 2026-12-13 (not a limit)
+WireGuard (wgd): 285 Mbit/s with both ends on the board (2026-12-14)
+## estimates (not measured)
+Wi-Fi airtime at 80 MHz, 1x1: ~250 Mbit/s total for one close client, less with many clients (shared airtime)
+USB 2.0 ECM: ~250-300 Mbit/s usable
+=> the internet link (~85 Mbit/s down here) is the bottleneck, shared by all active devices

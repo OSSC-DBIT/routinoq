@@ -1,0 +1,26 @@
+# rweb-apply: applies the changes queued from the web page. Started by rweb-apply.path.
+# Runs as root because it installs configs under /etc, writes the Wi-Fi password files (0600)
+# and restarts apd/routerd/wand; it handles only the fixed request kinds rweb can queue and refuses
+# any config difference outside the keys the pages may change (README.md, "Security model").
+
+[Unit]
+Description=rweb: apply changes queued from the web page
+ConditionDirectoryNotEmpty=/var/lib/private/rweb/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rweb apply --config /etc/rustino/rweb.toml
+# /usr and /boot read-only; /etc stays writable (it installs /etc/routerd.toml and /etc/rustino/*)
+ProtectSystem=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+TimeoutStartSec=120

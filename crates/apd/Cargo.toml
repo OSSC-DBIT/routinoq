@@ -1,0 +1,32 @@
+[package]
+name = "apd"
+version = "0.1.0"
+description = "Wi-Fi access point manager for the UNO Q router: country, scan, channel choice, wpa_supplicant AP, LAN address"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# nl80211 (country, scan, channel flags, interface state) and rtnetlink (address, link up)
+nl80211 = { path = "../nl80211" }
+# /etc/rustino/ap.toml (same versions as routerd)
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+# /run/apd/status.json (docs/status-files.md); already in the workspace via rfw/wand/bootprof
+serde_json = "1"
+# Native AP backend (backend = "native"): WPA2-PSK crypto from RustCrypto (one digest/cipher
+# generation: digest 0.11, cipher 0.5): PBKDF2-HMAC-SHA1 (PSK), HMAC-SHA1 (PRF, EAPOL MIC),
+# AES-128 key wrap (RFC 3394, GTK delivery); constant-time compare; key zeroizing; OS randomness
+sha1 = { version = "0.11", default-features = false }
+hmac = { version = "0.13", default-features = false }
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+aes-kw = { version = "0.3", default-features = false }
+subtle = { version = "2.6", default-features = false }
+zeroize = { version = "1.8", default-features = false }
+getrandom = "0.3"
+# Wi-Fi schedule ([[schedule]]): the local time zone (/etc/localtime) and weekly windows
+rtime = { path = "../rtime" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# SIGTERM/SIGINT -> an AtomicBool, without unsafe signal handlers of our own
+signal-hook = { version = "0.3", default-features = false }

@@ -1,0 +1,142 @@
+# Morning checklist: put the Rust router into service (2026-12-14)
+
+> The end-to-end overview (topology, components, security, results) is `docs/OSSC-ROUTER.md`; this file is the
+> step-by-step log.
+
+Everything below is staged on the board in `~/bin/stage` (checksums verified) and was tested overnight
+without root in throwaway network namespaces on the board's real kernel:
+
+| Test | Result |
+|---|---|
+| Firewall `rfw` (system/tests/rfw-netns-test.sh) | 20/20 |
+| WAN manager `wand`: DHCP, routes, DNS, failover, failback, stop (wand-netns-test.sh) | 16/16 |
+| Whole router minus the radio: wand + routerd v2 (LAN, guest, blocking) + rfw (router-netns-test.sh) | 26/26 |
+| Web admin `rweb`: login, rate limit, CSRF, escaping, headers, queued changes, statistics page (rweb-netns-test.sh) | 29/29 |
+| `rrouter` (Rust arduino-router) test suites run on the board's kernel (pty as the MCU) | 28/28 |
+| VPN `wgd`: unit + loopback-handshake tests on the board | 27/27 |
+| VPN `wgd` end to end: TUN + real handshake through rfw, DNS from the real routerd, VPN->LAN, VPN->internet (NAT), anti-spoofing, reload, restart (wgd-netns-test.sh) | 39/39 |
+| mDNS responder `mdnsd` (replaces avahi): OSSC.local, DNS-SD, conflicts, goodbye, address changes (mdnsd-netns-test.sh) | 39/39 |
+| `deploy vpn` itself, as fake root over temporary /etc/rustino, /usr/local/bin, /etc/systemd/system: install, missed confirm window, re-run, commit, vpn-off (deploy-vpn-test.sh) | 29/29 |
+
+Bugs found and fixed by those tests: wand dropped DHCP replies whose UDP checksum the kernel had not filled
+in yet (now uses PACKET_AUXDATA like dhclient/udhcpc); wand kept a released address on stop; rweb wrote
+ad-blocking settings in a format routerd did not read; `deploy vpn` wrote the VPN key where wgd.service does
+not look. Found by reading the code: several `deploy` steps piped into `head`/`grep -q`, which under
+`pipefail` can turn a success into a reported failure (fixed everywhere). The test scripts themselves leaked
+background processes inside their throwaway namespaces; they now run in their own PID namespace (nothing can
+outlive them), and every suite was re-run after that change. Results: `results/2026-12-13-*-netns-test.txt`,
+`results/2026-12-14-wgd-netns-test.txt`, `results/2026-12-14-deploy-vpn-test.txt`.
+
+Not testable without you: anything that needs `sudo`, and the Wi-Fi radio (apd v2, guest Wi-Fi).
+
+## Before you start
+- Board plugged into the Mac (USB-C), Internet Sharing on, Mac on `dragons_lair5G`. You reach the board at
+  `ssh arduino@192.168.2.24` (USB) and, from the Wi-Fi, at `ssh arduino@10.42.0.1`.
+- Install the deploy tool once:  `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`
+- `/usr/local/sbin/deploy status` (no sudo needed; plain `deploy` is not on your user's PATH) shows what runs.
+  Each step below prints how to undo it. Run each step as ONE line from the Mac, e.g.
+  `ssh -t arduino@192.168.2.24 'sudo deploy apd'`: lines pasted after a bare `ssh` get swallowed at login.
+
+## Order (one at a time; tell Claude after each)
+Done 2026-12-14 ~00:45-00:50 UTC: steps 1 and 2 (rfw committed, rfw.service active and enabled at boot, it sets
+ip_forward itself; rustino-nat disabled; routerd v2 running). Checked 2026-12-14 04:38 UTC: a phone on `ardn5`
+gets internet through rfw's NAT (speed test ~50 Mbit/s on 2.4 GHz ch 1; rfw counters: 516 masqueraded
+connections, 0 forward rejects). Side effect: the firewall rejects mDNS (UDP 5353) on the WAN side, so `ossc.local` no
+longer resolves from the Mac over USB; use the IP, or reach it over `ardn5`.
+1. **Firewall**: `sudo deploy firewall`, then from a NEW ssh session within 120 s: `sudo deploy firewall-commit`.
+   If the new session cannot get in, do nothing: the old rules come back by themselves after 2 minutes.
+2. **routerd v2**: `sudo deploy routerd` (same config; adds the status file, guest + blocking support, the
+   latency-stall fixes). Undo: `sudo deploy rollback routerd`.
+3. DONE 2026-12-14 04:59 UTC (AP up 665 ms after apd start, scan skipped; ch 36 80 MHz; iPhone at 433 Mbit/s rx).
+   **apd v2**: `sudo deploy apd` (faster scan, status file). Wi-Fi drops for a few seconds. Undo: `sudo deploy rollback apd`.
+4. **Web admin**: `sudo deploy web` (asks for the admin password), then open http://router.lan/ on a device on `ardn5`.
+   New: a Stats page (traffic per network for 10 min / 24 h / 30 days, CPU, memory, temperature, DNS, per-device
+   traffic); history is saved every 15 min and on stop. Check that it shows CPU % and rates.
+5. **Guest Wi-Fi**: `sudo deploy guest` (asks for the guest name and password).
+6. **Ad/malware blocking**: `sudo deploy blocklists` (downloads the public StevenBlack list, refreshes weekly).
+7. **wand replaces NetworkManager**: `sudo deploy wan`, then from a NEW ssh session `sudo deploy wan-commit`.
+   It reverts to NetworkManager by itself after 5 minutes if you do not commit; `sudo deploy wan-revert` any time.
+   Do this one over the Wi-Fi (`ssh arduino@10.42.0.1`), which does not depend on NetworkManager.
+8. **VPN (WireGuard)**: `sudo deploy vpn`. It makes the router's key (`/etc/rustino/wg.key`, 0600), starts wgd
+   (wg0 10.44.0.1/24, UDP 51820), and adds the `vpn` zone + `Allow-WireGuard` to the firewall with the same
+   120 s rollback: then from a NEW ssh session `sudo deploy firewall-commit` (missed the window? run
+   `sudo deploy vpn` again; it re-applies without adding anything twice). Undo: `sudo deploy vpn-off`.
+   Not yet run anywhere: wgd.service's own sandbox (capability limits, device and syscall filters). If
+   `deploy vpn` stops at "did not report ready", the journal lines it prints are what Claude needs.
+   Real-client check (optional; needs the WireGuard app on the Mac, your call): Mac on `dragons_lair5G`, then
+   `sudo wgd peer add mac --endpoint <board's usb0 address>:51820 --lan-only` (usb0 was 192.168.2.24),
+   `sudo systemctl reload wgd`, import the printed config into the app, `ping 10.44.0.1`, open http://10.42.0.1/.
+   Phones later: `sudo wgd peer add phone --qr`. Reaching it from outside the server's network needs a port
+   forward on the server or a public hub (crates/wgd/README.md). Choices made for you, easy to change:
+   VPN clients are trusted like the LAN (`input = "accept"` in the vpn zone), and they use routerd (10.42.0.1) for DNS.
+9. **Rust tools + clean-up**: `sudo deploy tools` (bootprof, pkgplan, wifictl, netbench into /usr/local/bin), then
+   `sudo deploy cleanup` (removes thermald, cron, python3-apt, python-apt-common, iso-codes, distro-info-data;
+   dry-run checked overnight: exactly those 6 packages; it asks before removing).
+10. **MCU link in Rust** (optional): `sudo deploy mcu-link` swaps the Go arduino-router for rrouter (same
+    arguments, same GPIO handling, MCU firmware untouched). Watch the LED animation end, then Claude checks the
+    link with unoq-agent's benchmark. Undo: `sudo deploy mcu-link-revert`.
+11. **avahi -> mdnsd** (optional): `sudo deploy mdns` (`deploy mdns-preview` first shows the config; it carries
+    avahi's `_arduino._tcp` service over so the Arduino IDE still finds the board). 2.4 MB instead of 5.7 MB.
+    Undo: `sudo deploy mdns-revert`.
+12. One **cold start** (`sudo halt`, wait for the ∞ animation, unplug, replug) and Claude measures boot to Wi-Fi up.
+
+## 5 GHz at boot + 80 MHz Wi-Fi (approved 2026-12-14): rebuild only ath.ko
+DONE 2026-12-14 04:42 UTC: stock rebuild identical to the installed ath.ko (15 sections byte for byte, 2,879
+instructions); user-hints module installed; after the reboot "regdomain 0x8164 dynamically updated by user" and
+the AP came up on ch 36, 80 MHz, 21.0 s after boot, with no other AP nearby. results/2026-12-14-ath-userhints.txt.
+Why: after the reboot at college the AP came up on 2.4 GHz ch 1: 5 GHz stays "no-IR" until another 5 GHz
+access point is heard. With `CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS` the country apd sets (IN) clears no-IR on
+36-48 and 149-165 (not the radar channels), and apd's existing `width_5 = 80` then gives 80 MHz on 36.
+Prepared on the board in `~/ath-build` (nothing installed): Arduino's linux-headers package of the exact kernel
+build (unpacked, not installed; its config is identical to /boot/config-7.2.11-arduino1+, all 5,134 options), the
+ath source of the same commit (arduino/linux-qcom f56a3e0c99c6), and `system/ath-userhints/ath-userhints`.
+1. You: `ssh -t arduino@192.168.2.24 'sudo apt-get install --no-install-recommends gcc-14 make'`
+   (24 packages, 175 MB; the same gcc 14.2.0-19 the kernel was built with; removable afterwards).
+2. Claude: `~/ath-build/ath-userhints build` (no root). It builds the stock module first and refuses to go on
+   unless its machine code is identical to the installed ath.ko (module versioning is off in this kernel, so this
+   comparison is the safety check), then builds the user-hints module.
+3. You: `ssh -t arduino@192.168.2.24 'sudo ~/ath-build/ath-userhints install && sudo reboot'`
+   (goes to /lib/modules/7.2.11-arduino1+/updates/ath.ko; the stock file is not touched; marks the kernel
+   "out-of-tree module" tainted, which is harmless).
+4. Claude checks: AP on 5 GHz ch 36 at 80 MHz right after boot; speed test from a phone.
+5. Optional: `sudo apt-get purge gcc-14 gcc-14-aarch64-linux-gnu cpp-14 cpp-14-aarch64-linux-gnu binutils
+   binutils-aarch64-linux-gnu make` (the module stays). NEVER run `apt autoremove` on this board: since the
+   debloat, apt lists openssh-server, arduino-router and arduino-unoq-config as "no longer required"; first run
+   `sudo apt-mark manual openssh-server openssh-sftp-server arduino-router arduino-unoq-config
+   arduino-unoq-radio-firmware arduino-linux-config arduino-app-cli arduino-cli arduino-cloud-connector socat`.
+Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
+
+## 2026-12-14 additions (in progress)
+- Steps 4-6 done: web page (Stats confirmed on the iPhone), guest Wi-Fi `ardn_gst` (fixed: NetworkManager had
+  taken over wlan0g; now unmanaged; apd creates it as a station; up in ~0.75 s), blocklists (90,755 domains).
+- Server: `system/server/` (password login via sudo.txt helper; board gets 10.55.0.2 on the USB link).
+- LED matrix: `system/mcu-matrix/` (OSSC logo + "OSSC"); flash with `sudo ~/mcu-matrix/flash-sketch-only
+  /home/arduino/mcu-matrix/build/ossc_matrix.ino.elf-zsk.bin` (sketch slot only; loader verified, never written).
+- In progress: `discordd`, the club Discord bot (private core-members channel; slash commands /status /temp /clients
+  /network /dns /vpn /alerts; notifications). Needs from you: application, server, channel and core-role IDs; the
+  bot token goes only into /etc/rustino/discord-bot.token on the board (hidden prompt).
+- In progress: native Rust access point in apd (replaces the three wpa_supplicant processes, ~35 MB RSS; opt-in
+  `backend = "native"` with automatic fallback to wpa_supplicant; first radio trial needs you, with a rollback).
+- Ready (staged, tested): OSSC branding + UI polish of the web page (logo, "OSSC Router", footer "Managed by Pavan
+  Gowda S K, Mithun Gowda B.", temperature banner; 37/37 on the board, results/2026-12-14-rweb-branding-netns-test.txt).
+  Install: `sudo deploy web` (keeps the admin password).
+- Ready (staged): `alertd` (Telegram and/or Discord alert after 2 min above 45 °C, at most every 30 min; "back to
+  normal" below 42 °C). Install: `sudo deploy alerts`; then save the Telegram token / Discord webhook (hidden
+  prompts), `sudo alertd chat-ids` for Telegram, `sudo alertd test`.
+
+## 2026-12-14 evening and 2026-12-15 (done unless marked)
+- Done: IPv6 (ULA on both Wi-Fi networks; no default router behind the Mac, which has no IPv6 internet), SQM on
+  (108/5.4 Mbit/s at home: upload ping 313 → 40 ms), UPnP installed but off, admin pages Diagnostics / Backup /
+  2.4-5 GHz switch / SQM / UPnP.
+- Done: the TP-Link Archer C6 feature set on the router: access control, parental controls (schedules, pause, daily
+  limit, content categories, SafeSearch), address reservation, IP & MAC binding, DMZ, static routes, Wi-Fi schedule
+  and guest time limit, time zone, scheduled reboot, system log, admin password, session timeout. Regression 495/0
+  on the board, 910 unit tests, reboot test passed (`results/2026-12-15-tplink-deploy.txt`).
+- Done 2026-12-15 04:18 IST: time zone Asia/Kolkata (parental schedules and the Wi-Fi schedule use local time).
+- Done 2026-12-15 04:20 IST (approved): LED sketch v3 flashed (same Tux + "OSSC" picture, plus brightness/night
+  mode), `ledd` deployed. Night mode on since 04:30 IST: every day 20:00-07:00, matrix off (change it in System → LED matrix). Back to v2 if ever needed:
+  `sudo ~/mcu-matrix/flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-20261215-042001.bin`.
+- **You, with phones:** native AP trial `sudo ~/bin/stage/apd-native-trial 10`; try Block on the Devices page and a
+  parental schedule on a real phone.
+- When the board goes back to the college server: SQM page, set ~76000 down / 225000 up kbit.
+- Not started: WireGuard client mode, DDNS.

@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# debloat: purge the packages a headless router does not need on the UNO Q, keeping a record for undo.
+#
+#   sudo debloat apply LIST   purge exactly the packages named in LIST (one per line); runs detached
+#                             (systemd-run), so a dropped ssh/Wi-Fi session cannot interrupt dpkg
+#   sudo debloat status       progress of a running apply, or the result and the checks of the last one
+#   sudo debloat undo         reinstall every package that apply removed (needs internet)
+#
+# LIST comes from system/debloat-plan.py (read-only simulation) and was reviewed by hand. apply refuses
+# to run if LIST names a protected package, or if apt would remove anything beyond LIST.
+# Before purging it saves the dpkg selections, the manual marks and a copy of /boot/efi; afterwards it
+# checks that the boot files are unchanged and that the services this board needs are still there.
+set -euo pipefail
+
+STATE=/var/lib/rustino/debloat
+FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
+UNIT=rustino-debloat
+# Never purged, whatever LIST says: boot chain, MCU link, App Lab backend, networking, access, tooling.
+PROTECT='^(linux-image-.*|linux-base|firmware-.*|systemd|systemd-sysv|systemd-boot.*|udev|dbus|dbus-daemon|initramfs-tools.*|u-boot-.*|qbootctl|adbd|rmtfs|tqftpserv|arduino-(router|app-cli|cli|unoq-config|cloud-connector|linux-config|unoq-radio-firmware)|docker.*|containerd|gpiod|socat|network-manager|wpasupplicant|openssh-server|openssh-client|sudo|apt|dpkg|python3|python3-apt|nftables|iptables|iproute2|wireless-regdb|thermald|zram-tools|alsa-ucm-conf|alsa-utils|evtest|ntfs-3g|fuse3|libfuse3-.*|kmod|zstd|libc6|bash|coreutils|util-linux)$'
+# Commands and units that must still exist after the purge.
+NEED_CMDS=(NetworkManager wpa_supplicant sshd arduino-router arduino-app-cli gpioset qbootctl rmtfs tqftpserv adbd evtest docker nft python3 bootctl)
+NEED_UNITS=(ssh.service NetworkManager.service wpa_supplicant.service arduino-router.service qbootctl.service rmtfs.service tqftpserv.service adbd.service key_events.service thermald.service)
+
+die() { echo "debloat: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo debloat $1"; }
+running() { systemctl is-active -q "$UNIT" 2>/dev/null; }
+
+efi_sums() { find /boot/efi -type f ! -path /boot/efi/loader/random-seed -print0 | sort -z | xargs -0 sha256sum; }
+
+check() {
+  local bad=0 c u p
+  echo "== checks"
+  if [ "$(cat "$STATE/apt.exit" 2>/dev/null || echo none)" = 0 ]; then echo "apt-get: exit 0"; else echo "apt-get: FAILED (exit $(cat "$STATE/apt.exit" 2>/dev/null || echo none)), see $STATE/apt.log"; bad=1; fi
+  if [ -n "$(dpkg --audit 2>&1)" ]; then echo "dpkg --audit: NOT clean:"; dpkg --audit; bad=1; else echo "dpkg --audit: clean"; fi
+  local left; left=$(while read -r p; do dpkg-query -W -f='${db:Status-Abbrev}\n' "$p" 2>/dev/null | grep -q '^ii' && echo "$p"; done < "$STATE/removed.txt" || true)
+  if [ -n "$left" ]; then echo "still installed:" $left; bad=1; else echo "all $(wc -l < "$STATE/removed.txt") listed packages are gone"; fi
+  for c in "${NEED_CMDS[@]}"; do command -v "$c" >/dev/null || PATH=$PATH:/usr/sbin:/sbin command -v "$c" >/dev/null || { echo "MISSING command: $c"; bad=1; }; done
+  for u in "${NEED_UNITS[@]}"; do systemctl cat "$u" >/dev/null 2>&1 || { echo "MISSING unit: $u"; bad=1; }; done
+  [ -e "$FLAG" ] || { echo "MCU flag MISSING: $FLAG (do not reboot; tell Claude)"; bad=1; }
+  efi_sums > "$STATE/efi-after.sha256"
+  if diff -q "$STATE/efi-before.sha256" "$STATE/efi-after.sha256" >/dev/null; then
+    echo "/boot/efi: unchanged"
+  else
+    echo "/boot/efi: CHANGED (do not reboot; tell Claude). Copy of the old files: $STATE/efi-copy"
+    diff "$STATE/efi-before.sha256" "$STATE/efi-after.sha256" || true
+    bad=1
+  fi
+  [ "$(bootctl list 2>/dev/null | grep -c '^ *linux:')" -ge 2 ] && echo "bootctl: both boot entries listed" || { echo "bootctl: entries MISSING"; bad=1; }
+  echo "disk: before $(cat "$STATE/df-before.txt"), after $(df -h --output=used / | tail -1 | tr -d ' ') used on /"
+  [ "$bad" = 0 ] && echo "RESULT: OK. Safe to cold start (sudo halt, unplug, replug)." || echo "RESULT: PROBLEMS above. Do not reboot."
+}
+
+apply() {
+  need_root apply
+  local list=${1:-}
+  [ -n "$list" ] && [ -r "$list" ] || die "usage: sudo debloat apply LIST"
+  [ -e "$FLAG" ] || die "MCU flag $FLAG missing; refusing (a reboot would reflash the MCU loader)"
+  [ ! -e "$STATE/removed.txt" ] || die "already applied (record in $STATE); see 'sudo debloat status'"
+  running && die "an apply is already running"
+  local names; names=$(grep -v -E '^\s*(#|$)' "$list" | awk '{print $1}' | sort -u)
+  local badname; badname=$(grep -v -E '^[a-z0-9][a-z0-9+.-]*$' <<<"$names" || true)
+  [ -z "$badname" ] || die "invalid package names in $list: $badname"
+  local prot; prot=$(grep -E "$PROTECT" <<<"$names" || true)
+  [ -z "$prot" ] || die "LIST names protected packages: $(echo $prot)"
+
+  echo "simulating..."
+  local sim; sim=$(apt-get -s purge $names 2>&1) || die "apt simulation failed: $(tail -3 <<<"$sim")"
+  local would; would=$(awk '/^Purg /{print $2}' <<<"$sim" | sed 's/:arm64$//' | sort -u)
+  local extra; extra=$(comm -13 <(echo "$names") <(echo "$would"))
+  [ -z "$extra" ] || die "apt would also remove packages not in LIST: $(echo $extra)"
+  echo "apt removes exactly the $(wc -l <<<"$would") listed packages"
+
+  mkdir -p "$STATE"
+  dpkg --get-selections > "$STATE/selections-before.txt"
+  apt-mark showmanual > "$STATE/manual-before.txt"
+  df -h --output=used / | tail -1 | tr -d ' ' > "$STATE/df-before.txt"
+  efi_sums > "$STATE/efi-before.sha256"
+  rm -rf "$STATE/efi-copy"; cp -a /boot/efi "$STATE/efi-copy"
+  echo "$names" > "$STATE/removed.txt"
+  rm -f "$STATE/apt.exit"; : > "$STATE/apt.log"
+
+  # Detached: dpkg keeps going if this session drops. needrestart is suspended so nothing
+  # (ssh, NetworkManager) is restarted mid-run.
+  systemd-run --unit="$UNIT" --collect --quiet \
+    --setenv=DEBIAN_FRONTEND=noninteractive --setenv=NEEDRESTART_SUSPEND=1 \
+    -p StandardOutput=append:"$STATE/apt.log" -p StandardError=append:"$STATE/apt.log" \
+    /bin/sh -c "apt-get -y -o DPkg::Lock::Timeout=300 purge \$(cat '$STATE/removed.txt'); echo \$? > '$STATE/apt.exit'; apt-get clean"
+  echo "started ($UNIT). Progress follows; if this session drops, it keeps running: sudo debloat status"
+  wait_done
+}
+
+wait_done() {
+  local n=0
+  while running; do
+    sleep 5; n=$((n + 5))
+    printf '\r%4ss  %s' "$n" "$(grep -c -E '^(Removing|Purging) ' "$STATE/apt.log" || true) dpkg steps"
+  done
+  echo
+  check
+}
+
+status() {
+  need_root status
+  [ -e "$STATE/removed.txt" ] || { echo "not applied"; return; }
+  if running; then echo "running..."; wait_done; else tail -5 "$STATE/apt.log"; check; fi
+}
+
+undo() {
+  need_root undo
+  [ -e "$STATE/removed.txt" ] || die "nothing to undo"
+  running && die "apply still running"
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y $(cat "$STATE/removed.txt")
+  # restore which of them were manually installed
+  comm -12 <(sort "$STATE/removed.txt") <(sort "$STATE/manual-before.txt") | xargs -r apt-mark manual >/dev/null
+  mv "$STATE" "$STATE.undone-$(date +%Y%m%d-%H%M%S)"
+  echo "reinstalled. Record kept in $STATE.undone-*"
+}
+
+case "${1:-}" in
+  apply)  shift; apply "$@" ;;
+  status) status ;;
+  undo)   undo ;;
+  *)      sed -n '2,12p' "$0"; exit 2 ;;
+esac

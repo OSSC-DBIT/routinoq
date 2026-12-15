@@ -1,0 +1,323 @@
+# OSSC Router: end-to-end documentation
+
+The OpenSource Students Club DBIT (OSSC) router: an Arduino UNO Q turned into a fast-booting, headless Wi-Fi
+router whose userspace is being rewritten in Rust ("rustino"). Managed by Pavan Gowda S K, Mithun Gowda B.
+
+State as of **2026-12-14 ~08:30 UTC**. Where something is "staged" it is built, tested and waiting in
+`~/bin/stage` on the board; "deployed" means running there. The day-by-day log is `docs/MORNING-CHECKLIST.md`;
+status-file formats are in `docs/status-files.md`; raw measurements are in `results/`.
+
+---
+
+## 1. Topology
+
+```
+ internet
+    │
+ college network 128.0.0.0/16
+    │ enp0s31f6 128.0.88.26
+ ┌──┴──────────────────────────────┐
+ │ server "tower" (Precision 7820, │   NetworkManager profile unoq-usb: ipv4 "shared",
+ │ Ubuntu 24.04, 68 containers)    │   10.55.0.1/24 on enx02554e4f5102, NAT + DHCP/DNS (dnsmasq)
+ └──┬──────────────────────────────┘
+    │ USB-C cable (USB gadget, ECM; board MAC 02:55:4e:4f:51:01, host side 02:55:4e:4f:51:02)
+    │ usb0 = WAN, fixed lease 10.55.0.2   (on the server since 2026-12-14 08:02 UTC; before: the Mac, 192.168.2.24)
+ ┌──┴──────────────────────────────────────────────────────────────┐
+ │ Arduino UNO Q "OSSC" (QRB2210 4x A53 2 GHz, 4 GB, Debian 13,    │
+ │ kernel 7.2.11-arduino1+)                                         │
+ │  rfw (firewall/NAT) · routerd (DHCP/DNS/blocking) · apd (Wi-Fi) │
+ │  rweb (admin page) · wgd (VPN) · alertd (alerts) · botd (bots)  │
+ │  STM32U585 MCU: LED matrix (OSSC logo sketch)                    │
+ └──┬───────────────────────┬──────────────────────┬────────────────┘
+    │ wlan0  10.42.0.1/24   │ wlan0g 10.43.0.1/24  │ wg0 10.44.0.1/24
+    │ "ossc router" (LAN)   │ "ossc router guest"   │ WireGuard road warriors
+    │ 5 GHz ch 36, 80 MHz   │ (isolated, same chan) │ (staged)
+    ▼                       ▼                      ▼
+ phones / laptops        guests                 VPN clients
+```
+
+Rule: **the upstream machine must not join the router's Wi-Fi** (its internet would loop through the board and
+back; seen 2026-12-14 04:46 when the Mac was the upstream). Now that the server is the upstream, the Mac may use
+"ossc router". (The networks were called `ardn5` / `ardn_gst` until 2026-12-14 08:52.)
+
+## 2. Components
+
+| Component | Replaces | What it does | Binary | State | Tests |
+|---|---|---|---|---|---|
+| `rfw` | rustino-nat.nft, ufw-like | zones lan/guest/wan/vpn, NAT, anti-spoofing, port forwards, `apply --confirm N` auto-rollback, sysctls (incl. ip_forward), IPv6; TP-Link set: `[access]` block/allow list by MAC, `[[profile]]` parental schedules/pause/time limits (local time via `rtime`, nft run with TZ=UTC), `[[ipmac]]` IP-MAC binding, `[dmz]` | 1.01 MB | **deployed** 2026-12-15 (live ruleset byte-identical until a new table is used) | 43 unit; 20 + 60 netns |
+| `routerd` | dnsmasq (NM shared), odhcpd | DHCPv4 for lan+guest, caching DNS forwarder, local names (`router.lan`), DNS blocking (90,755 domains), IPv6 RA/RDNSS/DHCPv6/ULA, status file; TP-Link set: per-device DNS filtering `[[dns.profile]]` (categories adult/gambling/social/fakenews, block/allow lists, SafeSearch), static routes `[[route]]` | 1.48 MB | **deployed** 2026-12-15 | 103 unit; 26 + 55 + 32 netns |
+| `apd` | NetworkManager AP mode | country IN, channel choice, wpa_supplicant AP for main + guest (ap_isolate), status file; Wi-Fi schedule `[[schedule]]` (guest or all off at set times, no daemon restart), guest time limit `[guest] until` | 1.01 MB | **deployed** 2026-12-15 (no schedule configured yet: the schedule code has not run on the radio) | 79 unit |
+| `ath.ko` (rebuilt) | stock ath.ko | `CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS`: country IN opens 5 GHz 36-48/149-165 at boot, 80 MHz | — | **deployed** (`/lib/modules/.../updates/`) | stock rebuild byte-identical to the installed module |
+| `rweb` | (none; OpenWrt LuCI-like) | admin page on http://10.42.0.1/ (Apple-style, Geist Mono): overview, devices (Block/Unblock), Wi-Fi (+ schedule, 2.4/5 GHz), network (+ address reservation, static routes), firewall, DNS blocking, VPN, Telegram access, SQM, UPnP, diagnostics, backup/restore, statistics; Security: access control, parental controls, DMZ, IP & MAC binding; System: time zone, scheduled reboot, system log, admin password, session timeout, LED | 3.84 MB | **deployed** 2026-12-15 (11 new pages) | 155 unit (+ diag 12, log 2); 66 netns; click-through 325 checks |
+| `rweb-log` | (none) | the System log page's journal reader: socket-activated per request, group systemd-journal, no network, fixed unit/priority/line choices | 0.37 MB | **deployed** 2026-12-15 (checked under systemd: 100 lines, bad input refused) | in rweb's |
+| `ledd` | (none) | LED matrix brightness 0-7 and night-mode schedule over the arduino-router (`led_level`/`led_get` RPCs of sketch v3), re-sends the level after an MCU reset | 0.55 MB | **deployed** 2026-12-15 04:20 IST (2 MB RSS; night mode on: every day 20:00-07:00, matrix off; after a reboot it finds the sketch in ~13 s) | 12 unit; `ledd-mcu-test.sh` 10/10 on the real MCU |
+| `rtime` | (none) | library: system time zone, local weekly windows to UTC ranges (DST-aware, 400 days ahead) for rfw/apd/rweb/ledd | lib | — | 18 |
+| `alertd` | (new) | Telegram/Discord alert after 2 min ≥ 45 °C, repeat ≤ every 30 min, "back to normal" < 42 °C | 2.19 MB | **deployed**; Telegram alerts to chat <chat-id-1> (test message delivered 2026-12-14) | 47 unit; smoke run on the board |
+| `botd` (was `discordd`) | (new) | Discord + Telegram bot: /status /temp /clients /network /dns /vpn /alerts /help /id (+ /bot for admins); notifications (online, WAN, temperature, optional daily summary / new devices) | 3.0 MB | **deployed** Telegram-only: @OSSCRTBot, allowed chats <chat-id-1> and <chat-id-2>; Discord waits for IDs | 95 unit (incl. real board captures) |
+| `wand` | NetworkManager (WAN), timesyncd | WAN DHCP client, routes, resolv.conf, failover (usb0 → USB Ethernet), SNTP | 1.03 MB | **deployed** 2026-12-14 (+ IPv6) | 76 unit; 16 netns |
+| `wgd` | (kernel has no WireGuard) | user-space WireGuard (boringtun protocol), peer add/remove/QR, status file | 0.99 MB | **deployed** 2026-12-14 (wg0 10.44.0.1) | 27 unit; 39 netns; 29 deploy-test |
+| `mdnsd` | avahi-daemon | `OSSC.local`, DNS-SD (_ssh, _http, Arduino's `_arduino._tcp`), conflicts, goodbye | 0.71 MB | **deployed** 2026-12-14 (avahi off) | 36 unit; 39 netns |
+| `sqmd` | sqm-scripts | cake SQM on the active WAN (egress + ingress via ifb), htb/fq_codel fallback, follows failover | 0.70 MB | **deployed + on** (108/5.4 Mbit/s at home; upload ping 313 → 40 ms) | 32 + 43 netns |
+| `upnpd` | miniupnpd | UPnP IGD v1/v2, NAT-PMP, PCP; LAN-only, secure mode, own nft table; off by default | 0.93 MB | **deployed, off** (switch on in the UPnP page) | 46 + 70 netns |
+| kernel modules (`system/kmods`) | — | sch_cake, sch_fq_codel, sch_htb, cls_matchall, ifb (ingress-only patch), built from Arduino's source like ath.ko | ~140 KB | **installed + loaded** 2026-12-14 (`/lib/modules/…/updates/kmods`; undo `sudo kmods undo`) | sqmd suite |
+| `rrouter` | arduino-router (Go) | MPU↔MCU MessagePack-RPC bridge on /dev/ttyHS1 | 2.08 MB | **staged** (step 10, optional) | 29 unit; 28 on the board |
+| apd native AP | wpa_supplicant (C, 3 instances, ~35 MB RSS) | hostapd-equivalent WPA2-PSK in Rust (own 4-way/group handshake, beacons, station table), both BSSes in one process, `backend = "native"` opt-in, falls back to wpa_supplicant by itself | 0.98 MB (apd incl. native) | **staged** as `apd-native`; `--dry-run` on the real radio: "native backend: usable" (EAPOL over nl80211 control port, probe-response offload); radio trial pending | apd 71, nl80211 31 (crypto against 802.11 Annex J / RFC 6070 / RFC 3394 vectors and a real capture) |
+| `wifictl` | iw / wifi-caps.py | caps, country, scan, iface, stations | 0.42 MB | staged (tools) | 4 |
+| `netbench` | ad-hoc tests | DNS load/latency, dns-query, mdns-query/listen | 0.41 MB | staged (tools) | 7 |
+| `bootprof`, `pkgplan` | Python scripts | boot timeline; debloat planner (11x faster than the Python) | 0.59 / 0.51 MB | staged (tools) | 10 / 10 |
+| `nl80211` | — | shared netlink/genetlink + rtnetlink library | lib | — | 23 |
+| `unoq-proto`, `unoq-agent` | — | MCU RPC framing + benchmark client (research phase) | — | — | 12 / 3 |
+| LED matrix sketch | stock MCU sketch | v2: Tux with a blink + bold "OSSC" scrolling; v3 adds the night-mode RPCs `led_level`/`led_get` | 68 / 84 KB | v3 **flashed** 2026-12-15 04:20 IST with the user's approval (sketch slot only; loader verified, flag intact; v2 slot saved in `/var/lib/rustino/mcu-sketch-slot-before-20261215-042001.bin`, v2 source in `system/mcu-matrix/v2/`) | built on the board (83,596 bytes, sha256 98283bfc…) |
+
+Unit tests: `cargo test --workspace` 910 passed / 0 failed on 2026-12-15 (clippy clean, Mac + aarch64).
+The netns suites run on the board's real kernel as an unprivileged user in throwaway user+net+mount+**pid**
+namespaces (nothing can outlive a test; the board's network is never touched): `system/tests/*.sh`.
+
+## 2b. OpenWrt feature coverage (audit 2026-12-14)
+
+The user's OpenWrt list, in their order, then the other OpenWrt building blocks this router replaces. "Deployed"
+= running on the board; "staged" = built, tested, waiting in `~/bin/stage`; tests: unit + board namespace suites.
+
+| OpenWrt feature (package) | Rust component | State | Tests |
+|---|---|---|---|
+| 1. Firewall, zones, NAT, port forwards, apply-with-rollback (fw4, LuCI apply) | `rfw` (`[[zone]]`, `[[forwarding]]`, `[[rule]]`, `[[redirect]]`, `apply --confirm`) | **deployed** | 27 + 20 netns |
+| 2. WAN client + multi-WAN failover (netifd, odhcpc, mwan3) | `wand` (DHCPv4 or static per WAN, metric failover usb0 ↔ USB Ethernet, probes) | **deployed** 2026-12-14 (NetworkManager off) | 52 + 16 netns |
+| 3. Web interface (LuCI on uhttpd) | `rweb` (login, devices, Wi-Fi, network, firewall + port forwards, DNS, VPN, stats, system, Telegram access, queued changes applied as root) | **deployed** (Apple-style redesign, 2026-12-14) | 99 + 49 netns |
+| 4. Guest Wi-Fi (second SSID + isolated zone) | `apd` guest BSS (ap_isolate) + `routerd` guest LAN + `rfw` guest zone | **deployed** | apd 71, routerd 65 |
+| 5. Ad blocking (adblock) | `routerd` DNS blocking + weekly StevenBlack list, upstream AdGuard DNS (94.140.14.14/15.15) since 2026-12-15 | **deployed** (90,755 domains + AdGuard's filtering) | routerd 65, router netns 26 |
+| 6. WireGuard VPN (wireguard-tools, luci-proto-wireguard) | `wgd` (user space, boringtun; peers, QR, firewall zone) | **deployed** 2026-12-14 (wg0 10.44.0.1, vpn zone committed) | 27 + 39 netns + 29 deploy |
+| 7a. IPv6 (odhcp6c, odhcpd: RA, DHCPv6-PD, ULA) | `wand` (RA/SLAAC + DHCPv6-PD) + `routerd` (RA, RDNSS, ULA fallback, stateless DHCPv6) + `rfw` (v6 rules, optional NAT66) | **deployed** 2026-12-14 (behind the Mac: ULA only, no default router) | 55 netns |
+| 7b. Statistics (luci-app-statistics, nlbwmon) | `rweb` sampler, 10 min / 24 h / 30 d, per device | **deployed** | in rweb |
+| DHCP + DNS server (dnsmasq), static leases | `routerd` (`[[dhcp.static]]`) | **deployed** | 65 |
+| Access point (hostapd) | `apd` (+ native Rust AP, replaces wpa_supplicant) | **deployed**; native AP **staged** for trial | 71 + nl80211 31 |
+| Regulatory / channel (iw reg, wifi auto channel) | `apd` channel choice + rebuilt `ath.ko` | **deployed** | — |
+| mDNS (umdns) | `mdnsd` | **deployed** (avahi off; 0.9 MB) | 36 + 39 netns |
+| NTP client (sysntpd) | `wand` SNTP | **deployed** (timesyncd off) | in wand |
+| WPA2 / WPA2-WPA3 | `apd` `security = "wpa2" / "wpa2-wpa3"` | **deployed** (WPA2) | in apd |
+| Notifications (no OpenWrt default) | `alertd` (Telegram/Discord), `botd` (Telegram/Discord commands) | **deployed** (Telegram) | 47, 100 |
+| LED control (ledtrig) | MCU sketch v3 on the 8x13 matrix + `ledd` (brightness, night mode) | **deployed** 2026-12-15 (night 20:00-07:00 off) | ledd 12 + 10 on the real MCU |
+
+Requested 2026-12-14, built and deployed the same day: SQM/QoS (`sqmd`, cake, replaces sqm-scripts; needed the
+kernel modules in `system/kmods`), UPnP IGD + NAT-PMP/PCP (`upnpd`, off by default, LAN-only, replaces miniupnpd), a
+Diagnostics page (ping/traceroute/DNS lookup/internet check via the sandboxed `rweb-diag` helper), Backup/Restore of
+the settings (checked, all-or-nothing), and a 2.4 / 5 GHz switch on the Wi-Fi page. Not planned: dynamic DNS (the router sits behind the
+server's NAT), Wi-Fi MAC filtering, PPPoE (no use here), 802.11r/k/v.
+
+## 2c. TP-Link Archer C6 v5 parity (the user's home router, firmware 1.10.2; read from its admin app's routes)
+
+| TP-Link section | OSSC router |
+|---|---|
+| Network map, network status, connections, usage stats | have: Overview, Devices, Statistics |
+| Internet (basic/advanced), IPv6 | have: wand; IPv6 deployed 2026-12-14 |
+| Wireless basic, guest network | have: apd + rweb Wi-Fi page |
+| Firewall, port forwarding, UPnP, WireGuard server, time sync | have (upnpd deployed, off) |
+| Diagnostics, backup/restore, reboot, QoS | have (deployed 2026-12-14; SQM on) |
+| Parental controls (profiles, schedules, time limits, content filter) | **have** (2026-12-15): rfw `[[profile]]` (weekly windows, pause, daily limit) + routerd `[[dns.profile]]` (categories, lists, SafeSearch) |
+| Access control (block/allow list) | **have**: rfw `[access]`, Block/Unblock on Devices (no deauth: a blocked device stays associated but gets no DHCP, router or internet) |
+| Address reservation | **have**: Network page writes routerd `[[dhcp.static]]` |
+| IP & MAC binding | **have**: rfw `[[ipmac]]`, import from current devices |
+| DMZ host | **have**: rfw `[dmz]` (after port forwards and UPnP; the router's own ports stay) |
+| Static routing | **have**: routerd `[[route]]` (protocol 82); add the routed subnet to the lan zone by hand |
+| Wireless schedule | **have**: apd `[[schedule]]`, guest time limit |
+| Time settings (time zone, NTP servers) | **have**: Time page (timedatectl via root apply); set to Asia/Kolkata 2026-12-15 |
+| System log | **have**: `rweb-log` helper |
+| Administration (admin password, session timeout) | **have**: current password required, checked again by root |
+| LED control / night mode | **have**: ledd + sketch v3 (LED page: brightness 0-7, night schedule) |
+| Scheduled reboot | **have**: `rweb-reboot.timer` written by root apply |
+| DDNS | **have** (2026-12-15): `ddnsd` (DuckDNS, Cloudflare, dyndns2/No-IP, custom URL); Dynamic DNS page; installed, off (needs your account; behind the server's NAT the upstream needs a port forward too) |
+| VPN client | **have** (2026-12-15): wgd `[client]` (wgc0), split or full tunnel (DSCP-marked LAN traffic, no policy routing in this kernel), kill switch; VPN page imports a wg-quick .conf; installed, off until configured |
+| Port triggering, ALG | low priority (UPnP covers most cases) |
+| OpenVPN, PPTP server | not planned (WireGuard; PPTP is insecure) |
+| EasyMesh, Alexa, Google Assistant, TP-Link ID cloud, TR-069 (cwmp), IPTV/VLAN, WPS, operation mode | not applicable here |
+
+## 3. Network design
+
+- **Zones** (`/etc/rustino/firewall.toml`, rfw): `lan` wlan0 10.42.0.0/24 input accept; `guest` wlan0g
+  10.43.0.0/24 input reject + DHCP/DNS/ICMP only, isolated (no lan access, no station-to-station: `ap_isolate`);
+  `wan` usb0, enx* input reject (SSH allowed), masquerade; `vpn` wg0 10.44.0.0/24 (added by `deploy vpn`).
+  Forwardings: lan→wan, guest→wan, vpn→lan, vpn→wan. Replies are accepted by conntrack before zone rules.
+- **Addresses**: router 10.42.0.1 (`router.lan`); pools .100-.199 per LAN; leases 3600 s.
+- **DNS**: routerd on 10.42.0.1/10.43.0.1:53, upstreams from `/etc/resolv.conf` (the WAN's DNS), cache 2048,
+  blocking lists in `/var/lib/routerd/blocklists/` (StevenBlack unified hosts, weekly timer).
+- **Wi-Fi**: country IN (user hint; with the rebuilt ath.ko it opens 36-48 and 149-165 immediately); "ossc router" and
+  "ossc router guest" share one channel (radio limit: one channel, ≤ 2 APs); 80 MHz on 36 (centre 5210); WPA2-PSK.
+- **One band at a time** (asked 2026-12-14; decision: keep 5 GHz): the WCN3990 is a single 1x1 radio and allows
+  at most 2 APs on **one** channel, so 5 GHz and 2.4 GHz cannot run together. A USB Wi-Fi adapter is not an option
+  while the board's only USB-C port is the server link (the kernel also lacks USB Wi-Fi drivers; ath9k_htc
+  firmware is present, the module is not). apd keeps 2.4 GHz only as a fallback when 5 GHz cannot start.
+- **IPv6**: off on the WAN (the server/Mac links provide none); deferred until an upstream offers it.
+- **NetworkManager** still runs the WAN (usb0) until `deploy wan` (wand); wlan0 and wlan0g are NM-unmanaged
+  (`/etc/NetworkManager/conf.d/90-rustino-wlan0.conf`).
+
+## 4. Boot (measured)
+
+- Stock 28.5 s → 18.6 s after debloat (9.4 → 5.8 GB) and kernel `quiet` (kernel 6.3 → 3.8 s).
+- 2026-12-14 (rfw at boot, apd v1, rebuilt ath.ko): `systemd-analyze` 22.5 s from power-on (firmware 4.5 + loader
+  1.4 + kernel 3.75 + userspace 12.8); AP up on 5 GHz 80 MHz at 21.0 s.
+- 2026-12-14 08:02 cold start on the server link (apd v2): **AP up on 5 GHz 80 MHz 17.8 s after kernel start**
+  (apd itself: 1.1 s, no scan), guest AP 0.75 s later; `systemd-analyze` 23.3 s total
+  (`results/2026-12-14-cold-start-server.txt`).
+
+## 5. Deployment
+
+Everything is installed with `/usr/local/sbin/deploy` (source `system/deploy`) from `~/bin/stage` (SHA256SUMS).
+Run each step as **one line from the Mac** (`ssh -t arduino@<board> 'sudo deploy STEP'`): lines pasted after a
+bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) shows what runs.
+
+| Step | Command | State |
+|---|---|---|
+| 1 firewall | `deploy firewall` then (new session) `deploy firewall-commit` | done 2026-12-14 |
+| 2 routerd v2 | `deploy routerd` | done |
+| 3 apd v2 | `deploy apd` | done (+ guest fix) |
+| 4 web page | `deploy web` (password kept on redeploy; restarts rweb) | done; branding deployed 08:49 |
+| 5 guest Wi-Fi | `deploy guest`, `guest-off`/`guest-on`/`guest-debug` | done (now "ossc router guest") |
+| 6 blocklists | `deploy blocklists` | done |
+| 7 wand | `deploy wan` → (new session) `deploy wan-commit`; `wan-revert` | done 2026-12-14 15:13 (online in 200 ms) |
+| 8 VPN | `deploy vpn` → `deploy firewall-commit`; `vpn-off` | done 2026-12-14 15:12 |
+| 9 tools + cleanup | `deploy tools`, `deploy cleanup` | done 2026-12-14 (6 packages, 26 MB removed) |
+| 10 MCU link | `deploy mcu-link` / `mcu-link-revert` | optional |
+| 11 mDNS | `deploy mdns-preview`, `deploy mdns` / `mdns-revert` | done 2026-12-14 15:11 |
+| alerts | `deploy alerts` (installs a handed-over token from `~/.telegram.token.new`) | done 08:50 (chat_id pending) |
+| bot | `deploy bot` (installs `~/botd.toml.new` + handed-over tokens) | done 08:51, Telegram-only |
+| 12 cold start | power cycle; measure | done 2026-12-14 08:02 (server link) |
+| 5 GHz fix | `~/ath-build/ath-userhints build/install/undo/status` | done |
+| LED matrix | `sudo ~/mcu-matrix/flash-sketch-only /home/arduino/mcu-matrix/build/ossc_matrix.ino.elf-zsk.bin` | done 08:53 |
+| Wi-Fi names | `ssid` in `/etc/rustino/ap.toml` + `systemctl restart apd` | "ossc router" / "ossc router guest" since 08:52 (backups ap.toml.prev, .prev2) |
+| IPv6, SQM, UPnP, extras | `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy wan`, `deploy web`, `deploy sqm`, `deploy upnp` | done 2026-12-14 17:20-17:57 |
+| TP-Link set | `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy apd`, `deploy web` (creates group `rweb-logs`), `deploy blocklists` (category lists) | done 2026-12-15 (reboot test passed) |
+| LED night mode | flash sketch v3 (`flash-sketch-only ~/tplink-sketch/build/ossc_matrix.ino.elf-zsk.bin`), `bash ~/bin/tests/ledd-mcu-test.sh`, then `deploy led` | done 2026-12-15 04:20 IST (test 10/10; reboot test passed) |
+| native AP trial | `sudo ~/bin/stage/apd-native-trial [MINUTES]` (stops apd.service, runs the native AP, always restores apd.service on exit) | ready |
+
+Rollback: `deploy rollback NAME` (previous binary + unit) for routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd
+alertd botd sqmd upnpd ledd (the previous staging directory is `~/bin/stage.prev`; the previous deploy script `/usr/local/sbin/deploy.prev`).
+Install a new `deploy` from the stage before using its new steps: `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`;
+rfw and wand changes revert by themselves unless committed from a new session.
+
+## 6. Operating it
+
+- **Admin page**: http://10.42.0.1/ (or http://router.lan/) from "ossc router"; LAN only (rweb is sandboxed to
+  10.42.0.0/24 and localhost). Stats history is saved every 15 min to `/var/lib/rweb/stats.json`.
+- **Bots / alerts**: Telegram bot "OSSC Router" (@OSSCRTBot); Discord bot in the club server's private
+  core-members channel (setup steps in the checklist). Alerts come from alertd; commands from botd.
+- **SSH**: `ssh -J tower arduino@10.55.0.2` (through the server; the server password first, then the board's
+  key or password) or `ssh arduino@10.42.0.1` from "ossc router". Host key alias `ossc.local`.
+- **VPN** (after step 8): `sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr]`, then
+  `sudo systemctl reload wgd`.
+- **LED matrix**: the OSSC sketch loops forever; restore the previous sketch with
+  `flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-*.bin`.
+
+## 7. Security model
+
+- **Services** run with systemd sandboxing: DynamicUser where possible (routerd, rweb, mdnsd, alertd, botd), only
+  the capabilities needed (routerd: NET_BIND_SERVICE+NET_RAW; apd: NET_ADMIN+NET_RAW; wgd and rfw: NET_ADMIN),
+  ProtectSystem=strict,
+  SystemCallFilter=@system-service, MemoryDenyWriteExecute, RestrictAddressFamilies.
+- **Secrets** (never printed, never in git, never in chat):
+
+| Secret | Where |
+|---|---|
+| Wi-Fi passphrases | `/etc/rustino/ap.psk`, `ap-guest.psk` (root 0600), passed as systemd credentials |
+| admin page password | `/etc/rustino/rweb.passwd` (argon2 hash, root 0640) |
+| VPN keys | `/etc/rustino/wg.key` (+ `wg-psk-*`), root 0600 |
+| Telegram token | `/etc/rustino/telegram.token` (root 0600); on the Mac in `sudo.txt` (`telegram_bot=`) |
+| Discord webhook / bot token | `/etc/rustino/discord.webhook`, `/etc/rustino/discord-bot.token` (root 0600) |
+| server password | `sudo.txt` on the Mac (`sudo_pass=`), 0600, git-ignored; used via `system/server/askpass-sudotxt` |
+
+- **Firewall**: WAN input rejected except SSH (and UDP 51820 once the VPN is deployed); guests reach only the
+  internet + DHCP/DNS; anti-spoofing per zone; mDNS is not answered on the WAN.
+- **Never** (each has bitten or nearly bitten): run bare `adb`; delete
+  `/var/lib/arduino-unoq-config/bootloader_burned.flag` (the board would reflash its MCU loader at boot); write
+  MCU option bytes, burn the bootloader or use `arduino-cli upload` (it rewrites the loader when it differs);
+  run `apt autoremove` (apt considers openssh-server and the Arduino packages removable since the debloat; they
+  are now `apt-mark manual`); let the upstream machine join the router's Wi-Fi.
+
+## 8. The server side
+
+See `system/server/README.md`. Profile `unoq-usb` (shared, 10.55.0.1/24, IPv6 off), fixed lease 10.55.0.2
+(`/etc/NetworkManager/dnsmasq-shared.d/90-ossc-router.conf`). ufw (deny in/routed) and Docker (FORWARD DROP)
+are active; NetworkManager's shared mode inserts its own iptables rules when the link comes up (verified 2026-12-14:
+nm-sh-in accepts DHCP/DNS, nm-sh-fw forwards 10.55.0.0/24, MASQUERADE), so no ufw change was needed.
+
+## 9. The MCU (LED matrix)
+
+See `system/mcu-matrix/README.md`. The sketch is built on the board with arduino-cli and Arduino's
+`Arduino_RouterBridge` library; `flash-sketch-only` verifies the loader read-only (it was proven byte-identical to
+the core's loader offline from the 2026-12-06 flash dump), saves the current slot, then writes only 0x08100000.
+
+## 10. Results
+
+| What | Result | File |
+|---|---|---|
+| routerd vs dnsmasq (DNS) | max qps 49,665 vs 37,628 (+32%); single client +52%; queries per CPU-second 66.7k vs 47.2k (+41%); RSS 2.3 vs 5.9 MB | `results/2026-12-13-router-routerd.txt` |
+| Wi-Fi | 20 MHz: 76.1 Mbit/s (home); 2.4 GHz ch 1: ~50 Mbit/s; 80 MHz: iPhone link 433 Mbit/s, speed test 66 Mbit/s limited by the college/Mac upstream (board's own download 44-76 Mbit/s) | checklist |
+| WireGuard (wgd) | 285 Mbit/s with both tunnel ends on the board; RSS 2.7 MB | `results/2026-12-14-wgd-netns-test.txt` |
+| mDNS | mdnsd 2.4 MB vs avahi 5.7 MB | `results/2026-12-14-mdnsd-netns-test.txt` |
+| 5 GHz fix | AP on ch 36 80 MHz at boot with no other AP nearby | `results/2026-12-14-ath-userhints.txt` |
+| Boot | 28.5 → 18.6 s; 22.5 s total with firmware/loader today; 24.7 s total with every service on 2026-12-15 (Wi-Fi up 19.1 s after boot) | `results/2026-12-13-boot-*.txt`, `results/2026-12-15-tplink-deploy.txt` |
+| SQM (home line via the Mac) | ping during an upload: 313 ms without, 40 ms with cake at 108/5.4 Mbit/s | `results/2026-12-14-deploy-ipv6-sqm-extras.txt` |
+| Full board regression | 2026-12-15: 12 suites, 495 PASS / 0 FAIL (incl. new rfw-devices 60, routerd-profiles 32) | `results/2026-12-15-tplink-deploy.txt` |
+| Live tests with a real phone (test phone) | 2026-12-15: address reservation, block/unblock, parental schedule + pause/resume + content filter + SafeSearch, IP-MAC binding (impostor dropped), guest isolation, guest time limit, Wi-Fi schedule (guest and all Wi-Fi) all PASS; static route and DMZ (TCP/UDP) PASS without the phone; router.lan needs the phone's Private DNS off | `results/2026-12-15-live-phone-tests.txt` |
+| Native Rust AP on the radio | trial 1: the phone associated, WPA2 handshake, DHCP, 433 Mbit/s, internet flows; but it was kicked 5 times (reason 34, firmware low-ACK reports from power save); fixed (poll first, kick only without an answer); trial 2 (10 min): no kicks, the one low-ACK report was answered and the phone kept | `results/2026-12-15-live-phone-tests.txt` |
+
+## 10b. Capacity (2026-12-14, on the server link)
+
+| Limit | Value |
+|---|---|
+| Wi-Fi devices | **32** at once (driver limit; main + guest networks share the one radio) |
+| DHCP addresses | 100 on the main network, 100 on the guest network |
+| Internet through the server | **83-86 Mbit/s down, 252 Mbit/s up** (measured; the bottleneck) |
+| USB link to the server | 480 Mbit/s (USB 2.0); ~250-300 usable (estimate) |
+| Wi-Fi link per device | up to 433 Mbit/s (80 MHz, 1 stream); ~250 Mbit/s real for one close device (estimate) |
+| DNS / VPN | ~49,700 lookups/s; WireGuard 285 Mbit/s: neither limits anything |
+
+Rough guide for the ~85 Mbit/s internet share: chat/browsing 25-32 devices; video calls (~3 Mbit/s) ~25;
+HD streaming (~5 Mbit/s) ~15; 4K (~25 Mbit/s) ~3. `results/2026-12-14-capacity.txt`.
+
+## 11. Repository map
+
+| Path | What |
+|---|---|
+| `crates/` | all Rust crates (table in §2); `Cargo.toml` workspace, release profile LTO + strip |
+| `system/deploy` | the deploy tool; `system/router/` firewall/NAT/routerd configs; `system/usb-wan/` USB gadget WAN |
+| `system/tests/` | netns test suites (rfw, wand, router, rweb, wgd, mdnsd, deploy-vpn) |
+| `system/ath-userhints/` | the ath.ko rebuild tool |
+| `system/mcu-matrix/` | LED matrix sketch + `flash-sketch-only` |
+| `system/server/` | server access helpers and setup |
+| `docs/` | this file, the checklist, the status-file contracts |
+| `results/` | measurements and test logs |
+| `backup/` | **private**: MCU flash dump, factory image (never redistribute, never commit) |
+| `docs/research/` (`00-`…`10-*.md`, the synthesis report, `notes/`) | the original research phase (2026-12-06) |
+
+Build: `cargo zigbuild -p CRATE --release --target aarch64-unknown-linux-gnu.2.36`; board lint with zig as the C
+compiler for ring: `CC_aarch64_unknown_linux_gnu=<cargo-zigbuild wrapper> cargo clippy --target
+aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
+
+## 12. Open items
+
+0. TP-Link set (2026-12-15): LED night mode done (sketch v3 flashed, ledd deployed); time zone set to Asia/Kolkata
+   (2026-12-15 04:18 IST, through the admin page's apply path; clock synced by wand); WireGuard client mode and
+   DDNS not started; no deauth of blocked devices; static routes need the routed subnet added to the lan zone.
+   Home line: GitHub's 185.199.109.133 does not answer from the Mac or the board, so each blocklist download that
+   picks it first waits 25 s (curl then moves on).
+
+1. Done 2026-12-14 08:02: board on the server (rear USB 3.0 port), NAT through ufw/Docker works, cold start
+   measured. 4 phones were online through the server at 08:30 (leases + Wi-Fi stations).
+2. Telegram done (2 allowed chats; alerts to <chat-id-1>). The board runs at ~46.5 °C on the server, above the 45 °C
+   alert limit: alerts every 30 min unless `threshold_c` in /etc/rustino/alertd.toml is raised.
+   Allow more users: they send /id to @OSSCRTBot; add the id to `allowed_chat_ids` in /etc/rustino/botd.toml;
+   `systemctl restart botd`. A Telegram group (negative id) gives every member access.
+3. Discord bot IDs (application, server, channel, core role); `deploy bot` (Telegram works without them).
+4. Done 2026-12-14: steps 7, 8, 9, 11 deployed and a reboot test passed (all services up, no failed units,
+   `results/2026-12-14-reboot-after-full-deploy.txt`). NetworkManager, avahi, timesyncd, thermald and cron are gone
+   from the running system.
+5. Native AP backend: radio trial (`apd-native-trial`), then make it the default and retire wpa_supplicant.
+   Fixed 2026-12-15: apd's channel planner no longer counts the board's own BSSIDs (scan cache) as neighbours.
+6. IPv6 deployed 2026-12-14; behind the Mac (RAs with a ULA, no IPv6 internet) routerd advertises no default router
+   (`default_router = "auto"` needs a delegated prefix; "always" + rfw masq6 for NAT66). rweb's 24 MB RSS after
+   login (argon2 working memory) could be trimmed.
+7. SQM set for the college line on 2026-12-15: 79000/216000 kbit (measured 86-90/240 Mbit/s); home settings in /etc/rustino/sqm.toml.prev-home.
+8. Paused 2026-12-15 06:47 (board taken to college). First at college: remove the test reboot schedule
+   (`rweb-reboot.timer`, every Tuesday 06:44, set by the live test), check whether the 06:44 scheduled reboot fired
+   (the board vanished from the Mac's USB at 06:46), check LED night mode ended at 07:00, set SQM for the college
+   line, then review/test/deploy the WireGuard client and DDNS (being built). Not testable without the user: the admin
+   password change in a browser.

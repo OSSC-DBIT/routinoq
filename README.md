@@ -1,0 +1,84 @@
+# routinoq: the OSSC Router
+
+A Wi-Fi router built on the **Arduino UNO Q** (Qualcomm QRB2210 + STM32U585), whose whole userspace is written in
+**Rust**. It replaces the usual router stack (dnsmasq, hostapd/wpa_supplicant, NetworkManager, iptables scripts,
+avahi, sqm-scripts, miniupnpd, LuCI) with small, sandboxed Rust daemons, and adds a modern admin page, Telegram/Discord
+alerts and bots, and an LED-matrix status display.
+
+Built and maintained by the **OpenSource Students Club, DBIT (OSSC)**.
+
+## Features
+
+- **Firewall** (`rfw`): nftables zones (lan / guest / wan / vpn), NAT, port forwards, anti-spoofing, IPv6, and
+  apply-with-automatic-rollback (a change is undone unless confirmed).
+- **DHCP and DNS** (`routerd`): DHCPv4, a caching DNS forwarder, local names (`router.lan`), DNS ad blocking,
+  IPv6 router advertisements / DHCPv6, per-device content filtering and SafeSearch.
+- **Wi-Fi** (`apd`): main and isolated guest networks, automatic channel choice, schedules, a guest time limit, and
+  an experimental native Rust access point (WPA2 without wpa_supplicant).
+- **WAN** (`wand`): DHCP/static uplinks, failover, IPv6 (SLAAC + DHCPv6-PD), time sync.
+- **VPN** (`wgd`): user-space WireGuard server (peers with QR codes) and client (split or full tunnel, kill switch).
+- **TP-Link-style controls**: access control, parental controls (schedules, pause, daily limits, content filter),
+  address reservation, IP & MAC binding, DMZ, static routes, scheduled reboot.
+- **QoS** (`sqmd`, cake), **UPnP IGD / NAT-PMP / PCP** (`upnpd`), **mDNS / DNS-SD** (`mdnsd`), **Dynamic DNS**
+  (`ddnsd`).
+- **Admin page** (`rweb`): responsive, light/dark, no JavaScript required, strict CSP; every change is queued and
+  applied by root through a separate, checked path. Diagnostics, system log, backup/restore, statistics.
+- **Alerts and bots** (`alertd`, `botd`): temperature alerts and status commands over Telegram and Discord.
+- **LED matrix** (`ledd` + an MCU sketch): the OSSC logo on the board's 8x13 matrix, brightness and night mode.
+
+## Hardware
+
+- Arduino UNO Q (2 GB), Debian 13 with Arduino's kernel; the board reaches the internet over its USB-C link
+  (USB networking to a host) or a USB Ethernet adapter, and serves Wi-Fi on 5 GHz (80 MHz) or 2.4 GHz.
+- A few kernel modules are rebuilt from Arduino's kernel source (`system/ath-userhints`, `system/kmods`) for
+  5 GHz at boot and for traffic shaping.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `crates/` | the Rust workspace: one crate per daemon or tool, plus shared libraries (`nl80211`, `rtime`, `unoq-proto`) |
+| `system/deploy` | the deploy tool used on the board (`sudo deploy STEP`) |
+| `system/tests/` | network-namespace test suites run on the board's real kernel, and the `regress.sh` runner |
+| `system/router/`, `system/server/`, `system/mcu-matrix/`, `system/kmods/`, `system/ath-userhints/` | configs, host-side helpers, the LED sketch and flashing tool, kernel-module builds |
+| `docs/OSSC-ROUTER.md` | **start here**: the end-to-end description (topology, components, deployment, security, results) |
+| `docs/status-files.md` | the JSON status-file contracts between the daemons and the admin page |
+| `docs/research/` | the original research pack (2026-12-06) that led to the project |
+| `results/`, `benchmarks/` | measurements, test logs and benchmark data |
+
+## Building
+
+Cross-compile on macOS or Linux with [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild):
+
+```sh
+cargo zigbuild --workspace --release --target aarch64-unknown-linux-gnu.2.36
+```
+
+Unit tests and lint run on the host:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+## Deploying
+
+Copy the release binaries and the unit/config files to `~/bin/stage` on the board (with a `SHA256SUMS` file), install
+`system/deploy` as `/usr/local/sbin/deploy`, then run steps such as `sudo deploy firewall`, `sudo deploy routerd`,
+`sudo deploy apd`, `sudo deploy web`. Firewall and WAN changes roll back by themselves unless committed from a new
+session. See `docs/OSSC-ROUTER.md` §5 for the full order.
+
+## Testing on the board
+
+`system/tests/regress.sh DIR` runs every namespace suite (firewall, devices, WAN, DHCP/DNS, profiles, web, VPN
+server and client, mDNS, IPv6, SQM, UPnP, deploy, DDNS) with the binaries in `DIR`, unprivileged, in throwaway
+user + network + mount + PID namespaces: the board's real network is never touched.
+
+## License
+
+GPL-3.0-only, see [`LICENSE`](LICENSE). Bundled third-party assets keep their own licenses: the Geist Mono font
+(`crates/rweb/assets/fonts/OFL.txt`) and Lucide icons (`crates/rweb/assets/icons/LICENSE`).
+
+## Maintainers
+
+Pavan Gowda S K and Mithun Gowda B, for the OpenSource Students Club, DBIT.

@@ -1,0 +1,53 @@
+# boot-report (system/boot-report) for the last five boots, run 2026-12-13 after stage B
+# -4,-3: stock (2026-12-06); -2: stock (2026-12-13 baseline, board not on this Wi-Fi until ~37 min in); -1: stage A; 0: stage B
+boot -4: Startup finished in 4.560s (firmware) + 1.383s (loader) + 6.537s (kernel) + 16.409s (userspace) = 28.890s.
+  filesystems ready                 +8.3   @  20.8
+  modem DSP up (runs Wi-Fi fw)      +9.6   @  22.1
+  Wi-Fi firmware handshake         +10.4   @  22.9
+  Wi-Fi chip ready (wlan0)         +14.2   @  26.7
+  ssh listening                    +11.0   @  23.5
+  default target reached           +13.9   @  26.4
+  access point up                       -
+  Wi-Fi client connected           +21.1   @  33.6
+
+boot -3: Startup finished in 4.580s (firmware) + 1.382s (loader) + 6.074s (kernel) + 16.340s (userspace) = 28.377s.
+  filesystems ready                 +8.2   @  20.3
+  modem DSP up (runs Wi-Fi fw)      +9.7   @  21.7
+  Wi-Fi firmware handshake         +10.5   @  22.6
+  Wi-Fi chip ready (wlan0)         +14.4   @  26.4
+  ssh listening                    +11.2   @  23.2
+  default target reached           +13.8   @  25.8
+  access point up                       -
+  Wi-Fi client connected           +21.4   @  33.4
+
+boot -2: Startup finished in 4.510s (firmware) + 1.382s (loader) + 6.425s (kernel) + 16.191s (userspace) = 28.510s.
+  filesystems ready                 +8.2   @  20.5
+  modem DSP up (runs Wi-Fi fw)      +9.6   @  22.0
+  Wi-Fi firmware handshake         +10.5   @  22.8
+  Wi-Fi chip ready (wlan0)         +14.3   @  26.6
+  ssh listening                    +11.1   @  23.4
+  default target reached           +13.5   @  25.8
+  access point up                       -
+  Wi-Fi client connected         +2223.4   @2235.7
+
+boot -1: Startup finished in 4.489s (firmware) + 1.381s (loader) + 6.379s (kernel) + 11.613s (userspace) = 23.864s.
+  filesystems ready                 +8.1   @  20.3
+  modem DSP up (runs Wi-Fi fw)      +9.4   @  21.6
+  Wi-Fi firmware handshake         +10.2   @  22.5
+  Wi-Fi chip ready (wlan0)         +18.3   @  30.5
+  ssh listening                    +11.0   @  23.3
+  default target reached           +11.5   @  23.7
+  access point up                       -
+  Wi-Fi client connected           +25.6   @  37.9
+
+boot 0: Startup finished in 4.466s (firmware) + 1.380s (loader) + 6.234s (kernel) + 10.559s (userspace) = 22.641s.
+  filesystems ready                 +8.2   @  20.3
+  modem DSP up (runs Wi-Fi fw)      +9.2   @  21.3
+  Wi-Fi firmware handshake          +9.9   @  21.9
+  Wi-Fi chip ready (wlan0)         +17.6   @  29.6
+  ssh listening                    +10.2   @  22.3
+  default target reached           +10.4   @  22.5
+  access point up                       -
+  Wi-Fi client connected           +25.3   @  37.4
+
+check: multi-user.target reached after 10.410s in userspace.

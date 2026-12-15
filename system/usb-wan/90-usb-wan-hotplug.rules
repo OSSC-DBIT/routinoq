@@ -1,0 +1,5 @@
+# /etc/udev/rules.d/90-usb-wan-hotplug.rules
+# adbd builds the USB gadget only if a device controller exists when it starts. The controller
+# appears when the USB-C port switches to device mode (cable to the server plugged in after boot),
+# so restart adbd then; at boot this just starts it in its normal place.
+ACTION=="add", SUBSYSTEM=="udc", RUN+="/usr/bin/systemctl --no-block try-restart adbd.service"

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# kmods: build the traffic-shaping kernel modules Arduino's kernel lacks (for sqmd / SQM), the same way as the
+# ath.ko rebuild (system/ath-userhints): Arduino's own source of the running kernel's commit, the unpacked
+# linux-headers package of the exact build (config identical to /boot/config-*), Debian gcc 14.2.0-19.
+# These are NEW modules (sch_cake, sch_fq_codel, sch_htb, ifb, cls_matchall): nothing in the kernel is replaced.
+# ifb is patched for ingress-only use (this kernel has no CONFIG_NET_REDIRECT; see cmd_build).
+#
+#   kmods build            (as arduino) build into ~/kmods/out, check vermagic, record sha256
+#   sudo kmods install     copy to /lib/modules/KVER/updates/kmods/, depmod, load them once (modprobe)
+#   sudo kmods undo        unload what is not in use, remove the files, depmod
+#   kmods status           what is installed / loaded
+#
+# Inputs: ~/kmods/src/{sch_cake,sch_fq_codel,sch_htb,cls_matchall,ifb}.c from arduino/linux-qcom
+# f56a3e0c99c68925a954778910129f3ee6371849 (net/sched/*, drivers/net/ifb.c); headers unpacked by ath-userhints in
+# ~/ath-build/root (or set HDRS=).
+set -euo pipefail
+export PATH="/usr/sbin:/sbin:$PATH"
+KVER=$(uname -r)
+B=${KMODS:-/home/arduino/kmods}
+H=${HDRS:-/home/arduino/ath-build/root/usr/src/linux-headers-$KVER}
+DEST=/lib/modules/$KVER/updates/kmods
+MODS="sch_cake sch_fq_codel sch_htb cls_matchall ifb"
+CC=${CC:-gcc-14}
+die() { echo "kmods: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+
+cmd_build() {
+  command -v "$CC" >/dev/null && command -v make >/dev/null || die "needs gcc-14 and make"
+  [ -d "$H" ] || die "no headers at $H (run ath-userhints build once, or set HDRS)"
+  local d=$B/build m
+  rm -rf "$d"; mkdir -p "$d/net/sched" "$d/drivers/net" "$B/out"
+  for m in sch_cake sch_fq_codel sch_htb cls_matchall; do cp "$B/src/$m.c" "$d/net/sched/"; done
+  cp "$B/src/ifb.c" "$d/drivers/net/"
+  # This kernel has no CONFIG_NET_REDIRECT, so struct sk_buff has no `from_ingress` bit (adding it would change the
+  # struct for the whole kernel). sqmd redirects ONLY the WAN's ingress into ifb, so every packet ifb sees came
+  # from ingress: patch the one test to "always ingress" (re-inject into the receive path after shaping).
+  # Consequence: this ifb must not be used for egress redirects. The copy is patched; ~/kmods/src stays pristine.
+  local n; n=$(grep -c 'if (!skb->from_ingress) {' "$d/drivers/net/ifb.c")
+  [ "$n" = 1 ] || die "ifb.c: expected exactly one 'if (!skb->from_ingress) {', found $n"
+  sed -i 's/if (!skb->from_ingress) {/if (!IFB_RUSTINO_ALWAYS_INGRESS) { \/\* rustino: no CONFIG_NET_REDIRECT \*\//' "$d/drivers/net/ifb.c"
+  sed -i '0,/^#include/s//#define IFB_RUSTINO_ALWAYS_INGRESS 1\n#include/' "$d/drivers/net/ifb.c"
+  grep -q 'if (!IFB_RUSTINO_ALWAYS_INGRESS) {' "$d/drivers/net/ifb.c" || die "ifb.c patch did not apply"
+  printf 'obj-m += net/sched/ drivers/net/\n' > "$d/Kbuild"
+  printf 'obj-m += sch_cake.o sch_fq_codel.o sch_htb.o cls_matchall.o\n' > "$d/net/sched/Kbuild"
+  printf 'obj-m += ifb.o\n' > "$d/drivers/net/Kbuild"
+  say "building $MODS against $H"
+  make -s -C "$H" M="$d" CC="$CC" modules > "$d/build.log" 2>&1 || { tail -40 "$d/build.log"; die "build failed"; }
+  grep -vE "^\s*$" "$d/build.log" | grep -vi "compiler differs" | sed 's/^/   | /' || true
+  local want; want=$(modinfo -F vermagic /lib/modules/"$KVER"/kernel/drivers/net/wireless/ath/ath.ko)
+  for m in $MODS; do
+    local ko; ko=$(find "$d" -name "$m.ko" | head -1)
+    [ -s "$ko" ] || die "no $m.ko"
+    strip --strip-debug -o "$B/out/$m.ko" "$ko"
+    [ "$(modinfo -F vermagic "$B/out/$m.ko")" = "$want" ] || die "$m: vermagic differs from the running kernel's modules"
+    printf '   %-14s %7s bytes  depends: %s\n' "$m" "$(stat -c %s "$B/out/$m.ko")" "$(modinfo -F depends "$B/out/$m.ko")"
+  done
+  (cd "$B/out" && sha256sum ./*.ko > SHA256SUMS)
+  say "built in $B/out; install with: sudo kmods install"
+}
+
+cmd_install() {
+  [ "$(id -u)" -eq 0 ] || die "needs root"
+  [ -s "$B/out/SHA256SUMS" ] || die "build first"
+  (cd "$B/out" && sha256sum -c --quiet SHA256SUMS) || die "modules changed since they were built"
+  install -d -m 0755 "$DEST"
+  local m
+  for m in $MODS; do install -m 0644 "$B/out/$m.ko" "$DEST/$m.ko"; done
+  depmod -a "$KVER"
+  for m in $MODS; do
+    [ "$(modinfo -n "$m")" = "$DEST/$m.ko" ] || die "$m: depmod does not resolve to $DEST"
+    modprobe "$m" || die "modprobe $m failed (see dmesg)"
+  done
+  say "installed and loaded: $(lsmod | awk 'NR>1 {print $1}' | grep -E "^($(echo $MODS | tr ' ' '|'))$" | tr '\n' ' ')"
+  dmesg | tail -5 | sed 's/^/   | /' || true
+}
+
+cmd_undo() {
+  [ "$(id -u)" -eq 0 ] || die "needs root"
+  local m
+  for m in $MODS; do modprobe -r "$m" 2>/dev/null || echo "   $m still in use (stays loaded until reboot)"; done
+  rm -rf "$DEST"; depmod -a "$KVER"
+  say "removed $DEST"
+}
+
+cmd_status() {
+  local m
+  for m in $MODS; do
+    printf '%-14s file: %-44s loaded: %s\n' "$m" "$(modinfo -n "$m" 2>/dev/null || echo none)" "$(lsmod | awk -v m="$m" '$1==m {print "yes"}')"
+  done
+}
+
+case "${1:-}" in
+  build) cmd_build ;; install) cmd_install ;; undo) cmd_undo ;; status) cmd_status ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,61 @@
+# /etc/rustino/wan.toml: wand's WAN links in priority order (check: wand --check-config FILE)
+
+# 1st choice: the USB-C cable to the server (CDC-NCM/ECM gadget). The server's NetworkManager
+# "shared" profile hands out 10.55.0.x; a Mac's Internet Sharing hands out 192.168.2.x.
+[[wan]]
+name = "server"
+interface = "usb0"
+method = "dhcp"
+metric = 100          # route metric while this WAN is a backup
+
+# 2nd choice: a USB Ethernet adapter (names like enx207bd51a908d), DHCP from the home router.
+[[wan]]
+name = "ethernet"
+interface = "enx*"    # a prefix with *: the first matching interface is used
+method = "dhcp"
+metric = 200
+
+# A static example (not used):
+# [[wan]]
+# name = "lab"
+# interface = "eth0"
+# method = "static"
+# address = "10.55.0.2/24"
+# gateway = "10.55.0.1"
+# dns = ["10.55.0.1"]
+
+[failover]
+# Each round, every WAN with a lease pings these through its own interface (first answer wins).
+probes = ["1.1.1.1", "9.9.9.9"]
+interval_s = 10
+timeout_ms = 1500
+failures_down = 3     # rounds in a row before a WAN counts as down
+successes_up = 2      # rounds in a row before it counts as up again
+active_metric = 10    # the active WAN's default route metric (lower than every backup metric)
+
+[time]
+enabled = true
+# Names are resolved through the active WAN's DNS; NTP servers from DHCP (option 42) come first.
+servers = ["pool.ntp.org", "time.cloudflare.com"]
+fallback = ["162.159.200.1", "162.159.200.123"]   # time.cloudflare.com, if no name resolves
+use_dhcp_servers = true
+interval_s = 3600
+step_threshold_ms = 500
+clock_file = "/var/lib/wand/clock"   # last known time, restored at boot (the board has no RTC)
+
+[dns]
+write = true
+resolv_conf = "/run/wand/resolv.conf"   # make /etc/resolv.conf a symlink to this (see README)
+extra = []                              # appended after the active WAN's servers
+search = []                             # empty: the DHCP domain, if any
+
+# IPv6 on the WAN links (absent: IPv4 only, as before). Per WAN: RAs accepted although the
+# router forwards (accept_ra = 2), SLAAC, and a DHCPv6 client for prefix delegation; routerd
+# carves the LANs' /64s out of the delegated prefix. A [[wan]] can opt out with ipv6 = false.
+[ipv6]
+enabled = true
+dhcpv6 = true             # prefix delegation (IA_PD), DNS servers (option 23), domains (24)
+prefix_hint = 60          # ask for a /60 (0: no hint); anything down to /64 is used
+ia_na = false             # also ask for a WAN address (most networks give one by SLAAC)
+slaac = true              # kernel SLAAC on the WAN
+rapid_commit = true       # two-message exchange when the server agrees

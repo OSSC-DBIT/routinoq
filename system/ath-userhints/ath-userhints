@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# ath-userhints: rebuild ONLY the Atheros common module (ath.ko) of the running kernel with
+# CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS, so that the country set by apd (IN, a "user" regulatory hint)
+# clears "no-IR" on every non-radar 5 GHz channel India allows (36-48, 149-165), instead of waiting for
+# beacon hints from other access points. That gives 5 GHz right after boot and allows 80 MHz on 36-48.
+#
+#   ath-userhints build      (no root) build twice in ~/ath-build: the stock module (must match the installed
+#                            ath.ko function by function, or nothing is installed) and the user-hints module
+#   sudo ath-userhints install   put the user-hints ath.ko in /lib/modules/KVER/updates/ + depmod; reboot to load
+#   sudo ath-userhints undo      remove it again + depmod; reboot to load the stock module
+#   ath-userhints status     which ath.ko is installed / loaded, kernel log lines about the regdomain
+#
+# Inputs (prepared from the Mac): ~/ath-build/linux-headers-KVER_*.deb (Arduino's package, same version as
+# the running kernel's linux-image; unpacked here, never installed) and ~/ath-build/src/ (drivers/net/wireless/ath/
+# *.c *.h of arduino/linux-qcom commit f56a3e0c99c6, the commit the kernel package was built from).
+# Needs gcc-14 and make on the board (the kernel was built with Debian gcc 14.2.0-19).
+set -euo pipefail
+export PATH="/usr/sbin:/sbin:$PATH"
+KVER=$(uname -r)
+B=${ATH_BUILD:-/home/arduino/ath-build}
+H=$B/root/usr/src/linux-headers-$KVER
+STOCK=/lib/modules/$KVER/kernel/drivers/net/wireless/ath/ath.ko
+DEST=/lib/modules/$KVER/updates/ath.ko
+CC=${CC:-gcc-14}
+
+die() { echo "ath-userhints: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+
+build_one() { # build_one DIR [extra ccflags] -> DIR/ath.ko, stripped like Debian's installed modules
+  # The sources sit at drivers/net/wireless/ath/ inside the external-module directory, so the file names
+  # the compiler records (WARN/BUG messages) are the same as in the in-tree build.
+  local d=$B/$1 a=$B/$1/drivers/net/wireless/ath; rm -rf "$d"; mkdir -p "$a"
+  cp "$B"/src/*.c "$B"/src/*.h "$a"/
+  echo 'obj-m += drivers/net/wireless/ath/' > "$d/Kbuild"
+  {
+    echo 'obj-m += ath.o'
+    echo 'ath-objs := main.o regd.o hw.o key.o dfs_pattern_detector.o dfs_pri_detector.o'
+    [ -n "${2:-}" ] && echo "ccflags-y += $2"
+  } > "$a/Kbuild"
+  make -s -C "$H" M="$d" CC="$CC" modules > "$d/build.log" 2>&1 || { tail -30 "$d/build.log"; die "build of $1 failed"; }
+  grep -vE "^\s*$" "$d/build.log" | grep -viE "^(make|  )" | sed 's/^/   | /' || true
+  [ -s "$a/ath.ko" ] || die "no $a/ath.ko"
+  strip --strip-debug -o "$d/ath.ko" "$a/ath.ko"   # what INSTALL_MOD_STRIP=1 does
+}
+
+# What must be identical between the installed module and a rebuild of the same source: every section's
+# size and bytes (except the module-info strings and the build-id note), every symbol's size, all
+# relocations, and the disassembly. The one expected difference: the installed module says intree=Y.
+sections() { # section names (without the "[ n]" index, which has a space below 10 and would shift columns)
+  readelf -S -W "$1" | sed -n 's/^ *\[ *[0-9]*\] *//p' | awk '$1 ~ /^(\.|__)/ {print $1, $5}' | grep -vE "^\.(note[^ ]*|modinfo) " | sort
+}
+fingerprint() { # fingerprint KO
+  local n
+  sections "$1" | while read -r n _; do
+    case "$n" in .rela*|.symtab|.strtab|.shstrtab) continue ;; esac
+    echo "bytes $n $(objcopy -O binary --only-section="$n" "$1" /dev/stdout 2>/dev/null | sha256sum | cut -c1-16)"
+  done
+  sections "$1" | sed 's/^/size /' | grep -vE "^size \.(symtab|strtab) "
+  nm -S "$1" | awk 'NF==4 && $4 !~ /^__UNIQUE_ID_modinfo/ {print "sym", $4, $3, $2}' | sort
+  readelf -r -W "$1" | awk '/^Relocation section/ {s=$3} /^[0-9a-f]+ / {print "rel", s, $1, $3, $5, $6, $7}'
+}
+code() { objdump -d -r --no-show-raw-insn "$1" | sed '1,3d'; }
+modinfo_strings() { objcopy -O binary --only-section=.modinfo "$1" /dev/stdout | tr '\0' '\n' | grep . | sort; }
+
+cmd_build() {
+  command -v "$CC" >/dev/null || die "$CC is missing: sudo apt-get install --no-install-recommends gcc-14 make"
+  command -v make >/dev/null || die "make is missing: sudo apt-get install --no-install-recommends gcc-14 make"
+  if [ ! -d "$H" ]; then
+    ls "$B"/linux-headers-"$KVER"_*.deb >/dev/null 2>&1 || die "no headers package in $B"
+    say "unpacking the headers package into $B/root (not installed)"
+    dpkg-deb -x "$B"/linux-headers-"$KVER"_*.deb "$B/root"
+  fi
+  [ -s "$B/src/regd.c" ] || die "no source in $B/src"
+  [ "$(modinfo -F vermagic "$STOCK")" = "$KVER SMP preempt mod_unload aarch64" ] || die "unexpected vermagic of $STOCK"
+  echo "compiler: $("$CC" --version | sed -n 1p)   kernel: $(grep -o 'gcc (Debian [^)]*)' /proc/version)"
+
+  say "1/3 build the stock module (option off)"
+  build_one stock
+  say "2/3 compare it with the installed $STOCK"
+  fingerprint "$STOCK" > "$B/fp-installed"; fingerprint "$B/stock/ath.ko" > "$B/fp-stock"
+  if diff "$B/fp-installed" "$B/fp-stock" > "$B/fp.diff"; then
+    echo "   $(grep -c '^bytes' "$B/fp-stock") sections byte for byte, $(grep -c '^sym' "$B/fp-stock") symbols, $(grep -c '^rel' "$B/fp-stock") relocations: identical"
+  else
+    sed 's/^/   | /' "$B/fp.diff" | head -20
+    die "the stock build differs from the installed module: NOT safe to install a rebuilt ath.ko"
+  fi
+  if diff <(code "$STOCK") <(code "$B/stock/ath.ko") > "$B/code.diff"; then
+    echo "   machine code: identical ($(code "$STOCK" | grep -c '^ ') instructions)"
+  else
+    sed 's/^/   | /' "$B/code.diff" | head -20
+    die "the stock build's machine code differs from the installed module: NOT safe"
+  fi
+  [ "$(modinfo -F vermagic "$B/stock/ath.ko")" = "$(modinfo -F vermagic "$STOCK")" ] || die "vermagic differs"
+  if [ "$(diff <(modinfo_strings "$STOCK") <(modinfo_strings "$B/stock/ath.ko") | grep '^[<>]')" = "< intree=Y" ]; then
+    echo "   module info: identical except intree=Y (an out-of-tree build never has it)"
+  else
+    diff <(modinfo_strings "$STOCK") <(modinfo_strings "$B/stock/ath.ko") | sed 's/^/   | /'; die "module info differs"
+  fi
+
+  say "3/3 build the user-hints module (CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS=1)"
+  build_one userhints "-DCONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS=1"
+  [ "$(modinfo -F vermagic "$B/userhints/ath.ko")" = "$(modinfo -F vermagic "$STOCK")" ] || die "vermagic differs"
+  echo "   symbols whose size changed (expected: only regulatory code in regd.c):"
+  diff <(nm -S "$B/stock/ath.ko" | awk 'NF==4 {print $4, $2}' | sort) \
+       <(nm -S "$B/userhints/ath.ko" | awk 'NF==4 {print $4, $2}' | sort) | sed -n 's/^[<>] /     /p' || true
+  diff <(nm "$B/stock/ath.ko" | awk 'NF==3 && ($2=="T" || $2=="D") {print $3}' | sort) \
+       <(nm "$B/userhints/ath.ko" | awk 'NF==3 && ($2=="T" || $2=="D") {print $3}' | sort) >/dev/null \
+    && echo "   exported/global symbols: unchanged" || die "global symbols changed"
+  sha256sum "$B/userhints/ath.ko" | tee "$B/userhints/ath.ko.sha256"
+  say "built. Install: sudo ath-userhints install, then reboot"
+}
+
+cmd_install() {
+  [ "$(id -u)" -eq 0 ] || die "needs root"
+  local ko=$B/userhints/ath.ko
+  [ -s "$ko" ] && [ -s "$ko.sha256" ] || die "build first (ath-userhints build, as arduino)"
+  sha256sum -c --quiet "$ko.sha256" || die "$ko changed since it was built"
+  install -D -m 0644 "$ko" "$DEST"
+  depmod -a "$KVER"
+  [ "$(modinfo -n ath)" = "$DEST" ] || die "depmod does not prefer $DEST (got $(modinfo -n ath))"
+  say "installed $DEST (modinfo -n ath now points there). Reboot to load it: sudo reboot"
+  echo "   after the reboot: ath-userhints status; undo any time: sudo ath-userhints undo && sudo reboot"
+}
+
+cmd_undo() {
+  [ "$(id -u)" -eq 0 ] || die "needs root"
+  rm -f "$DEST"; rmdir "$(dirname "$DEST")" 2>/dev/null || true
+  depmod -a "$KVER"
+  [ "$(modinfo -n ath)" = "$STOCK" ] || die "modinfo -n ath is $(modinfo -n ath), expected $STOCK"
+  say "removed; the stock ath.ko loads at the next boot (sudo reboot)"
+}
+
+cmd_status() {
+  echo "installed for next boot: $(modinfo -n ath)"
+  if [ -e /sys/module/ath ]; then
+    echo "loaded now: ath (taint: $(cat /sys/module/ath/taint 2>/dev/null || echo ?); 'O' = the rebuilt one)"
+  fi
+  [ -e "$DEST" ] && echo "rebuilt module: $DEST $(sha256sum "$DEST" | cut -c1-16)"
+  journalctl -k -b -o cat --no-pager 2>/dev/null | grep -E "^ath: |regdomain|cfg80211: .*(country|regulatory)" | tail -8 || true
+}
+
+case "${1:-}" in
+  build) cmd_build ;;
+  install) cmd_install ;;
+  undo) cmd_undo ;;
+  status) cmd_status ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

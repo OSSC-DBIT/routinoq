@@ -1,0 +1,22 @@
+[package]
+name = "ledd"
+version = "0.1.0"
+description = "LED matrix night mode for the UNO Q router: sets the MCU sketch's brightness over the arduino-router socket (MessagePack-RPC)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# MessagePack-RPC framing shared with the MCU side (frame_len, Message::parse, request headers)
+unoq-proto = { path = "../unoq-proto" }
+rmp = { workspace = true, features = ["std"] }
+# the local time zone and the night window
+rtime = { path = "../rtime" }
+# /etc/rustino/led.toml and /run/ledd/status.json
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+# SIGTERM/SIGINT/SIGHUP -> flags, without signal handlers of our own (no unsafe)
+signal-hook = { version = "0.3", default-features = false }

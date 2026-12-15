@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# applab: keep Arduino App Lab installed on the UNO Q, but off at boot; start it only when needed.
+#
+#   applab status          show its services (at boot / now)
+#   sudo applab start      start App Lab now (boot setting unchanged)
+#   sudo applab stop       stop it again
+#   sudo applab boot-off   do not start App Lab at boot
+#   sudo applab boot-on    start App Lab at boot again (stock behaviour)
+#
+# arduino-router (the Linux <-> MCU bridge) is deliberately NOT managed here. It stays on at boot,
+# exactly as stock, so the MCU sees no change; App Lab needs it and finds it already running.
+# An `apt upgrade` of arduino-app-cli may re-enable it at boot: re-run `sudo applab boot-off`.
+set -euo pipefail
+
+# Start order; stop uses the reverse.
+UNITS=(containerd.service docker.socket docker.service arduino-app-cli.service arduino-cloud-connector.service)
+
+need_root() {
+  [ "$(id -u)" -eq 0 ] || { echo "needs root: sudo applab $1" >&2; exit 1; }
+}
+
+reversed() {
+  local i
+  for ((i = ${#UNITS[@]} - 1; i >= 0; i--)); do echo "${UNITS[i]}"; done
+}
+
+case "${1:-status}" in
+  start)    need_root start;    systemctl start "${UNITS[@]}" ;;
+  stop)     need_root stop;     systemctl stop $(reversed) ;;
+  boot-off) need_root boot-off; systemctl disable "${UNITS[@]}" ;;
+  boot-on)  need_root boot-on;  systemctl enable "${UNITS[@]}" ;;
+  status)   ;;
+  *)        sed -n '2,8p' "$0"; exit 2 ;;
+esac
+
+printf '%-34s %-10s %s\n' UNIT "AT BOOT" NOW
+for u in "${UNITS[@]}"; do
+  printf '%-34s %-10s %s\n' "$u" \
+    "$(systemctl is-enabled "$u" 2>/dev/null || true)" \
+    "$(systemctl is-active "$u" 2>/dev/null || true)"
+done
