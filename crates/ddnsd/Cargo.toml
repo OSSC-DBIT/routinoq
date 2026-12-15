@@ -19,6 +19,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # through rustls.
 ring = "0.17"
 # HTTP Basic auth for dyndns2 (same version as wgd).
-base64 = "0.22"
+base64 = "0.23"
 # SIGTERM/SIGINT/SIGHUP -> flags (same as wgd).
 signal-hook = { version = "0.3", default-features = false }
