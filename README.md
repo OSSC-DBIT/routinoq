@@ -81,6 +81,12 @@ credentials) and how to install it. Keep your filled-in copy as `.env` (git-igno
 server and client, mDNS, IPv6, SQM, UPnP, deploy, DDNS) with the binaries in `DIR`, unprivileged, in throwaway
 user + network + mount + PID namespaces: the board's real network is never touched.
 
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security problems privately as described in [SECURITY.md](SECURITY.md). AI coding agents: read
+[AGENTS.md](AGENTS.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 GPL-3.0-only, see [`LICENSE`](LICENSE). Bundled third-party assets keep their own licenses: the Geist Mono font
