@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/alertd.toml (same versions as routerd, apd, wgd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/alertd/status.json, the Telegram request bodies and responses
 serde_json = "1"
 # HTTPS to api.telegram.org: a small blocking client. No default features: its "rustls" feature
