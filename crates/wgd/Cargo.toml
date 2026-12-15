@@ -22,7 +22,7 @@ serde_json = "1"
 # Private keys and preshared keys from the OS random generator.
 getrandom = "0.3"
 # `wgd peer add --qr`: the client config as a terminal QR code for the phone app (no image deps).
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 # rtnetlink: its attribute builder (route/MTU messages, testable anywhere) and, on Linux, its
 # socket and address/link-up helpers; reused instead of a second netlink implementation
 nl80211 = { path = "../nl80211" }
