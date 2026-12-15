@@ -1,0 +1,46 @@
+Tux animations on the LED matrix (sketch v4 + ledd effects), 2026-12-15
+
+Built
+- system/mcu-matrix/anim/tux.anim -> gen.py -> ossc_matrix/anims.h + anim/preview.html (17 animations at first, since revised to 19 Tux-only ones: boot, arrive,
+  rest, heart, 15 idle (the robot faces were dropped at the user's request; sleep is Tux lying on his side))
+- sketch v4 compiled on the board: 94,732 bytes (12 %), globals 34,532 bytes, sha256 2c552ab4e555a968...
+- ledd: [effects] (animations, new_device_heart, guests; all default on), led_mode / led_event, known-devices state
+  file; unit gains StateDirectory=ledd (0700). cargo test --workspace 998 passed / 0 failed; clippy clean (Mac and
+  aarch64); release builds ledd 0.63 MB, rweb (LED page note only, not deployed)
+
+On the board (with the user's approval)
+- 21:46 IST flash-sketch-only: loader verified read-only, v3 slot saved
+  (/var/lib/rustino/mcu-sketch-slot-before-20261215-214622.bin), sketch written and verified; bootloader flag intact
+- led.toml: brightness 5 -> 7, night mode off (user: "keep the brightness at max"); previous file
+  /etc/rustino/led.toml.pre-tux-20261215
+- 21:47 IST deploy led: status mcu ok, level 7, router_up true, effects ok; log "router up", "sketch mode 1",
+  "first run: 0 connected devices learnt" (no Wi-Fi clients at the time)
+- ledd heart -> "heart 1"; ledd get -> 7; ledd mode 1 -> "mode 1"
+
+Pending
+- visual check by the user; a new device joining (heart); a reboot test (Tux runs after the loader's infinity
+  animation until the Wi-Fi is up)
+
+Fixes after the first deploy (ledd redeployed 22:00 IST)
+- led_mode is sent only once led_level works: at boot (and after each router restart) apd can be up before the
+  sketch has registered its methods, which ledd had taken for "an older sketch" (5 min without animations)
+- first run (no known-devices file): devices are learnt silently for 10 min and the file is written even when
+  empty, so phones reconnecting after a boot do not get hearts; ledd unit tests 20
+- Revised animations, Tux only and upright (faces and sideways poses removed; sleep: sits and nods off; new: fish,
+  snow, trip, moonwalk, pong (mini Tux bounces between paddles), rock (Flying V guitar), hop, lookaround, teleport;
+  fades via SPR@X,Y/L); gen.py enforces the home pose (2,0) at the start and end of every idle animation; the
+  boot lap finishes before "arrive". Built and previewed, not flashed yet
+
+Revised sketch on the board (user's approval, 22:16 IST)
+- compiled on the board: 102,864 bytes (13 %), globals 34,580, sha256 eae7835383e4c003...
+- flash-sketch-only: loader OK, previous (first v4) slot saved /var/lib/rustino/mcu-sketch-slot-before-20261215-221653.bin,
+  written and verified, flag intact; ledd re-sent level 7 and mode 1 about 20 s after the MCU restart
+- reboot test 22:18 IST: no failed units; ledd started 13.0 s (sketch not ready: waited, no "unsupported"), apd up
+  19.5 s, sketch answered 26.5 s: level 7 and mode 1 sent at once
+
+Hello wave and event transitions (flashed 22:31 IST with the user's approval; 103,756 bytes, sha256 4ef3d6b2be9cd576...;
+previous slot /var/lib/rustino/mcu-sketch-slot-before-20261215-223127.bin; ledd redeployed; ledd hello -> 1, ledd heart -> 1)
+- sketch: led_event(2) = "hello" (Tux waves); events cut the running animation: idle -> fade out, event fades in
+  from home; rest -> at once; heart before hello, a heart cuts a hello; repeats collapse
+- ledd: hello for a known device away >= 5 min (not in the first 2 min, at most one per 20 s, not at level 0;
+  hello_wave in [effects]); `ledd hello`; status hellos/last_hello; workspace tests 1001 passed

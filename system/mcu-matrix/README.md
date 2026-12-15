@@ -1,6 +1,31 @@
 # OSSC on the UNO Q LED matrix
 
-`ossc_matrix/ossc_matrix.ino` loops on the 8x13 matrix: Tux (8 grey levels) with a blink, then "OSSC" scrolling.
+`ossc_matrix/ossc_matrix.ino` animates Tux on the 8x13 matrix (8 grey levels).
+
+**v4 (Tux animations, flashed 2026-12-15 21:46 IST; v3's source is kept in `v3/`, its slot in
+`/var/lib/rustino/mcu-sketch-slot-before-20261215-214622.bin`):** the frames come from `anim/tux.anim`
+(sprites as ASCII art, animations as timed steps; the format is at the top of the file). `anim/gen.py`
+(Python 3, no dependencies) validates it and writes `ossc_matrix/anims.h` (commit it: the board builds
+from it) and `anim/preview.html`, a browser player with a router simulation:
+`python3 system/mcu-matrix/anim/gen.py`. The sketch plays "boot" (Tux runs across) until ledd calls
+`led_mode(1|2)` (2 min at most), then "arrive", then "rest" (stands, blinks) with a random `idle` animation
+after every 1-3 rests (mode 1; mode 2: rest only); `led_event(1)` / `led_event(2)` cut the current animation short for
+"heart" / "hello": from an idle animation the picture fades out and the event fades in from Tux at home; from
+"rest" it starts at once. A heart cuts a hello short, a hello waits for a heart; repeated events collapse. The infinity animation before the sketch starts is the MCU loader's (`bootanimation` flash
+partition, played until Linux signals "booted"); this sketch does not change it. Compiled on the board:
+103,756 bytes (13 %) (hello wave and fades, flashed 22:31 IST; the Tux-only set before it was flashed 22:16 IST; the first v4 build is in slot backup `mcu-sketch-slot-before-20261215-221653.bin`). Note: the Arduino builder puts function prototypes above any
+`enum` in the .ino, so the sketch uses `#define`s for its constants.
+
+| Method (v4) | Params | Result |
+|---|---|---|
+| `led_mode` | 0 boot run, 1 idle with animations, 2 calm | the mode now in force; RPC error 0xFD otherwise |
+| `led_event` | 1 = heart, 2 = hello (a known device is back) | 1 if it will play, 0 if not (still booting, or level 0) |
+
+Build and flash v4 (as for v3; the build directory is the arduino user's `~/tux-sketch`):
+```sh
+arduino-cli compile -b arduino:zephyr:unoq --output-dir ~/tux-sketch/build ~/tux-sketch/ossc_matrix
+sudo ~/mcu-matrix/flash-sketch-only /home/arduino/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin
+```
 
 **v3 (night mode, flashed 2026-12-15 04:20 IST; v2's source is kept in `v2/`):** two RPCs through `Arduino_RouterBridge`, called from Linux by
 `ledd` (crates/ledd) through the arduino-router:

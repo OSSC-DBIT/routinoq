@@ -19,6 +19,10 @@ pub const RETRY_MAX_S: i64 = 60;
 pub trait Mcu {
     fn set(&mut self, level: u8) -> Result<i64, RpcError>;
     fn get(&mut self) -> Result<i64, RpcError>;
+    /// `led_mode` (sketch v4): 1 idle with animations, 2 calm.
+    fn mode(&mut self, m: u8) -> Result<i64, RpcError>;
+    /// `led_event` (sketch v4): 1 heart; answers 1 if it plays.
+    fn event(&mut self, e: u8) -> Result<i64, RpcError>;
 }
 
 /// /run/ledd/status.json (docs/status-files.md).
@@ -33,6 +37,23 @@ pub struct Status {
     pub next_change: Option<i64>,
     /// "ok" or "error: <text>"
     pub mcu: String,
+    // added with sketch v4 (effects.rs); filled by Fx::fill
+    /// apd's status was fresh once: the sketch was told the router is up.
+    pub router_up: bool,
+    /// "waiting" | "ok" | "unsupported" (a sketch without led_mode) | "error: <text>"
+    pub effects: String,
+    pub known_devices: usize,
+    pub hearts: u64,
+    pub last_heart: Option<i64>,
+    pub hellos: u64,
+    pub last_hello: Option<i64>,
+}
+
+impl Status {
+    #[cfg(test)]
+    pub fn empty() -> Status {
+        Status { version: 1, updated: 0, level: None, wanted: 7, night: false, next_change: None, mcu: String::new(), router_up: false, effects: "waiting".into(), known_devices: 0, hearts: 0, last_heart: None, hellos: 0, last_hello: None }
+    }
 }
 
 pub struct Daemon {
@@ -129,6 +150,13 @@ impl Daemon {
                 Ok(()) => "ok".into(),
                 Err(e) => format!("error: {e}"),
             },
+            router_up: false,
+            effects: "waiting".into(),
+            known_devices: 0,
+            hearts: 0,
+            last_heart: None,
+            hellos: 0,
+            last_hello: None,
         }
     }
 }
@@ -189,6 +217,12 @@ mod tests {
                 return Err(RpcError::Io("connection refused".into()));
             }
             Ok(self.level)
+        }
+        fn mode(&mut self, _: u8) -> Result<i64, RpcError> {
+            Err(RpcError::NotProvided("led_mode".into()))
+        }
+        fn event(&mut self, _: u8) -> Result<i64, RpcError> {
+            Err(RpcError::NotProvided("led_event".into()))
         }
     }
 
@@ -267,7 +301,7 @@ mod tests {
         let d = Daemon::new(Config::parse("").unwrap());
         write_atomic(&p, &render(&d.status(5))).unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet"}));
+        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet","router_up":false,"effects":"waiting","known_devices":0,"hearts":0,"last_heart":null,"hellos":0,"last_hello":null}));
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();

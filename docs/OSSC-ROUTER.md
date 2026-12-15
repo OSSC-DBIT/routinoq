@@ -50,7 +50,7 @@ back; seen 2026-12-14 04:46 when the Mac was the upstream). Now that the server 
 | `ath.ko` (rebuilt) | stock ath.ko | `CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS`: country IN opens 5 GHz 36-48/149-165 at boot, 80 MHz | — | **deployed** (`/lib/modules/.../updates/`) | stock rebuild byte-identical to the installed module |
 | `rweb` | (none; OpenWrt LuCI-like) | admin page on http://10.42.0.1/ (Apple-style, Geist Mono): overview, devices (Block/Unblock), Wi-Fi (+ schedule, 2.4/5 GHz), network (+ address reservation, static routes), firewall, DNS blocking, VPN, Telegram access, SQM, UPnP, diagnostics, backup/restore, statistics; Security: access control, parental controls, DMZ, IP & MAC binding; System: time zone, scheduled reboot, system log, admin password, session timeout, LED | 3.84 MB | **deployed** 2026-12-15 (11 new pages) | 155 unit (+ diag 12, log 2); 66 netns; click-through 325 checks |
 | `rweb-log` | (none) | the System log page's journal reader: socket-activated per request, group systemd-journal, no network, fixed unit/priority/line choices | 0.37 MB | **deployed** 2026-12-15 (checked under systemd: 100 lines, bad input refused) | in rweb's |
-| `ledd` | (none) | LED matrix brightness 0-7 and night-mode schedule over the arduino-router (`led_level`/`led_get` RPCs of sketch v3), re-sends the level after an MCU reset | 0.55 MB | **deployed** 2026-12-15 04:20 IST (2 MB RSS; night mode on: every day 20:00-07:00, matrix off; after a reboot it finds the sketch in ~13 s) | 12 unit; `ledd-mcu-test.sh` 10/10 on the real MCU |
+| `ledd` | (none) | LED matrix brightness 0-7 and night-mode schedule over the arduino-router (`led_level`/`led_get`), re-sends the level after an MCU reset; with sketch v4 (`[effects]`): tells the sketch when the router is up (`led_mode`, from apd's status; re-sent every 5 s), a heart (`led_event(1)`) for a device that joins the Wi-Fi for the first time and a hello wave (`led_event(2)`) for a known one back after 5 min or more (MACs seen kept in `/var/lib/private/ledd/known-devices`, 0600; none at level 0) | 0.63 MB | **deployed** 2026-12-15 21:47 IST with v4 (brightness 7; night mode **off** since then at the user's request, previous file `/etc/rustino/led.toml.pre-tux-20261215`) | 18 unit (+5 effects); `ledd mode N` / `ledd heart` checked on the real MCU |
 | `rtime` | (none) | library: system time zone, local weekly windows to UTC ranges (DST-aware, 400 days ahead) for rfw/apd/rweb/ledd | lib | — | 18 |
 | `alertd` | (new) | Telegram/Discord alert after 2 min ≥ 45 °C, repeat ≤ every 30 min, "back to normal" < 42 °C | 2.19 MB | **deployed**; Telegram alerts to chat <chat-id-1> (test message delivered 2026-12-14) | 47 unit; smoke run on the board |
 | `botd` (was `discordd`) | (new) | Discord + Telegram bot: /status /temp /clients /network /dns /vpn /alerts /help /id (+ /bot for admins); notifications (online, WAN, temperature, optional daily summary / new devices) | 3.0 MB | **deployed** Telegram-only: @OSSCRTBot, allowed chats <chat-id-1> and <chat-id-2>; Discord waits for IDs | 95 unit (incl. real board captures) |
@@ -67,7 +67,7 @@ back; seen 2026-12-14 04:46 when the Mac was the upstream). Now that the server 
 | `bootprof`, `pkgplan` | Python scripts | boot timeline; debloat planner (11x faster than the Python) | 0.59 / 0.51 MB | staged (tools) | 10 / 10 |
 | `nl80211` | — | shared netlink/genetlink + rtnetlink library | lib | — | 23 |
 | `unoq-proto`, `unoq-agent` | — | MCU RPC framing + benchmark client (research phase) | — | — | 12 / 3 |
-| LED matrix sketch | stock MCU sketch | v2: Tux with a blink + bold "OSSC" scrolling; v3 adds the night-mode RPCs `led_level`/`led_get` | 68 / 84 KB | v3 **flashed** 2026-12-15 04:20 IST with the user's approval (sketch slot only; loader verified, flag intact; v2 slot saved in `/var/lib/rustino/mcu-sketch-slot-before-20261215-042001.bin`, v2 source in `system/mcu-matrix/v2/`) | built on the board (83,596 bytes, sha256 98283bfc…) |
+| LED matrix sketch | stock MCU sketch | v2: Tux with a blink + bold "OSSC" scrolling; v3 adds the night-mode RPCs `led_level`/`led_get`; v4: Tux animations from `system/mcu-matrix/anim/tux.anim` (runs across while booting, then stands in the middle, 19 random idle animations, Tux only, upright, a heart for a new device), RPCs `led_mode`/`led_event` | 68 / 84 / 103 KB | v4 **flashed** 2026-12-15 21:46 IST, revised (Tux only) 22:16 IST, hello wave + fade transitions 22:31 IST, with the user's approval (sketch slot only; loader verified, flag intact; v3 slot saved in `/var/lib/rustino/mcu-sketch-slot-before-20261215-214622.bin`, v3 source in `system/mcu-matrix/v3/`) | built on the board (103,756 bytes, sha256 4ef3d6b2…); reboot test passed 22:18 IST |
 
 Unit tests: `cargo test --workspace` 910 passed / 0 failed on 2026-12-15 (clippy clean, Mac + aarch64).
 The netns suites run on the board's real kernel as an unprivileged user in throwaway user+net+mount+**pid**
@@ -95,7 +95,7 @@ The user's OpenWrt list, in their order, then the other OpenWrt building blocks 
 | NTP client (sysntpd) | `wand` SNTP | **deployed** (timesyncd off) | in wand |
 | WPA2 / WPA2-WPA3 | `apd` `security = "wpa2" / "wpa2-wpa3"` | **deployed** (WPA2) | in apd |
 | Notifications (no OpenWrt default) | `alertd` (Telegram/Discord), `botd` (Telegram/Discord commands) | **deployed** (Telegram) | 47, 100 |
-| LED control (ledtrig) | MCU sketch v3 on the 8x13 matrix + `ledd` (brightness, night mode) | **deployed** 2026-12-15 (night 20:00-07:00 off) | ledd 12 + 10 on the real MCU |
+| LED control (ledtrig) | MCU sketch v4 on the 8x13 matrix + `ledd` (brightness, night mode, Tux animations, new-device heart) | **deployed** 2026-12-15 (night mode off since 21:47 IST) | ledd 18 + RPCs on the real MCU |
 
 Requested 2026-12-14, built and deployed the same day: SQM/QoS (`sqmd`, cake, replaces sqm-scripts; needed the
 kernel modules in `system/kmods`), UPnP IGD + NAT-PMP/PCP (`upnpd`, off by default, LAN-only, replaces miniupnpd), a
@@ -186,6 +186,7 @@ bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) sho
 | IPv6, SQM, UPnP, extras | `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy wan`, `deploy web`, `deploy sqm`, `deploy upnp` | done 2026-12-14 17:20-17:57 |
 | TP-Link set | `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy apd`, `deploy web` (creates group `rweb-logs`), `deploy blocklists` (category lists) | done 2026-12-15 (reboot test passed) |
 | LED night mode | flash sketch v3 (`flash-sketch-only ~/tplink-sketch/build/ossc_matrix.ino.elf-zsk.bin`), `bash ~/bin/tests/ledd-mcu-test.sh`, then `deploy led` | done 2026-12-15 04:20 IST (test 10/10; reboot test passed) |
+| Tux animations | build `~/tux-sketch/ossc_matrix` (ino + generated `anims.h`), `flash-sketch-only ~/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin`, stage the new ledd, `deploy led` | done 2026-12-15 21:47 IST, revised sketch 22:16 IST (reboot test passed 22:18: ledd found the sketch at 26.5 s, Wi-Fi up 19.5 s) |
 | native AP trial | `sudo ~/bin/stage/apd-native-trial [MINUTES]` (stops apd.service, runs the native AP, always restores apd.service on exit) | ready |
 
 Rollback: `deploy rollback NAME` (previous binary + unit) for routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd
@@ -203,7 +204,7 @@ rfw and wand changes revert by themselves unless committed from a new session.
   key or password) or `ssh arduino@10.42.0.1` from "ossc router". Host key alias `ossc.local`.
 - **VPN** (after step 8): `sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr]`, then
   `sudo systemctl reload wgd`.
-- **LED matrix**: the OSSC sketch loops forever; restore the previous sketch with
+- **LED matrix**: the Tux sketch (v4) loops forever; restore the previous sketch (v3) with
   `flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-*.bin`.
 
 ## 7. Security model

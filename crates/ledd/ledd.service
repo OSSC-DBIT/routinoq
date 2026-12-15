@@ -1,11 +1,13 @@
-# ledd: the LED matrix's brightness and night mode (crates/ledd/README.md). Calls the MCU sketch's
-# led_level / led_get through the arduino-router's socket (/var/run/arduino-router.sock, 0660
-# root:arduino-router), so it only needs that group: no root, no capabilities, no network.
+# ledd: the LED matrix's brightness, night mode and Tux's animations (crates/ledd/README.md). Calls
+# the MCU sketch's led_level / led_get (v4 also led_mode / led_event) through the arduino-router's
+# socket (/var/run/arduino-router.sock, 0660 root:arduino-router), so it only needs that group: no
+# root, no capabilities, no network. Reads /run/apd/status.json (0644) to know when the router is up
+# and which devices are on the Wi-Fi; keeps the devices seen in /var/lib/private/ledd/known-devices.
 # Deploy: /usr/local/bin/ledd, this file to /etc/systemd/system/, /etc/rustino/led.toml (0644;
 # missing = full brightness, no night mode), then: systemctl enable --now ledd
 
 [Unit]
-Description=ledd: LED matrix brightness and night mode (MCU sketch over the arduino-router)
+Description=ledd: LED matrix brightness, night mode and animations (MCU sketch over the arduino-router)
 After=arduino-router.service
 Wants=arduino-router.service
 
@@ -23,6 +25,9 @@ SupplementaryGroups=arduino-router
 # /run/ledd/status.json for rweb (0644)
 RuntimeDirectory=ledd
 RuntimeDirectoryMode=0755
+# known-devices (MACs seen on the Wi-Fi, 0600): a device not listed gets a heart when it joins
+StateDirectory=ledd
+StateDirectoryMode=0700
 UMask=0022
 
 CapabilityBoundingSet=

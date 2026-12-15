@@ -4,6 +4,10 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
 
 ## 2026-12-15
 - First public release in OSSC-DBIT/routinoq (GPL-3.0).
+- LED matrix sketch v4: Tux animations generated from `system/mcu-matrix/anim/tux.anim` (gen.py, browser preview):
+  Tux runs while the router boots, then stands in the middle with 19 random animations (pong, rock guitar, sleep,
+  hop, ...); a heart for a device never seen before, a wave for a known one back after 5 min; events fade over the
+  running animation. `ledd` drives it (`[effects]` in led.toml, `ledd mode|heart|hello`).
 - TP-Link Archer C6 parity: access control, parental controls (schedules, pause, daily limit, content filter,
   SafeSearch), address reservation, IP & MAC binding, DMZ, static routes, Wi-Fi schedule and guest time limit,
   time zone, scheduled reboot, system log, admin password and session timeout, LED night mode.

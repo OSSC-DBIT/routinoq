@@ -6,14 +6,14 @@ Real problems met while running the router, and their fixes.
 flowchart TD
     Q{What do you see?}
     Q -- "LED: infinity animation<br/>for more than a minute" --> L1["Linux is not up<br/>see: The board does not boot"]
-    Q -- "LED: Tux and OSSC,<br/>Wi-Fi works, no internet" --> L2["Uplink problem<br/>see: Power but no internet"]
+    Q -- "LED: Tux standing in the middle,<br/>Wi-Fi works, no internet" --> L2["Uplink problem<br/>see: Power but no internet"]
     Q -- "Wi-Fi missing" --> L3["apd, see: Wi-Fi does not appear"]
     Q -- "Admin page does not open" --> L4["see: Admin page"]
     Q -- "One phone has no internet" --> L5["see: One device"]
 ```
 
 The LED matrix tells you where the board is: the **infinity animation** plays until Linux has started and released
-the MCU; **Tux and "OSSC"** mean Linux and the router services are running (dark at night if night mode is on).
+the MCU; **Tux running across** means the router services are still starting; **Tux standing in the middle** (with now and then an animation) means they are running (dark at night if night mode is on).
 
 ## The board has power but no internet
 

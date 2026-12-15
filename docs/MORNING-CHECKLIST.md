@@ -136,6 +136,12 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
 - Done 2026-12-15 04:20 IST (approved): LED sketch v3 flashed (same Tux + "OSSC" picture, plus brightness/night
   mode), `ledd` deployed. Night mode on since 04:30 IST: every day 20:00-07:00, matrix off (change it in System → LED matrix). Back to v2 if ever needed:
   `sudo ~/mcu-matrix/flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-20261215-042001.bin`.
+- Done 2026-12-15 21:47 IST (approved): LED sketch v4 flashed (Tux animations: runs while booting, stands in the
+  middle, random idle animations, a heart for a device never seen before) and the new `ledd` deployed. Night mode
+  **off** and brightness 7 since then (old file `/etc/rustino/led.toml.pre-tux-20261215`). Back to v3:
+  `sudo ~/mcu-matrix/flash-sketch-only --restore /var/lib/rustino/mcu-sketch-slot-before-20261215-214622.bin`.
+  Revised Tux-only animations (19 idle: pong, rock guitar, hop, ...) flashed 22:16 IST; reboot test passed 22:18 IST.
+  To do: rweb (LED page note) rebuilt but not deployed; decide whether night mode comes back.
 - **You, with phones:** native AP trial `sudo ~/bin/stage/apd-native-trial 10`; try Block on the Devices page and a
   parental schedule on a real phone.
 - When the board goes back to the college server: SQM page, set ~76000 down / 225000 up kbit.

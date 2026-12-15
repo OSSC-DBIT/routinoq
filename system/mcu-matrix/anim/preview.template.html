@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tux on the LED matrix</title>
+<meta name="claude:search" content="A player for the Tux animations on an 8 by 13 LED matrix of a small router board. Simulate the router booting, coming up, idling with random animations and greeting a new device with a heart, or play each animation on its own, frame by frame. Looks like a glowing blue LED grid on a dark circuit board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f4,#0c0f12);--ink:light-dark(#11161b,#e8edf2);--mute:light-dark(#56616c,#93a0ad);--board:#13321f;--edge:#0b2215;--led:#58b4ff;--btn:light-dark(#fff,#161b21);--line:light-dark(#cfd6dd,#2a323b);--acc:#1f7ae0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Sora,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 6px;font-weight:800}
+p.lead{margin:0 0 22px;color:var(--mute);max-width:62ch}
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.board{background:radial-gradient(120% 140% at 30% 20%,#1d4a2e,var(--board) 55%,var(--edge));border-radius:18px;padding:clamp(16px,4vw,34px);box-shadow:0 18px 40px #0005,inset 0 0 0 2px #ffffff10}
+.grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:clamp(4px,1.2vw,10px);background:#06110a;border-radius:10px;padding:clamp(10px,2.4vw,20px)}
+.px{aspect-ratio:1;border-radius:50%;background:#0d1f16;transition:background .04s,box-shadow .04s}
+.cap{display:flex;justify-content:space-between;gap:12px;color:#9fc7ae;font-size:13px;margin-top:12px;flex-wrap:wrap}
+.panel h2{font-size:17px;margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--btn);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.state{font-size:15px;margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--btn);border:1px solid var(--line)}
+.state b{color:var(--acc)}
+label{display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:16px}
+input[type=range]{flex:1;accent-color:var(--acc)}
+h3{font-size:15px;margin:26px 0 10px}
+.note{font-size:13px;color:var(--mute);margin-top:30px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tux on the LED matrix</h1>
+<p class="lead">What the router's 8×13 matrix will show: Tux running while the router boots, settling in the middle once it is up, random antics while nothing happens, and a heart when a device joins for the first time.</p>
+<div class="hero">
+  <div>
+    <div class="board"><div class="grid" id="grid"></div>
+      <div class="cap"><span id="now">—</span><span id="frame"></span></div></div>
+  </div>
+  <div class="panel">
+    <h2>Simulate the router</h2>
+    <p class="state" id="state">Mode: <b>booting</b></p>
+    <div class="row">
+      <button id="sim-boot">Power on</button>
+      <button id="sim-up">Router is up</button>
+      <button id="sim-dev">New device joins</button>
+      <button id="sim-back">Known device returns</button>
+    </div>
+    <label>Brightness <input type="range" id="lvl" min="0" max="7" value="7"> <span id="lvlv">7</span></label>
+    <label>Speed <input type="range" id="spd" min="0.25" max="2" step="0.25" value="1"> <span id="spdv">1×</span></label>
+    <h3>Play one animation</h3>
+    <div class="row" id="list"></div>
+    <div class="row"><button id="pause">Pause</button><button id="stepb">Next frame</button></div>
+  </div>
+</div>
+<p class="note">Generated from <code>system/mcu-matrix/anim/tux.anim</code> by <code>gen.py</code>; the sketch plays the same frames. The board's matrix has 8 grey levels; brightness scales them the way the sketch does (rounded up, 0 = off).</p>
+</main>
+<script>
+{
+const D = /*ANIM_DATA*/null;
+const W = D.w, H = D.h;
+const grid = document.getElementById('grid');
+grid.innerHTML = Array.from({length: W * H}, () => '<div class="px"></div>').join('');
+const cells = [...grid.children];
+const $ = id => document.getElementById(id);
+let level = 7, speed = 1, paused = false;
+let mode = 'boot';          // boot | idle | single
+let cur = null, si = 0, timer = null, pendingHeart = false, pendingHello = false, lastIdle = -1, restLeft = 0;
+
+function compose(step) {
+  const f = new Array(W * H).fill(0);
+  for (const [name, x, y] of step.l) {
+    const s = D.sprites[name];
+    for (let r = 0; r < s.h; r++) for (let c = 0; c < s.w; c++) {
+      const v = s.px[r * s.w + c], X = x + c, Y = y + r;
+      if (v && X >= 0 && X < W && Y >= 0 && Y < H) f[Y * W + X] = v;
+    }
+  }
+  return f;
+}
+function draw(f) {
+  f.forEach((v, i) => {
+    const s = Math.floor((v * level + 6) / 7);
+    const a = s / 7;
+    cells[i].style.background = s ? `rgba(88,180,255,${0.25 + 0.75 * a})` : '';
+    cells[i].style.boxShadow = s ? `0 0 ${4 + 10 * a}px rgba(88,180,255,${0.7 * a})` : '';
+  });
+}
+function play(name) { cur = name; si = 0; $('now').textContent = name; tick(); }
+function next() {
+  // what the sketch's loop does after an animation ends
+  if (mode === 'single') { $('now').textContent = cur + ' (done)'; return; }
+  if (pendingHeart && mode === 'idle') { pendingHeart = false; return play('heart'); }
+  if (pendingHello && mode === 'idle') { pendingHello = false; return play('hello'); }
+  if (mode === 'boot') return play('boot');
+  if (cur === 'boot') return play('arrive');   // the router came up: the lap is finished first
+  if (cur === 'rest' && restLeft > 0) { restLeft--; return play('rest'); }
+  if (cur !== 'rest') { restLeft = Math.floor(Math.random() * 3); return play('rest'); }
+  const idle = D.order.filter(n => D.anims[n].idle);
+  let k; do { k = Math.floor(Math.random() * idle.length); } while (idle.length > 1 && k === lastIdle);
+  lastIdle = k; play(idle[k]);
+}
+function tick() {
+  clearTimeout(timer);
+  const a = D.anims[cur];
+  if (si >= a.steps.length) return next();
+  const st = a.steps[si];
+  draw(compose(st));
+  $('frame').textContent = `frame ${si + 1}/${a.steps.length} · ${st.ms} ms`;
+  si++;
+  if (!paused) timer = setTimeout(tick, st.ms / speed);
+}
+function setMode(m) {
+  mode = m;
+  $('state').innerHTML = 'Mode: <b>' + ({boot: 'booting', idle: 'router up, idle', single: 'single animation'})[m] + '</b>';
+  $('sim-dev').disabled = m !== 'idle';
+  $('sim-back').disabled = m !== 'idle';
+  $('sim-up').disabled = m !== 'boot';
+}
+$('list').innerHTML = D.order.map(n => `<button data-a="${n}">${n.replace('_', ' ')}</button>`).join('');
+$('list').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setMode('single'); paused = false; $('pause').textContent = 'Pause'; play(b.dataset.a); });
+$('sim-boot').onclick = () => { setMode('boot'); pendingHeart = false; play('boot'); };
+$('sim-up').onclick = () => setMode('idle');
+// like the sketch: an event cuts the current animation short; from an idle animation (Tux anywhere) the picture
+// fades out and the event fades in from Tux at home; a heart cuts a hello, a hello waits for a heart
+function event(name) {
+  if (level === 0) { $('now').textContent = 'matrix off: ' + name + ' skipped'; return; }
+  if (cur === 'heart' || (cur === 'hello' && name === 'hello')) { if (name === 'hello') pendingHello = true; else pendingHeart = true; return; }
+  clearTimeout(timer);
+  if (D.anims[cur] && D.anims[cur].idle) {
+    grid.style.transition = 'opacity .24s'; grid.style.opacity = 0;
+    timer = setTimeout(() => { play(name); grid.style.opacity = 1; }, 250);
+  } else play(name);
+}
+$('sim-dev').onclick = () => event('heart');
+$('sim-back').onclick = () => event('hello');
+$('lvl').oninput = e => { level = +e.target.value; $('lvlv').textContent = level; if (cur) draw(compose(D.anims[cur].steps[Math.max(0, si - 1)])); };
+$('spd').oninput = e => { speed = +e.target.value; $('spdv').textContent = speed + '×'; };
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Play' : 'Pause'; if (!paused) tick(); else clearTimeout(timer); };
+$('stepb').onclick = () => { paused = true; $('pause').textContent = 'Play'; tick(); };
+setMode('boot'); play('boot');
+}
+</script>
+</body>
+</html>

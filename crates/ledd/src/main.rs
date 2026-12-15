@@ -1,15 +1,19 @@
-//! ledd: the LED matrix's brightness and night mode for the UNO Q router. Talks to the MCU sketch
-//! (system/mcu-matrix/ossc_matrix: `led_level`, `led_get`) through the arduino-router's unix
-//! socket with MessagePack-RPC.
+//! ledd: the LED matrix's brightness, night mode and Tux's animations for the UNO Q router. Talks
+//! to the MCU sketch (system/mcu-matrix/ossc_matrix: `led_level`, `led_get`; v4 also `led_mode`,
+//! `led_event`) through the arduino-router's unix socket with MessagePack-RPC.
 //!
 //!   ledd set N [--socket PATH]     one call: level 0 (off) .. 7 (full)
 //!   ledd get [--socket PATH]       the level the MCU shows now
+//!   ledd mode N [--socket PATH]    sketch v4: 0 boot run, 1 idle with animations, 2 calm
+//!   ledd heart [--socket PATH]     sketch v4: play the new-device heart
+//!   ledd hello [--socket PATH]     sketch v4: Tux waves hello
 //!   ledd run [--config PATH]       the daemon (ledd.service): night mode from /etc/rustino/led.toml
 //!   ledd check-config PATH         validate led.toml, print what it would do now
 //!   ledd example                   the default led.toml
 
 mod config;
 mod daemon;
+mod effects;
 mod level;
 mod log;
 mod rpc;
@@ -25,7 +29,10 @@ use std::time::Duration;
 
 const USAGE: &str = "usage: ledd set N [--socket PATH]     set the matrix to level N (0 = off .. 7 = full)
        ledd get [--socket PATH]       the level the matrix shows now
-       ledd run [--config PATH]       daemon: brightness and night mode from /etc/rustino/led.toml
+       ledd mode N [--socket PATH]    sketch v4: 0 boot run, 1 idle with animations, 2 calm
+       ledd heart [--socket PATH]     sketch v4: play the new-device heart
+       ledd hello [--socket PATH]     sketch v4: Tux waves hello (a known device came back)
+       ledd run [--config PATH]       daemon: brightness, night mode, animations from /etc/rustino/led.toml
        ledd check-config PATH         validate a led.toml
        ledd example                   print the default led.toml
        ledd --version";
@@ -40,6 +47,12 @@ impl Mcu for Socket {
     }
     fn get(&mut self) -> Result<i64, RpcError> {
         rpc::call(&self.0, rpc::GET, &[], TIMEOUT)
+    }
+    fn mode(&mut self, m: u8) -> Result<i64, RpcError> {
+        rpc::call(&self.0, rpc::MODE, &[i64::from(m)], TIMEOUT)
+    }
+    fn event(&mut self, e: u8) -> Result<i64, RpcError> {
+        rpc::call(&self.0, rpc::EVENT, &[i64::from(e)], TIMEOUT)
     }
 }
 
@@ -64,6 +77,22 @@ fn main() -> ExitCode {
         },
         ["get", rest @ ..] => match sock(rest) {
             Some(s) => one(rpc::call(&s, rpc::GET, &[], TIMEOUT)),
+            None => usage(),
+        },
+        ["mode", n, rest @ ..] => match (n.parse::<u8>().ok().filter(|m| *m <= 2), sock(rest)) {
+            (Some(m), Some(s)) => answer("mode", rpc::call(&s, rpc::MODE, &[i64::from(m)], TIMEOUT)),
+            (None, _) => {
+                eprintln!("ledd: the mode is 0 (boot run), 1 (idle, animations) or 2 (calm)");
+                ExitCode::from(2)
+            }
+            _ => usage(),
+        },
+        ["hello", rest @ ..] => match sock(rest) {
+            Some(s) => answer("hello", rpc::call(&s, rpc::EVENT, &[i64::from(effects::EVENT_HELLO)], TIMEOUT)),
+            None => usage(),
+        },
+        ["heart", rest @ ..] => match sock(rest) {
+            Some(s) => answer("heart", rpc::call(&s, rpc::EVENT, &[i64::from(effects::EVENT_HEART)], TIMEOUT)),
             None => usage(),
         },
         ["run"] => run(Path::new(DEFAULT_PATH)),
@@ -106,9 +135,13 @@ fn usage() -> ExitCode {
 }
 
 fn one(r: Result<i64, RpcError>) -> ExitCode {
+    answer("level", r)
+}
+
+fn answer(what: &str, r: Result<i64, RpcError>) -> ExitCode {
     match r {
         Ok(l) => {
-            println!("level {l}");
+            println!("{what} {l}");
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -118,11 +151,13 @@ fn one(r: Result<i64, RpcError>) -> ExitCode {
     }
 }
 
+/// The first directory of a systemd directory variable (RUNTIME_DIRECTORY, STATE_DIRECTORY).
+fn systemd_dir(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var).and_then(|d| d.to_string_lossy().split(':').next().filter(|s| !s.is_empty()).map(PathBuf::from))
+}
+
 fn status_path() -> PathBuf {
-    std::env::var_os("RUNTIME_DIRECTORY")
-        .and_then(|d| d.to_string_lossy().split(':').next().filter(|s| !s.is_empty()).map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/run/ledd"))
-        .join("status.json")
+    systemd_dir("RUNTIME_DIRECTORY").unwrap_or_else(|| PathBuf::from("/run/ledd")).join("status.json")
 }
 
 fn run(path: &Path) -> ExitCode {
@@ -143,6 +178,11 @@ fn run(path: &Path) -> ExitCode {
     let status = status_path();
     info!("ledd {} starting: {}", env!("CARGO_PKG_VERSION"), cfg.summary());
     let mut mcu = Socket(cfg.socket.clone());
+    // without a state directory (an old unit) the known devices live in memory only
+    let known_path = systemd_dir("STATE_DIRECTORY").map(|d| d.join(effects::KNOWN_FILE));
+    let known = effects::Known::load(known_path.as_deref());
+    info!("{} known devices{}", known.len(), if known_path.is_none() { " (no STATE_DIRECTORY: kept in memory only)" } else { "" });
+    let mut fx = effects::Fx::new(known);
     let mut d = Daemon::new(cfg);
     let mut tz = rtime::Tz::system();
     let mut tz_checked = 0i64;
@@ -156,6 +196,7 @@ fn run(path: &Path) -> ExitCode {
                     info!("SIGHUP: reloaded: {}", c.summary());
                     mcu = Socket(c.socket.clone());
                     d.reconfigure(c);
+                    fx.reconfigure();
                 }
                 Err(e) => warn!("SIGHUP: not reloaded: {e}"),
             }
@@ -179,8 +220,33 @@ fn run(path: &Path) -> ExitCode {
             }
             _ => {}
         }
-        let st = d.status(now);
-        let changed = last_written.as_ref().is_none_or(|(t, s)| now - t >= 5 || (s.level, s.wanted, &s.mcu) != (st.level, st.wanted, &st.mcu));
+        let stations = std::fs::read_to_string(effects::APD_STATUS).ok().and_then(|t| effects::parse_apd(&t));
+        for n in fx.step(&d.cfg.effects, d.want.level, d.mcu.is_ok(), stations.as_ref(), &mut mcu, now) {
+            match n {
+                effects::Note::RouterUp => info!("router up (apd's status is fresh): Tux stops running"),
+                effects::Note::Learnt(k) => info!("first run: {k} connected devices learnt without a heart"),
+                effects::Note::NewDevices(k, true) => info!("{k} new device(s): heart"),
+                effects::Note::NewDevices(k, false) => info!("{k} new device(s) learnt, no heart (off, night, guest or older sketch)"),
+                effects::Note::Back(k, true) => info!("{k} known device(s) back: hello"),
+                effects::Note::Back(k, false) => info!("{k} known device(s) back, no hello (off, night, guest, too soon or older sketch)"),
+                effects::Note::Mode(m) => info!("sketch mode {m} ({})", if m == effects::MODE_IDLE { "animations" } else { "calm" }),
+                effects::Note::Unsupported => info!("the sketch has no led_mode (older than v4): animations stay off; asking again every 5 min"),
+            }
+        }
+        if fx.known.dirty {
+            if let Some(p) = &known_path {
+                if let Err(e) = fx.known.save(p) {
+                    warn!("{}: {e}", p.display());
+                    fx.known.dirty = false; // kept in memory; tried again with the next new device
+                }
+            } else {
+                fx.known.dirty = false;
+            }
+        }
+        let mut st = d.status(now);
+        fx.fill(&mut st);
+        let key = |s: &daemon::Status| (s.level, s.wanted, s.mcu.clone(), s.router_up, s.effects.clone(), s.known_devices, s.hearts, s.hellos);
+        let changed = last_written.as_ref().is_none_or(|(t, s)| now - t >= 5 || key(s) != key(&st));
         if changed {
             if let Err(e) = daemon::write_atomic(&status, &daemon::render(&st)) {
                 debug!("{}: {e}", status.display());

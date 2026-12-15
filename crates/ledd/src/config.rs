@@ -24,6 +24,26 @@ pub struct Config {
     pub socket: PathBuf,
     /// None: no night mode (`[night] enabled = false` or no table).
     pub night: Option<Night>,
+    pub effects: Effects,
+}
+
+/// `[effects]`: Tux's animations (sketch v4; an older sketch ignores them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effects {
+    /// Random Tux animations when nothing happens (false: Tux stands and blinks).
+    pub animations: bool,
+    /// A heart when a device joins the Wi-Fi for the first time.
+    pub new_device_heart: bool,
+    /// Tux waves hello when a known device comes back after 5 min or more.
+    pub hello_wave: bool,
+    /// Also for devices on the guest network.
+    pub guests: bool,
+}
+
+impl Default for Effects {
+    fn default() -> Effects {
+        Effects { animations: true, new_device_heart: true, hello_wave: true, guests: true }
+    }
 }
 
 #[derive(Deserialize)]
@@ -34,6 +54,16 @@ struct Raw {
     #[serde(default = "d_socket")]
     socket: PathBuf,
     night: Option<RawNight>,
+    effects: Option<RawEffects>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEffects {
+    animations: Option<bool>,
+    new_device_heart: Option<bool>,
+    hello_wave: Option<bool>,
+    guests: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +117,14 @@ impl Config {
             }
             None => None,
         };
-        Ok(Config { brightness, socket: r.socket, night })
+        let d = Effects::default();
+        let effects = r.effects.map_or(d, |e| Effects {
+            animations: e.animations.unwrap_or(d.animations),
+            new_device_heart: e.new_device_heart.unwrap_or(d.new_device_heart),
+            hello_wave: e.hello_wave.unwrap_or(d.hello_wave),
+            guests: e.guests.unwrap_or(d.guests),
+        });
+        Ok(Config { brightness, socket: r.socket, night, effects })
     }
 
     /// A missing file is the defaults (full brightness, no night mode).
@@ -100,10 +137,14 @@ impl Config {
     }
 
     pub fn summary(&self) -> String {
-        match &self.night {
-            None => format!("brightness {}, night mode off, socket {}", self.brightness, self.socket.display()),
-            Some(n) => format!("brightness {}, night {} at {}, socket {}", self.brightness, n.window.label(), n.brightness, self.socket.display()),
-        }
+        let night = match &self.night {
+            None => format!("brightness {}, night mode off", self.brightness),
+            Some(n) => format!("brightness {}, night {} at {}", self.brightness, n.window.label(), n.brightness),
+        };
+        let e = self.effects;
+        let on = |b: bool| if b { "on" } else { "off" };
+        let main_only = if (e.new_device_heart || e.hello_wave) && !e.guests { " (main network only)" } else { "" };
+        format!("{night}, animations {}, new-device heart {}, hello wave {}{main_only}, socket {}", on(e.animations), on(e.new_device_heart), on(e.hello_wave), self.socket.display())
     }
 }
 
@@ -122,7 +163,21 @@ mod tests {
         assert!(night.window.overnight());
         let d = Config::parse("[night]\nenabled = true\ndays = [\"fri\", \"sat\"]\nfrom = \"23:30\"\nto = \"24:00\"\nbrightness = 2\n").unwrap();
         assert_eq!(d.night.unwrap().window.label(), "Fri, Sat 23:30-24:00");
-        assert_eq!(Config::parse("[night]\nenabled = true\n").unwrap().summary(), "brightness 7, night Every day 22:00-07:00 (next day) at 0, socket /var/run/arduino-router.sock");
+        assert_eq!(Config::parse("[night]\nenabled = true\n").unwrap().summary(), "brightness 7, night Every day 22:00-07:00 (next day) at 0, animations on, new-device heart on, hello wave on, socket /var/run/arduino-router.sock");
+    }
+
+    #[test]
+    fn effects_default_on_and_old_configs_load() {
+        // a config written before [effects] existed (the LED page's) loads unchanged, effects on
+        let old = Config::parse("brightness = 5\nsocket = \"/var/run/arduino-router.sock\"\n[night]\nenabled = true\ndays = [\"all\"]\nfrom = \"20:00\"\nto = \"07:00\"\nbrightness = 0\n").unwrap();
+        assert_eq!((old.brightness, old.effects), (5, Effects::default()));
+        let e = Config::parse("[effects]\nanimations = false\nguests = false\n").unwrap().effects;
+        assert_eq!(e, Effects { animations: false, new_device_heart: true, hello_wave: true, guests: false });
+        assert!(Config::parse("[effects]\nanimations = false\nguests = false\n").unwrap().summary().contains("animations off, new-device heart on, hello wave on (main network only)"));
+        for (bad, msg) in [("[effects]\nhearts = true\n", "hearts"), ("[effects]\nanimations = 1\n", "expected a boolean")] {
+            let e = Config::parse(bad).unwrap_err();
+            assert!(e.contains(msg), "{bad}: {e}");
+        }
     }
 
     #[test]

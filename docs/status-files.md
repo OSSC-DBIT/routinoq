@@ -192,6 +192,11 @@ Rewritten every `interval_s` (default 10 s; not 5 s like the others).
   ledd computes from led.toml and the local time (night mode). `mcu` says why the MCU is not
   reached (no router socket, or a sketch without `led_level`). 0644, removed when ledd stops.
   Reader: rweb's LED page.
+- Added with sketch v4 (readers must tolerate them missing): `"router_up":true|false` (apd's status was
+  fresh once: the sketch was told to stop its boot run), `"effects":"waiting"|"ok"|"unsupported"|"error: <text>"`
+  (`unsupported`: a sketch without `led_mode`), `"known_devices":<n>` (MACs seen on the Wi-Fi, never listed
+  here), `"hearts":<n>` (since ledd started), `"last_heart":<unix s>|null`, `"hellos":<n>`, `"last_hello":<unix s>|null`
+  (Tux waved at a known device back after 5 min or more).
 
 ## /run/ddnsd/status.json  (ddnsd)
 {"version":1,"updated":<unix s>,"enabled":true,

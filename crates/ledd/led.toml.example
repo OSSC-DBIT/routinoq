@@ -10,3 +10,9 @@ days = ["all"]                          # the nights it starts on: mon..sun, "al
 from = "22:00"                          # local time (/etc/localtime)
 to = "07:00"                            # before from: ends the next morning
 brightness = 0                          # 0 = off at night, 1..6 dimmed
+
+[effects]                               # Tux on the matrix (sketch v4; older sketches ignore this)
+animations = true                       # random Tux animations when nothing happens (false: Tux stands and blinks)
+new_device_heart = true                 # a heart when a device joins the Wi-Fi for the first time (not at level 0)
+hello_wave = true                       # Tux waves when a known device comes back after 5 min or more
+guests = true                           # ... also on the guest network

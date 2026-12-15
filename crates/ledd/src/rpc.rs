@@ -12,6 +12,9 @@ use unoq_proto::{FrameLimits, Message, frame_len, is_nil};
 /// The sketch's methods (system/mcu-matrix/ossc_matrix): `led_level(int 0..7) -> int`, `led_get() -> int`.
 pub const SET: &str = "led_level";
 pub const GET: &str = "led_get";
+/// Sketch v4: `led_mode(int 0..2) -> int` (0 boot, 1 idle, 2 calm), `led_event(int) -> int` (1 heart).
+pub const MODE: &str = "led_mode";
+pub const EVENT: &str = "led_event";
 /// RPClite's FUNCTION_NOT_FOUND_ERR (an MCU that does not bind the name).
 const MCU_NOT_FOUND: i64 = 0xFE;
 /// The router's "method X not available" (no connection registered the name).
@@ -35,7 +38,7 @@ impl fmt::Display for RpcError {
         match self {
             RpcError::Io(e) => write!(f, "router socket: {e}"),
             RpcError::Timeout => write!(f, "no answer from the MCU within the timeout"),
-            RpcError::NotProvided(m) => write!(f, "the MCU sketch does not provide {m} (yet: right after boot the sketch is still starting; if this lasts, flash the night-mode sketch: system/mcu-matrix)"),
+            RpcError::NotProvided(m) => write!(f, "the MCU sketch does not provide {m} (yet: right after boot the sketch is still starting; if this lasts, the MCU runs an older sketch: flash the current one, system/mcu-matrix)"),
             RpcError::Remote(c, m) => write!(f, "MCU error {c}: {m}"),
             RpcError::Bad(m) => write!(f, "unexpected answer: {m}"),
         }

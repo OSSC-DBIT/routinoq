@@ -1,13 +1,26 @@
-# ledd: LED matrix night mode
+# ledd: LED matrix night mode and Tux's animations
 
-The UNO Q's 8x13 LED matrix runs the OSSC sketch (`system/mcu-matrix/ossc_matrix`: Tux and
-"OSSC"). Since v3 the sketch offers two RPCs through Arduino_RouterBridge, and ledd calls them
+The UNO Q's 8x13 LED matrix runs the OSSC sketch (`system/mcu-matrix/ossc_matrix`: Tux; v4 animates
+him, see `system/mcu-matrix/README.md`). Since v3 the sketch offers two RPCs through Arduino_RouterBridge, and ledd calls them
 from Linux through the arduino-router's unix socket with MessagePack-RPC (`unoq-proto` framing):
 
 | Method | Params | Result | Notes |
 |---|---|---|---|
 | `led_level` | one integer 0..7 | the level now in force | 0 = matrix off, 7 = full; every grey level is scaled (rounded up, so a dim level still shows every lit pixel); out of range: RPC error 0xFD |
 | `led_get` | none | the level now in force | |
+| `led_mode` (v4) | 0, 1 or 2 | the mode now in force | 0 = boot run (Tux runs across), 1 = idle with random animations, 2 = calm (stands and blinks) |
+| `led_event` (v4) | 1 or 2 | 1 if it plays, 0 if not | 1 = the new-device heart, 2 = hello (Tux waves); 0 while booting or at level 0 |
+
+**Effects (v4, `[effects]` in led.toml, all on by default).** The sketch runs Tux across the matrix from
+its start until ledd sends `led_mode`: ledd does so once apd's `/run/apd/status.json` is fresh (the
+Wi-Fi is up), and again every 5 s (each arduino-router restart resets the MCU, which starts over in its
+boot run; without ledd the sketch stops after 2 min anyway). Each MAC in apd's client lists that is not in
+`$STATE_DIRECTORY/known-devices` (0600, oldest first, at most 4096) is added there, and gets a heart
+unless the level is 0, hearts are off, or it is a guest with `guests = false`. On the first run (no file)
+the devices already connected, and all that join in the next 10 min, are learnt silently. A known device
+that was not in the lists for 5 min or more (or not since ledd started) gets a hello wave (`hello_wave`), but
+not in the first 2 min after the first list (at boot everything reconnects) and at most one every 20 s. A sketch without `led_mode` (v3) is asked again every
+5 min and the brightness works as before.
 
 Requests are `[0, 1, "led_level", [N]]`, answers `[1, 1, nil, N]` or `[1, 1, [code, "text"], nil]`.
 The router answers `[2, "method led_level not available"]` while the MCU runs a sketch without
@@ -20,6 +33,9 @@ restarts).
 ```
 ledd set N [--socket PATH]     one call (0 = off .. 7 = full); prints "level N"
 ledd get [--socket PATH]       the level the matrix shows now
+ledd mode N [--socket PATH]    v4: 0 boot run, 1 idle with animations, 2 calm; prints "mode N"
+ledd heart [--socket PATH]     v4: play the heart; prints "heart 1" (or 0: booting or level 0)
+ledd hello [--socket PATH]     v4: Tux waves hello; prints "hello 1" (or 0)
 ledd run [--config PATH]       the daemon (ledd.service)
 ledd check-config PATH         validate led.toml and say what it would do now
 ledd example                   the default led.toml

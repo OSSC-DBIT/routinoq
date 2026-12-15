@@ -349,7 +349,7 @@ pub fn led(doc: Option<&DocumentMut>, st: &Loaded<LeddStatus>, tz: &rtime::Tz, n
         ui::actions(&ui::button("Save", Btn::Primary, Some("save"), false))
     );
     out.push_str(&group("LED matrix", &form("/led/save", csrf, "card", &inner), Some("A \"to\" time not after \"from\" is the next morning. Local time. Saving restarts ledd.")));
-    out.push_str(&note("The matrix shows the OSSC logo and \"OSSC\"; the MCU starts at full brightness after a reset, and ledd sets its level again within 30 s."));
+    out.push_str(&note("The matrix shows Tux: running while the router starts, then standing in the middle with now and then an animation, and a heart when a device joins the Wi-Fi for the first time (animations and hearts: [effects] in led.toml). After an MCU reset the matrix is at full brightness until ledd sets its level again, within 30 s."));
     out
 }
 

@@ -1,0 +1,689 @@
+# Tux on the UNO Q's 8x13 LED matrix: the sketch's animations (sketch v4).
+# gen.py turns this file into ../ossc_matrix/anims.h (the sketch) and preview.html (a browser player).
+#
+# Pixels: '.' off, 'd' 2 (dim), 'b' 4 (Tux's body), 'Y' and '#' 7 (full), or a digit 0..7.
+#
+#   sprite NAME            rows of pixels, all the same width (at most 13x8), then "end"
+#   anim NAME [idle]       a list of steps, then "end"; "idle" puts it in the random idle pool
+#     MS SPR@X,Y ...       one frame for MS ms: sprites drawn at X,Y (may be off the edge), later ones on top;
+#                          SPR@X,Y/L draws it faded to level L (1..7)
+#     MS -                 an empty frame
+#     move MS A[,B..] X0,Y0 -> X1,Y1 [+ SPR@X,Y ...]
+#                          one frame per pixel along the line, MS each, cycling the sprites A,B..;
+#                          the "+" sprites stay put under the moving one
+#     pong MS SPR X,Y DX,DY N
+#                          N frames of SPR bouncing between two paddles (sprite "paddle") that follow it
+#     repeat N ... end     the steps in between, N times
+#
+# Special names the sketch looks for: anim "boot" loops until Linux says the router is up, then "arrive"
+# plays once; "rest" plays between idle animations; "heart" plays when a new device joins, "hello" when a
+# known one comes back.
+# Transitions: every idle animation starts and ends with Tux at home (2,0), and arrive and heart end there,
+# so one animation runs into the next without a jump; gen.py refuses one that does not.
+
+# ---------------------------------------------------------------- Tux (9 wide; centred at x = 2)
+sprite tux
+...bbb...
+..b.b.b..
+..bYYYb..
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+.YYY.YYY.
+end
+
+sprite tux_blink
+...bbb...
+..bbbbb..
+..bYYYb..
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+.YYY.YYY.
+end
+
+sprite tux_look_l
+..bbb....
+.b.b.b...
+.bYYYb...
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+.YYY.YYY.
+end
+
+sprite tux_look_r
+....bbb..
+...b.b.b.
+...bYYYb.
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+.YYY.YYY.
+end
+
+sprite tux_back
+...bbb...
+..bbbbb..
+..bbbbb..
+.bbbbbbb.
+bbbbbbbbb
+bbbbbbbbb
+.bbbbbbb.
+.YYY.YYY.
+end
+
+# walking: the feet take turns
+sprite tux_step
+...bbb...
+..b.b.b..
+..bYYYb..
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+..YYYY...
+end
+
+# running: leaning forward, feet apart / together
+sprite tux_run1
+....bbb..
+...b.b.b.
+...bYYYb.
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+YY.....YY
+end
+
+sprite tux_run2
+....bbb..
+...b.b.b.
+...bYYYb.
+.bb...bb.
+bb.....bb
+bb.....bb
+.bb...bb.
+...YYY...
+end
+
+# waving with the right flipper
+sprite tux_wave1
+...bbb...
+..b.b.b.b
+..bYYYbb.
+.bb...bb.
+bb.....b.
+bb.....b.
+.bb...bb.
+.YYY.YYY.
+end
+
+sprite tux_wave2
+...bbb..b
+..b.b.bb.
+..bYYYb..
+.bb...bb.
+bb.....b.
+bb.....b.
+.bb...bb.
+.YYY.YYY.
+end
+
+# crouching before a jump (one row shorter, drawn at y = 1)
+sprite tux_squat
+...bbb...
+..b.b.b..
+.bbYYYbb.
+bb.....bb
+bb.....bb
+.bb...bb.
+YYYY.YYYY
+end
+
+# ---------------------------------------------------------------- small things
+sprite z
+####
+..#.
+.#..
+####
+end
+
+sprite z3
+ddd
+.d.
+ddd
+end
+
+sprite zs
+dd
+dd
+end
+
+sprite heart
+.##...##.
+####.####
+#########
+#########
+.#######.
+..#####..
+...###...
+....#....
+end
+
+sprite heart_s
+.##.##.
+#######
+#######
+.#####.
+..###..
+...#...
+end
+
+sprite heart_mini
+#.#
+###
+.#.
+end
+
+sprite star
+.#.
+###
+.#.
+end
+
+sprite bang
+#
+#
+#
+.
+#
+end
+
+sprite fish
+.55.5
+5555.
+.55.5
+end
+
+sprite flake
+5
+end
+
+sprite note
+.5
+.5
+55
+end
+
+sprite paddle
+5
+5
+5
+end
+
+# Tux sitting, dozing: eyes shut / head nodded down (drawn at y = 1)
+sprite tux_doze
+...bbb...
+..bbbbb..
+.bbYYYbb.
+bb.....bb
+bb.....bb
+.bb...bb.
+YYYY.YYYY
+end
+
+sprite tux_nod
+.........
+...bbb...
+..bbbbb..
+.bbYYYbb.
+bb.....bb
+.bb...bb.
+YYYY.YYYY
+end
+
+# mini Tux (the pong ball)
+sprite tux_mini
+.bbb.
+b.b.b
+bYYYb
+b...b
+YY.YY
+end
+
+# a pointy (Flying V) guitar, drawn at (1,0) over Tux standing at (0,0): neck up to the right, the V's two
+# prongs down to the left
+sprite guitar
+...........#
+..........#.
+........##..
+......##....
+.#####......
+...##.......
+..##........
+end
+
+# ================================================================= animations
+
+# booting: Tux runs across, again and again, until the router is up (the sketch finishes the lap first)
+anim boot
+  move 70 tux_run1,tux_run2 -9,0 -> 13,0
+  200 -
+end
+
+# the router is up: Tux runs in, stops in the middle and waves
+anim arrive
+  move 70 tux_run1,tux_run2 -9,0 -> 2,0
+  300 tux@2,0
+  150 tux_blink@2,0
+  300 tux_wave1@2,0
+  300 tux_wave2@2,0
+  300 tux_wave1@2,0
+  400 tux@2,0
+end
+
+# between idle animations: stand there and blink
+anim rest
+  2600 tux@2,0
+  140 tux_blink@2,0
+  2200 tux@2,0
+  140 tux_blink@2,0
+  100 tux@2,0
+  140 tux_blink@2,0
+  1800 tux@2,0
+end
+
+# a new device joined: Tux blinks, a beating heart, then a little heart floats up beside him
+anim heart
+  150 tux_blink@2,0
+  repeat 3
+    260 heart@2,0
+    200 heart_s@3,1
+  end
+  700 heart@2,0
+  300 tux@0,0 heart_mini@10,3
+  300 tux@0,0 heart_mini@10,2
+  300 tux_blink@0,0 heart_mini@10,1
+  300 tux@0,0 heart_mini@10,0
+  300 tux@0,0 heart_mini@10,-1
+  300 tux@0,0 heart_mini@10,-2
+  move 120 tux 0,0 -> 2,0
+end
+
+# a known device came back (away 5 min or more): Tux says hi, waving with sparkles
+anim hello
+  150 tux_blink@2,0
+  repeat 3
+    200 tux_wave1@2,0
+    200 tux_wave2@2,0
+  end
+  200 tux_wave1@2,0 star@10,4
+  200 tux_wave2@2,0 flake@11,5
+  200 tux_wave1@2,0 star@10,4
+  400 tux@2,0
+end
+
+# walks off to the right, peeks in from the left, then walks back to the middle
+anim peek_left idle
+  move 110 tux_step,tux 2,0 -> 13,0
+  700 -
+  move 120 tux -9,0 -> -5,0
+  500 tux@-5,0
+  140 tux_blink@-5,0
+  500 tux@-5,0
+  move 60 tux -5,0 -> -9,0
+  600 -
+  move 50 tux -9,0 -> -4,0
+  300 tux@-4,0
+  move 110 tux_step,tux -4,0 -> 2,0
+  400 tux@2,0
+end
+
+# hides at the bottom, peeks up, looks around, pops up
+anim peek_up idle
+  move 90 tux 2,0 -> 2,8
+  800 -
+  move 140 tux 2,8 -> 2,4
+  600 tux@2,4
+  500 tux_look_l@2,4
+  500 tux_look_r@2,4
+  140 tux_blink@2,4
+  300 tux@2,4
+  move 40 tux 2,4 -> 2,8
+  500 -
+  move 40 tux 2,8 -> 2,0
+  250 tux@2,0
+  150 tux_blink@2,0
+  300 tux@2,0
+end
+
+# slides off to the right, peeks in from the right edge, ducks, comes back
+anim peek_right idle
+  move 80 tux_look_r 2,0 -> 13,0
+  600 -
+  move 140 tux 13,0 -> 9,0
+  700 tux@9,0
+  150 tux_blink@9,0
+  400 tux@9,0
+  move 50 tux 9,0 -> 13,0
+  500 -
+  move 110 tux_step,tux 13,0 -> 2,0
+  300 tux@2,0
+end
+
+anim wave idle
+  300 tux@2,0
+  repeat 5
+    220 tux_wave1@2,0
+    220 tux_wave2@2,0
+  end
+  300 tux_wave1@2,0
+  400 tux@2,0
+end
+
+# turns round and round, sees stars
+anim spin idle
+  repeat 3
+    140 tux@2,0
+    140 tux_look_r@2,0
+    140 tux_back@2,0
+    140 tux_look_l@2,0
+  end
+  repeat 2
+    80 tux@2,0
+    80 tux_look_r@2,0
+    80 tux_back@2,0
+    80 tux_look_l@2,0
+  end
+  repeat 3
+    200 tux_blink@1,0 star@10,0
+    200 tux_blink@3,0 star@0,1
+  end
+  300 tux@2,0
+end
+
+anim jump idle
+  200 tux@2,0
+  repeat 2
+    250 tux_squat@2,1
+    90 tux@2,-1
+    120 tux@2,-2
+    90 tux@2,-1
+    150 tux@2,0
+  end
+  200 tux_squat@2,1
+  80 tux@2,-2
+  80 tux@2,-4
+  300 -
+  80 tux@2,-4
+  80 tux@2,-2
+  250 tux_squat@2,1
+  400 tux@2,0
+end
+
+anim dance idle
+  200 tux@2,0
+  repeat 4
+    220 tux_look_l@1,0
+    220 tux@2,0
+    220 tux_look_r@3,0
+    220 tux@2,0
+  end
+  repeat 2
+    200 tux_squat@2,1
+    200 tux@2,0
+  end
+  300 tux_wave2@2,0
+  300 tux@2,0
+end
+
+# yawns, sits down on the left, dozes off nodding, z z Z rise beside him, wakes with a start
+anim sleep idle
+  400 tux@2,0
+  600 tux_blink@2,0
+  move 160 tux 2,0 -> 0,0
+  400 tux_squat@0,1
+  600 tux_doze@0,1
+  repeat 3
+    500 tux_doze@0,1
+    400 tux_nod@0,1 zs@10,5
+    400 tux_nod@0,1 z3@10,3
+    700 tux_nod@0,1 z@9,0
+    300 tux_doze@0,1
+  end
+  700 tux_nod@0,1
+  150 tux_squat@0,1 bang@11,1
+  500 tux@0,0 bang@11,1
+  150 tux_blink@0,0
+  move 120 tux 0,0 -> 2,0
+  300 tux@2,0
+end
+
+# walks into the right wall: bonk, sees stars, walks back
+anim bonk idle
+  move 110 tux_step,tux 2,0 -> 5,0
+  100 tux@6,0
+  120 tux@4,0
+  repeat 3
+    160 tux_blink@4,0 star@0,0
+    160 tux_blink@4,0 star@1,3
+  end
+  move 120 tux_step,tux 4,0 -> 2,0
+  300 tux@2,0
+end
+
+# runs laps through the screen
+anim zoomies idle
+  move 60 tux_run1,tux_run2 2,0 -> 13,0
+  300 -
+  move 50 tux_run1,tux_run2 -9,0 -> 13,0
+  300 -
+  move 60 tux_run1,tux_run2 -9,0 -> 2,0
+  150 tux_blink@2,0
+  300 tux_wave1@2,0
+  300 tux_wave2@2,0
+  300 tux@2,0
+end
+
+# a fish swims up; Tux spots it, gulps it down, chews, a little heart
+anim fish idle
+  400 tux@2,0
+  move 170 fish 13,3 -> 11,3 + tux@2,0
+  500 tux_look_r@2,0 fish@11,3
+  300 tux_look_r@2,0 fish@11,3
+  150 tux_look_r@3,0 fish@11,3
+  150 tux_blink@3,0
+  200 tux@3,0
+  repeat 3
+    150 tux_blink@2,0
+    150 tux@2,0
+  end
+  700 tux@2,0 heart_mini@10,0
+  300 tux@2,0
+end
+
+# snow falls on both sides; Tux looks around
+anim snow idle
+  300 tux@2,0
+  250 tux@2,0 flake@0,0 flake@12,2
+  250 tux@2,0 flake@0,1 flake@12,3 flake@11,0
+  250 tux@2,0 flake@1,2 flake@12,4 flake@11,1
+  250 tux@2,0 flake@0,3 flake@12,5 flake@11,2 flake@1,0
+  250 tux_look_l@2,0 flake@0,4 flake@12,6 flake@11,3 flake@0,1
+  250 tux_look_l@2,0 flake@1,5 flake@12,7 flake@12,4 flake@1,2
+  250 tux_look_l@2,0 flake@0,6 flake@11,5 flake@0,3 flake@12,0
+  250 tux_look_r@2,0 flake@0,7 flake@12,6 flake@1,4 flake@12,1
+  250 tux_look_r@2,0 flake@11,7 flake@0,5 flake@11,2
+  250 tux_look_r@2,0 flake@1,6 flake@12,3 flake@0,0
+  250 tux@2,0 flake@0,7 flake@12,4 flake@0,1
+  250 tux@2,0 flake@11,5 flake@1,2
+  250 tux_blink@2,0 flake@12,6 flake@0,3
+  250 tux@2,0 flake@12,7 flake@0,4
+  250 tux@2,0 flake@1,5
+  250 tux@2,0 flake@0,6
+  250 tux@2,0 flake@0,7
+  300 tux@2,0
+end
+
+# trips over his own feet, stumbles, sees stars, shakes it off
+anim trip idle
+  move 120 tux_step,tux 2,0 -> 4,0
+  150 tux_look_r@5,0
+  120 tux_look_l@3,0
+  150 tux_look_r@5,0
+  200 tux_squat@4,1
+  repeat 3
+    180 tux_blink@4,0 star@0,0
+    180 tux_blink@4,0 star@1,3
+  end
+  150 tux_look_l@4,0
+  150 tux_look_r@4,0
+  move 120 tux_step,tux 4,0 -> 2,0
+  300 tux@2,0
+end
+
+# glides backwards off the left edge, walks back in from the right, waves
+anim moonwalk idle
+  300 tux_look_r@2,0
+  move 160 tux_look_r,tux_run2 2,0 -> -9,0
+  500 -
+  move 110 tux_step,tux 13,0 -> 2,0
+  200 tux@2,0
+  300 tux_wave1@2,0
+  300 tux_wave2@2,0
+  300 tux_wave1@2,0
+  300 tux@2,0
+end
+
+# Tux shrinks into a ball and plays pong with himself between two paddles
+anim pong idle
+  300 tux@2,0
+  150 tux_blink@2,0
+  120 tux@2,0/4 star@0,0
+  120 tux@2,0/2 star@10,4
+  100 tux_mini@4,2 star@6,2
+  pong 75 tux_mini 4,2 1,1 70
+  120 tux_mini@4,2 star@0,4
+  120 tux@2,0/2 star@10,0
+  120 tux@2,0/4
+  150 tux_blink@2,0
+  300 tux@2,0
+end
+
+# rock show: steps aside, grabs a Flying V, head-bangs with notes flying, jumps for the last chord
+anim rock idle
+  300 tux@2,0
+  move 140 tux_step,tux 2,0 -> 0,0
+  300 tux@0,0 guitar@1,0/3
+  300 tux@0,0 guitar@1,0
+  repeat 4
+    170 tux@0,0 guitar@1,0 note@7,0
+    170 tux@0,1 guitar@1,0
+    170 tux@0,0 guitar@1,0/5 note@10,3
+    170 tux_blink@0,1 guitar@1,0
+  end
+  repeat 3
+    110 tux@0,0 guitar@1,0 star@9,4
+    110 tux@0,1 guitar@1,0/4
+  end
+  200 tux_squat@0,1 guitar@1,1
+  120 tux@0,-1 guitar@1,-1 note@10,2
+  120 tux@0,-2 guitar@1,-2 star@9,4
+  300 tux@0,0 guitar@1,0 star@9,4 note@7,1
+  600 tux@0,0 guitar@1,0/2
+  300 tux_blink@0,0
+  move 140 tux_step,tux 0,0 -> 2,0
+  300 tux@2,0
+end
+
+# hops off to the right, hops back in from the left
+anim hop idle
+  200 tux@2,0
+  200 tux_squat@2,1
+  90 tux@3,-1
+  90 tux_squat@3,1
+  90 tux@4,-1
+  90 tux_squat@4,1
+  90 tux@5,-1
+  90 tux_squat@5,1
+  90 tux@6,-1
+  90 tux_squat@6,1
+  90 tux@7,-1
+  90 tux_squat@7,1
+  90 tux@8,-1
+  90 tux_squat@8,1
+  90 tux@9,-1
+  90 tux_squat@9,1
+  90 tux@10,-1
+  90 tux_squat@10,1
+  90 tux@11,-1
+  90 tux_squat@11,1
+  90 tux@12,-1
+  90 tux_squat@12,1
+  90 tux@13,-1
+  90 tux_squat@13,1
+  400 -
+  90 tux@-8,-1
+  90 tux_squat@-8,1
+  90 tux@-7,-1
+  90 tux_squat@-7,1
+  90 tux@-6,-1
+  90 tux_squat@-6,1
+  90 tux@-5,-1
+  90 tux_squat@-5,1
+  90 tux@-4,-1
+  90 tux_squat@-4,1
+  90 tux@-3,-1
+  90 tux_squat@-3,1
+  90 tux@-2,-1
+  90 tux_squat@-2,1
+  90 tux@-1,-1
+  90 tux_squat@-1,1
+  90 tux@0,-1
+  90 tux_squat@0,1
+  90 tux@1,-1
+  90 tux_squat@1,1
+  90 tux@2,-1
+  200 tux_squat@2,1
+  300 tux@2,0
+end
+
+# looks around, curious
+anim lookaround idle
+  400 tux@2,0
+  600 tux_look_l@2,0
+  200 tux@2,0
+  600 tux_look_r@2,0
+  140 tux_blink@2,0
+  400 tux_look_r@2,0
+  300 tux@2,0
+  700 tux_back@2,0
+  300 tux_look_l@2,0
+  300 tux@2,0
+  140 tux_blink@2,0
+  300 tux@2,0
+end
+
+# fades out in a sparkle, reappears on the left, walks home
+anim teleport idle
+  300 tux@2,0
+  150 tux_blink@2,0
+  120 tux@2,0/5 star@0,0
+  120 tux@2,0/3 star@10,4
+  120 tux@2,0/1 star@0,5
+  120 star@10,0
+  400 -
+  120 tux@-2,0/1 star@8,1
+  120 tux@-2,0/3
+  120 tux@-2,0/5
+  200 tux@-2,0
+  140 tux_blink@-2,0
+  move 120 tux_step,tux -2,0 -> 2,0
+  300 tux@2,0
+end
