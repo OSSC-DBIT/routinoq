@@ -18,4 +18,4 @@ nl80211 = { path = "../nl80211" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # SIGTERM/SIGINT/SIGHUP -> flags plus a byte on the wake socket, without signal handlers of our own
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
