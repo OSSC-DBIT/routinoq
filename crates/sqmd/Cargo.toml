@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/sqm.toml (same versions as routerd, apd, wgd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/sqmd/status.json (the status contract in docs/status-files.md)
 serde_json = "1"
 # rtnetlink: its attribute builder/parser and message framing (tc requests are built and tested on

@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/firewall.toml (same versions as routerd and apd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # `rfw status` reads the counters from `nft -j list table inet rustino`
 serde_json = "1"
 # the apply-with-rollback watcher ignores SIGHUP without unsafe code (an SSH drop must not stop it)
