@@ -1,0 +1,68 @@
+# Testing
+
+Three layers, from fast to real.
+
+```mermaid
+flowchart LR
+    U["Unit tests<br/>cargo test --workspace<br/>~990 tests, host, seconds"] --> N["Namespace suites<br/>system/tests/*.sh<br/>~650 checks, the board's real kernel"]
+    N --> L["Live tests<br/>real phone + admin page<br/>(results/)"]
+    CI["GitHub Actions<br/>clippy + unit tests<br/>every push and PR"] -.-> U
+```
+
+## Unit tests
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+They cover config parsing (old configs must keep loading), rule generation (checked against golden rulesets in
+`crates/rfw/tests/golden/`), protocol encoders and parsers (DHCP, DNS, RA, WireGuard, 802.11 handshakes, UPnP,
+DDNS providers), the admin page's routes (valid input, invalid input, missing CSRF token, no session) and the root
+apply path (with an injected fake system).
+
+## Namespace suites (on the board)
+
+Each suite builds throwaway user + network + mount + PID namespaces with veth pairs, fake upstreams and fake clients,
+runs the real binaries on the board's real kernel, and checks behaviour from the outside. They need no root and
+never touch the router's own network.
+
+```mermaid
+flowchart LR
+    subgraph ns["test namespaces (unprivileged)"]
+        UP["fake upstream<br/>DHCP, DNS, IPv6 RA/PD,<br/>a fake internet"] --- RT["router namespace<br/>rfw, routerd, wand, wgd, ..."]
+        RT --- LC["LAN client"]
+        RT --- GC["guest client"]
+    end
+```
+
+```sh
+bash system/tests/regress.sh ~/bin/stage            # all 14 suites
+bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
+```
+
+| Suite | Checks | What |
+|---|---|---|
+| rfw | 20 | zones, NAT, forwards, rollback |
+| rfw-devices | 60 | access control, parental schedules, IP-MAC binding, DMZ |
+| wand | 16 | WAN DHCP, failover |
+| router | 26 | the whole router: DHCP, DNS, guest isolation |
+| routerd-profiles | 32 | per-device DNS filtering, SafeSearch |
+| rweb | 66 | admin page and the root apply path |
+| wgd | 39 | WireGuard server, firewall zone |
+| wgd-client | 81 | VPN client: split, full tunnel, kill switch, re-resolution |
+| mdnsd | 39 | mDNS / DNS-SD |
+| ipv6 | 55 | RA, DHCPv6-PD, ULA fallback, NAT66 |
+| sqmd | 43 | cake shaping, ifb |
+| upnpd | 70 | UPnP IGD, NAT-PMP, PCP |
+| deploy-vpn | 59 | the deploy tool's VPN steps on a fake root |
+| ddnsd | 40 | DDNS against a fake provider |
+
+Run long suites detached (`setsid nohup ...`) when working over a tunnel. Results of each run are kept in
+`results/`.
+
+## Live tests
+
+Done with a real phone on the router: address reservation, block/unblock, parental schedule, pause and content filter,
+SafeSearch, IP & MAC binding, guest isolation, guest time limit, Wi-Fi schedules, the native Rust access point,
+static routes, DMZ, scheduled reboot. See `results/2026-12-15-live-phone-tests.txt`.

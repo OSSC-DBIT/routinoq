@@ -7,6 +7,22 @@ alerts and bots, and an LED-matrix status display.
 
 Built and maintained by the **OpenSource Students Club, DBIT (OSSC)**.
 
+## How it fits together
+
+```mermaid
+flowchart LR
+    NET((Internet)) --- HOST["Upstream host<br/>(club server)"]
+    HOST -- USB-C --- R["OSSC Router<br/>Arduino UNO Q<br/>Rust daemons"]
+    R -- "Wi-Fi: ossc router" --- LAN[phones, laptops]
+    R -- "Wi-Fi: guest (isolated)" --- G[guests]
+    R -- WireGuard --- V[VPN clients]
+    ADM["Admin page<br/>http://router.lan"] -.- R
+```
+
+Quick links: [Setup guide](docs/setup.md) · [Architecture](docs/architecture.md) ·
+[Network design](docs/network.md) · [Admin page guide](docs/admin-guide.md) ·
+[Troubleshooting](docs/troubleshooting.md) · [Testing](docs/testing.md)
+
 ## Features
 
 - **Firewall** (`rfw`): nftables zones (lan / guest / wan / vpn), NAT, port forwards, anti-spoofing, IPv6, and
@@ -41,7 +57,7 @@ Built and maintained by the **OpenSource Students Club, DBIT (OSSC)**.
 | `system/deploy` | the deploy tool used on the board (`sudo deploy STEP`) |
 | `system/tests/` | network-namespace test suites run on the board's real kernel, and the `regress.sh` runner |
 | `system/router/`, `system/server/`, `system/mcu-matrix/`, `system/kmods/`, `system/ath-userhints/` | configs, host-side helpers, the LED sketch and flashing tool, kernel-module builds |
-| `docs/OSSC-ROUTER.md` | **start here**: the end-to-end description (topology, components, deployment, security, results) |
+| `docs/` | **start here**: [docs/README.md](docs/README.md) (setup guide, architecture, network, admin guide, troubleshooting, testing, all with diagrams) and the full engineering record `docs/OSSC-ROUTER.md` |
 | `docs/status-files.md` | the JSON status-file contracts between the daemons and the admin page |
 | `docs/research/` | the original research pack (2026-12-06) that led to the project |
 | `results/`, `benchmarks/` | measurements, test logs and benchmark data |
