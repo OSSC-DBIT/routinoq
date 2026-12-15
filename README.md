@@ -68,6 +68,13 @@ Copy the release binaries and the unit/config files to `~/bin/stage` on the boar
 `sudo deploy apd`, `sudo deploy web`. Firewall and WAN changes roll back by themselves unless committed from a new
 session. See `docs/OSSC-ROUTER.md` §5 for the full order.
 
+## Secrets
+
+No secret is in this repository. [`.env.example`](.env.example) lists every one the router and the helper scripts
+use (Wi-Fi passphrases, the admin password, Telegram/Discord tokens, WireGuard keys, the DDNS token, the workstation's
+`sudo.txt` keys), each with where it lives on the board (`/etc/rustino/*`, root-only, loaded through systemd
+credentials) and how to install it. Keep your filled-in copy as `.env` (git-ignored).
+
 ## Testing on the board
 
 `system/tests/regress.sh DIR` runs every namespace suite (firewall, devices, WAN, DHCP/DNS, profiles, web, VPN
