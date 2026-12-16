@@ -23,6 +23,10 @@ pub trait Mcu {
     fn mode(&mut self, m: u8) -> Result<i64, RpcError>;
     /// `led_event` (sketch v4): 1 heart; answers 1 if it plays.
     fn event(&mut self, e: u8) -> Result<i64, RpcError>;
+    /// `lcd_text` (sketch v5): the LCD's I2C address, 0 = no LCD, -1 = busy.
+    fn lcd(&mut self, _line1: &str, _line2: &str) -> Result<i64, RpcError> {
+        Err(RpcError::NotProvided("lcd_text".into()))
+    }
 }
 
 /// /run/ledd/status.json (docs/status-files.md).
@@ -47,12 +51,14 @@ pub struct Status {
     pub last_heart: Option<i64>,
     pub hellos: u64,
     pub last_hello: Option<i64>,
+    /// The 16x2 LCD (sketch v5): "ok 0x27" | "no LCD attached" | "waiting" | "unsupported" | "off" | "error: <text>"
+    pub lcd: String,
 }
 
 impl Status {
     #[cfg(test)]
     pub fn empty() -> Status {
-        Status { version: 1, updated: 0, level: None, wanted: 7, night: false, next_change: None, mcu: String::new(), router_up: false, effects: "waiting".into(), known_devices: 0, hearts: 0, last_heart: None, hellos: 0, last_hello: None }
+        Status { version: 1, updated: 0, level: None, wanted: 7, night: false, next_change: None, mcu: String::new(), router_up: false, effects: "waiting".into(), known_devices: 0, hearts: 0, last_heart: None, hellos: 0, last_hello: None, lcd: "waiting".into() }
     }
 }
 
@@ -157,6 +163,7 @@ impl Daemon {
             last_heart: None,
             hellos: 0,
             last_hello: None,
+            lcd: "waiting".into(),
         }
     }
 }
@@ -301,7 +308,7 @@ mod tests {
         let d = Daemon::new(Config::parse("").unwrap());
         write_atomic(&p, &render(&d.status(5))).unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet","router_up":false,"effects":"waiting","known_devices":0,"hearts":0,"last_heart":null,"hellos":0,"last_hello":null}));
+        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet","router_up":false,"effects":"waiting","known_devices":0,"hearts":0,"last_heart":null,"hellos":0,"last_hello":null,"lcd":"waiting"}));
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();

@@ -1,6 +1,8 @@
 // ossc_matrix: Tux on the UNO Q's 8x13 LED matrix (OpenSource Students Club DBIT).
 // v2 (2026-12-14): Tux with a blink, "OSSC" scrolling.             source: system/mcu-matrix/v2/
 // v3 (2026-12-15): night mode: led_level / led_get.                source: system/mcu-matrix/v3/
+// v5 (2026-12-15): the 16x2 LCD: lcd_text. v5.1 (2026-12-16): 8 own characters (mini Tux, bar cells), codes 1..8
+// and 0x7F (full block) passed through. v5.2: the LCD's Tux is animated (blinks, looks, waves, waddles, hops).
 // v4 (2026-12-15): Tux animations, generated from system/mcu-matrix/anim/tux.anim into anims.h:
 //   - booting: Tux runs across, again and again ("boot"), until ledd says the router is up (led_mode 1 or 2);
 //     without ledd, after BOOT_TIMEOUT_MS anyway. The lap is finished, then "arrive" once: Tux runs in from the
@@ -18,6 +20,13 @@
 //   led_get()           -> int   the level now in force
 //   led_mode(int 0..2)  -> int   0 = booting, 1 = idle with animations, 2 = idle, calm; the mode now in force
 //   led_event(int)      -> int   1 = heart, 2 = hello; answers 1 if it will play, 0 if not (booting or level 0)
+//   lcd_text(str, str)  -> int   the two lines for the 16x2 LCD (v5): the LCD's I2C address if one is attached,
+//                                0 if none, -1 if the previous text is still being taken (try again)
+// LCD (v5): an HD44780 16x2 with a PCF8574 backpack on the SDA/SCL pins next to AREF (Wire = I2C2, PB11/PB10),
+// powered from 3.3V. Found by address (0x27, 0x3F, then the rest of 0x20-0x27/0x38-0x3F), looked for again
+// every 10 s while missing; a failed write drops it. Shows "OSSC Router / Starting..." until ledd sends text.
+// Only changed characters are rewritten, from loop() (never from the bridge thread). The backlight follows the
+// matrix: off at level 0. In the text '{' is a down arrow, '}' an up arrow, '|' a heart, '`' a degree sign.
 // Out-of-range values are refused with an RPC error. Bridge.provide() handlers run in the bridge's own thread:
 // they only store atomics; loop() draws, and its waits notice the atomics every 20 ms.
 // Build on the board: arduino-cli compile -b arduino:zephyr:unoq --output-dir ~/mcu-matrix/build ~/mcu-matrix/ossc_matrix
@@ -25,6 +34,7 @@
 #include <Arduino_RouterBridge.h>
 #include "Arduino_LED_Matrix.h"
 #include "anims.h"
+#include <Wire.h>
 
 Arduino_LED_Matrix matrix;
 
@@ -44,6 +54,7 @@ static atomic_t events = ATOMIC_INIT(0);  // EV_* bits
 #define EV_HELLO 2
 static int drawnLevel = -1;
 static int fadeMul = 7;  // 0..7: the transition fade, on top of the level
+static void lcdService();  // the LCD's upkeep, from wait()
 static bool arrived = false;
 static unsigned long started;
 static uint32_t rng = 0;
@@ -102,6 +113,7 @@ static bool wait(unsigned long ms, uint8_t cut) {
   while (millis() - start < ms) {
     if ((int)atomic_get(&level) != drawnLevel) show();
     if (cutNow(cut)) return false;
+    lcdService();
     delay(20);
   }
   return true;
@@ -151,6 +163,180 @@ static bool runEvents(bool away) {
   }
 }
 
+// ------------------------------------------------------------------ 16x2 LCD (HD44780 via PCF8574)
+// PCF8574 bits: P0 RS, P1 RW, P2 E, P3 backlight, P4..P7 D4..D7
+static const uint8_t LCD_RS = 0x01, LCD_E = 0x04, LCD_BL = 0x08;
+static uint8_t lcdAddr = 0;            // 0: no LCD found
+static unsigned long lcdProbeAt = 0;   // next search while missing
+static char lcdWant[2][17] = {"  OSSC Router   ", "  Starting...   "};
+static char lcdShown[2][17];           // what the LCD shows (0 = unknown)
+static int lcdBl = -1;                 // the backlight state written last
+// lcd_text hand-over (bridge thread -> loop): 0 free, 1 being written, 2 ready, 3 being read
+static atomic_t lcdState = ATOMIC_INIT(0);
+static char lcdIn[2][17];
+
+static bool lcdRaw(uint8_t v) {  // one PCF8574 write
+  Wire.beginTransmission(lcdAddr);
+  Wire.write(v);
+  return Wire.endTransmission() == 0;
+}
+
+// One byte as two nibbles, each latched with E; rs: data (1) or command (0).
+static bool lcdSend(uint8_t b, uint8_t rs) {
+  uint8_t bl = (lcdBl > 0) ? LCD_BL : 0;
+  uint8_t hi = (b & 0xF0) | rs | bl, lo = (uint8_t)(b << 4) | rs | bl;
+  Wire.beginTransmission(lcdAddr);
+  Wire.write(hi | LCD_E);
+  Wire.write(hi);
+  Wire.write(lo | LCD_E);
+  Wire.write(lo);
+  return Wire.endTransmission() == 0;
+}
+
+static bool lcdNibble(uint8_t n) {  // init only: the high nibble alone
+  return lcdRaw((n << 4) | LCD_E | LCD_BL) && lcdRaw((n << 4) | LCD_BL);
+}
+
+// The LCD's 8 own characters (CGRAM). ledd sends codes 1..8 for them (8 is CGRAM 0) and 0x7F for a full block.
+static const uint8_t LCD_GLYPHS[8][8] = {
+  {0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x1E, 0x00},  // 0 (code 8) bar, 4 columns
+  {0x04, 0x04, 0x04, 0x04, 0x15, 0x0E, 0x04, 0x00},  // 1 down arrow
+  {0x04, 0x0E, 0x15, 0x04, 0x04, 0x04, 0x04, 0x00},  // 2 up arrow
+  {0x00, 0x0A, 0x1F, 0x1F, 0x0E, 0x04, 0x00, 0x00},  // 3 heart
+  {0x0E, 0x15, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B},  // 4 mini Tux: eyes, beak, flippers, white belly, feet
+  {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x00},  // 5 bar, 1 column
+  {0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00},  // 6 bar, 2 columns
+  {0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x00},  // 7 bar, 3 columns
+};
+
+static bool lcdInit() {
+  lcdBl = 1;
+  delay(50);
+  bool ok = lcdNibble(3);
+  delay(5);
+  ok = ok && lcdNibble(3);
+  delayMicroseconds(150);
+  ok = ok && lcdNibble(3) && lcdNibble(2);  // 4-bit mode
+  ok = ok && lcdSend(0x28, 0) && lcdSend(0x0C, 0) && lcdSend(0x01, 0);  // 2 lines; display on, no cursor; clear
+  delay(3);
+  ok = ok && lcdSend(0x06, 0);  // entry mode: left to right
+  ok = ok && lcdSend(0x40, 0);  // CGRAM address 0: glyphs 0..7
+  for (uint8_t g = 0; ok && g < 8; g++)
+    for (uint8_t r = 0; ok && r < 8; r++) ok = lcdSend(LCD_GLYPHS[g][r], LCD_RS);
+  memset(lcdShown, ' ', sizeof lcdShown);  // cleared
+  return ok;
+}
+
+static void lcdFind() {
+  static const uint8_t ADDRS[] = {0x27, 0x3F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26,
+                                  0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E};
+  for (uint8_t a : ADDRS) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) {
+      lcdAddr = a;
+      if (lcdInit()) return;
+      lcdAddr = 0;
+      return;
+    }
+  }
+}
+
+static char lcdMap(char c) {
+  switch (c) {
+    case '{': return 1;
+    case '}': return 2;
+    case '|': return 3;
+    case '`': return (char)0xDF;  // degree sign in the ROM
+    case 0x7F: return (char)0xFF;  // full block in the ROM
+    default:
+      if (c >= 1 && c <= 8) return c;  // the own characters (8 = CGRAM 0; 0 itself is never sent)
+ return (c >= 0x20 && c < 0x7F && c != '\\' && c != '~') ? c : ' ';
+  }
+}
+
+// The LCD's Tux (own character 4) moves: blinks, looks around, waves, hops. Each frame is written into CGRAM 4,
+// so wherever ledd puts code 4 he is animated; frame, then how long it stays (ms).
+static const uint8_t TUX_FRAMES[][8] = {
+  {0x0E, 0x15, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B},  // 0 stand
+  {0x0E, 0x1F, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B},  // 1 blink
+  {0x0E, 0x0B, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B},  // 2 look left
+  {0x0E, 0x1A, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B},  // 3 look right
+  {0x0E, 0x15, 0x0F, 0x1E, 0x11, 0x11, 0x0E, 0x1B},  // 4 right flipper up (wave)
+  {0x00, 0x0E, 0x15, 0x0E, 0x1F, 0x11, 0x0E, 0x1B},  // 5 squat
+  {0x15, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1B, 0x00},  // 6 hop
+  {0x0E, 0x15, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x0B},  // 7 waddle: left foot
+  {0x0E, 0x15, 0x0E, 0x1F, 0x11, 0x11, 0x0E, 0x1A},  // 8 waddle: right foot
+};
+static const uint16_t TUX_SCRIPT[][2] = {
+  {0, 2500}, {1, 150}, {0, 2000}, {2, 700}, {0, 250}, {3, 700}, {0, 1500},
+  {4, 250}, {0, 250}, {4, 250}, {0, 250}, {4, 250}, {0, 1800},
+  {7, 250}, {8, 250}, {7, 250}, {8, 250}, {0, 1500}, {1, 150}, {0, 150}, {1, 150},
+  {0, 1800}, {5, 200}, {6, 300}, {5, 150}, {0, 2000},
+};
+static const uint8_t TUX_STEPS = sizeof TUX_SCRIPT / sizeof TUX_SCRIPT[0];
+static uint8_t tuxStep = 0;
+static unsigned long tuxAt = 0;
+
+static bool lcdTux() {
+  if ((long)(millis() - tuxAt) < 0) return true;
+  tuxStep = (tuxStep + 1) % TUX_STEPS;
+  tuxAt = millis() + TUX_SCRIPT[tuxStep][1];
+  const uint8_t *f = TUX_FRAMES[TUX_SCRIPT[tuxStep][0]];
+  bool ok = lcdSend(0x40 | (4 << 3), 0);  // CGRAM 4; the text is always written with its DDRAM address first
+  for (uint8_t r = 0; ok && r < 8; r++) ok = lcdSend(f[r], LCD_RS);
+  return ok;
+}
+
+// From wait(): take new text, then rewrite what changed (a few ms). Never blocks without an LCD.
+static void lcdService() {
+  if (atomic_cas(&lcdState, 2, 3)) {
+    memcpy(lcdWant, lcdIn, sizeof lcdWant);
+    atomic_set(&lcdState, 0);
+  }
+  if (!lcdAddr) {
+    if ((long)(millis() - lcdProbeAt) < 0) return;
+    lcdProbeAt = millis() + 10000;
+    lcdFind();
+    if (!lcdAddr) return;
+  }
+  int bl = atomic_get(&level) > 0 ? 1 : 0;
+  bool ok = true;
+  if (bl != lcdBl) {
+    lcdBl = bl;
+    ok = lcdRaw(bl ? LCD_BL : 0);
+  }
+  for (uint8_t r = 0; ok && r < 2; r++) {
+    for (uint8_t c = 0; ok && c < 16; c++) {
+      char ch = lcdMap(lcdWant[r][c]);
+      if (lcdShown[r][c] == ch) continue;
+      ok = lcdSend(0x80 | (r ? 0x40 : 0) | c, 0) && lcdSend((uint8_t)ch, LCD_RS);  // DDRAM address, then the char
+      if (ok) lcdShown[r][c] = ch;
+    }
+  }
+  if (ok && bl) ok = lcdTux();  // in the dark he rests
+  if (!ok) {  // unplugged: look for it again later
+    lcdAddr = 0;
+    lcdProbeAt = millis() + 10000;
+  }
+}
+
+static void lcdCopy(char *dst, const String &src) {
+  uint8_t n = 0;
+  for (; n < 16 && n < src.length(); n++) dst[n] = src[n];
+  for (; n < 16; n++) dst[n] = ' ';
+  dst[16] = 0;
+}
+
+static RpcResponseWrapper<int> lcdText(String a, String b) {
+  RpcResponseWrapper<int> out(-1);
+  if (!atomic_cas(&lcdState, 0, 1) && !atomic_cas(&lcdState, 2, 1)) return out;  // loop is reading: busy
+  lcdCopy(lcdIn[0], a);
+  lcdCopy(lcdIn[1], b);
+  atomic_set(&lcdState, 2);
+  out.output = lcdAddr;
+  return out;
+}
+
 static uint32_t nextRandom() {  // xorshift32
   rng ^= rng << 13;
   rng ^= rng >> 17;
@@ -194,11 +380,14 @@ void setup() {
   matrix.setGrayscaleBits(3);  // values 0..7
   compose(ANIMS[ANIM_BOOT].steps[0]);
   show();
+  Wire.begin();
+  lcdService();  // "OSSC Router / Starting..." if an LCD is attached
   if (Bridge.begin()) {
     Bridge.provide("led_level", ledLevel);
     Bridge.provide("led_get", ledGet);
     Bridge.provide("led_mode", ledMode);
     Bridge.provide("led_event", ledEvent);
+    Bridge.provide("lcd_text", lcdText);
   }
 }
 

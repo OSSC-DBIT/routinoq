@@ -25,6 +25,7 @@ pub struct Config {
     /// None: no night mode (`[night] enabled = false` or no table).
     pub night: Option<Night>,
     pub effects: Effects,
+    pub lcd: crate::lcd::LcdConfig,
 }
 
 /// `[effects]`: Tux's animations (sketch v4; an older sketch ignores them).
@@ -55,6 +56,14 @@ struct Raw {
     socket: PathBuf,
     night: Option<RawNight>,
     effects: Option<RawEffects>,
+    lcd: Option<RawLcd>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLcd {
+    enabled: Option<bool>,
+    page_s: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -124,7 +133,18 @@ impl Config {
             hello_wave: e.hello_wave.unwrap_or(d.hello_wave),
             guests: e.guests.unwrap_or(d.guests),
         });
-        Ok(Config { brightness, socket: r.socket, night, effects })
+        let dl = crate::lcd::LcdConfig::default();
+        let lcd = match r.lcd {
+            None => dl,
+            Some(l) => crate::lcd::LcdConfig {
+                enabled: l.enabled.unwrap_or(dl.enabled),
+                page_s: match l.page_s {
+                    None => dl.page_s,
+                    Some(p) => u8::try_from(p).ok().filter(|p| (2..=60).contains(p)).ok_or_else(|| format!("lcd.page_s {p}: use 2 to 60 seconds"))?,
+                },
+            },
+        };
+        Ok(Config { brightness, socket: r.socket, night, effects, lcd })
     }
 
     /// A missing file is the defaults (full brightness, no night mode).
@@ -144,7 +164,8 @@ impl Config {
         let e = self.effects;
         let on = |b: bool| if b { "on" } else { "off" };
         let main_only = if (e.new_device_heart || e.hello_wave) && !e.guests { " (main network only)" } else { "" };
-        format!("{night}, animations {}, new-device heart {}, hello wave {}{main_only}, socket {}", on(e.animations), on(e.new_device_heart), on(e.hello_wave), self.socket.display())
+        let lcd = if self.lcd.enabled { format!("LCD on ({} s pages)", self.lcd.page_s) } else { "LCD off".into() };
+        format!("{night}, animations {}, new-device heart {}, hello wave {}{main_only}, {lcd}, socket {}", on(e.animations), on(e.new_device_heart), on(e.hello_wave), self.socket.display())
     }
 }
 
@@ -163,7 +184,7 @@ mod tests {
         assert!(night.window.overnight());
         let d = Config::parse("[night]\nenabled = true\ndays = [\"fri\", \"sat\"]\nfrom = \"23:30\"\nto = \"24:00\"\nbrightness = 2\n").unwrap();
         assert_eq!(d.night.unwrap().window.label(), "Fri, Sat 23:30-24:00");
-        assert_eq!(Config::parse("[night]\nenabled = true\n").unwrap().summary(), "brightness 7, night Every day 22:00-07:00 (next day) at 0, animations on, new-device heart on, hello wave on, socket /var/run/arduino-router.sock");
+        assert_eq!(Config::parse("[night]\nenabled = true\n").unwrap().summary(), "brightness 7, night Every day 22:00-07:00 (next day) at 0, animations on, new-device heart on, hello wave on, LCD on (5 s pages), socket /var/run/arduino-router.sock");
     }
 
     #[test]
@@ -174,7 +195,10 @@ mod tests {
         let e = Config::parse("[effects]\nanimations = false\nguests = false\n").unwrap().effects;
         assert_eq!(e, Effects { animations: false, new_device_heart: true, hello_wave: true, guests: false });
         assert!(Config::parse("[effects]\nanimations = false\nguests = false\n").unwrap().summary().contains("animations off, new-device heart on, hello wave on (main network only)"));
-        for (bad, msg) in [("[effects]\nhearts = true\n", "hearts"), ("[effects]\nanimations = 1\n", "expected a boolean")] {
+        let l = Config::parse("[lcd]\npage_s = 8\n").unwrap().lcd;
+        assert_eq!((l.enabled, l.page_s), (true, 8));
+        assert_eq!(Config::parse("").unwrap().lcd, crate::lcd::LcdConfig::default());
+        for (bad, msg) in [("[effects]\nhearts = true\n", "hearts"), ("[effects]\nanimations = 1\n", "expected a boolean"), ("[lcd]\npage_s = 1\n", "lcd.page_s 1"), ("[lcd]\ncolour = 1\n", "colour")] {
             let e = Config::parse(bad).unwrap_err();
             assert!(e.contains(msg), "{bad}: {e}");
         }

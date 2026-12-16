@@ -44,3 +44,45 @@ previous slot /var/lib/rustino/mcu-sketch-slot-before-20261215-223127.bin; ledd 
   from home; rest -> at once; heart before hello, a heart cuts a hello; repeats collapse
 - ledd: hello for a known device away >= 5 min (not in the first 2 min, at most one per 20 s, not at level 0;
   hello_wave in [effects]); `ledd hello`; status hellos/last_hello; workspace tests 1001 passed
+
+16x2 LCD (sketch v5 + ledd [lcd]; flashed 2026-12-16 05:10 IST with the user's approval, ledd deployed 05:12)
+- hardware: HD44780 16x2 with a PCF8574 (HW-61) backpack on SDA/SCL next to AREF (I2C2, Wire), VCC from 3.3V (not
+  5V: the core enables the internal pull-ups, so the pins must stay under VDD + 0.3 V); the backpack's LED jumper
+  must be fitted for the backlight; at 3.3 V the contrast knob reaches all 16 blocks (checked by the user)
+- sketch: lcd_text(str, str), address search, only changed characters rewritten, re-search every 10 s when
+  missing, backlight off at level 0; compiled on the board 113,564 bytes (sha256 bbada7cf39d5b92f...)
+- ledd: pages (Internet, Wi-Fi, speed, temperature + uptime, DNS), banners on heart/hello, `ledd lcd L1 L2`;
+  workspace tests 1005 passed, clippy clean
+
+2026-12-16 05:10 IST: v5 flashed (113,564 bytes, sha256 bbada7cf...): RUSTINO-LOADER-OK, RUSTINO-SAVED,
+RUSTINO-WRITTEN; v4 slot saved as /var/lib/rustino/mcu-sketch-slot-before-20261216-051059.bin; bootloader flag intact.
+deploy led: check-config ok, status "lcd":"ok 0x27", "mcu":"ok", "router_up":true. `ledd lcd "Hello OSSC" "LCD test"`
+returned 39 (0x27). LCD wired at 3.3 V to SDA/SCL by AREF.
+
+2026-12-16 LCD redesign (user: no DNS/firewall details, less filling with figures; picked a home screen, live
+speed bars, a mini Tux with messages; temperature + uptime page kept):
+- sketch v5.1: 8 own characters (arrows, heart, mini Tux, 4 bar cells), codes 1..8 and 0x7F (full block) passed
+  through; compiled on the board 113,740 bytes (sha256 43dc6993...); flashed 2026-12-16 05:50 IST with the user's
+  approval (LOADER-OK, SAVED, WRITTEN; v5 slot saved as ...-20261216-055008.bin; flag intact); ledd deployed
+  05:51, status "lcd":"ok 0x27", "mcu":"ok"
+- ledd: home screen (Tux, mood, clock, devices + download, fun line every other time) between speed bars,
+  Internet, Wi-Fi, board; DNS page and routerd read removed; workspace tests 1006 passed, clippy clean
+
+2026-12-16 two windows + animated Tux (user: no temperature/uptime, no Internet/ping page; two windows, Tux + time +
+message and Wi-Fi channel + speed bar; animate Tux):
+- sketch v5.2: CGRAM 4 rewritten per frame (stand, blink, look left/right, wave, waddle, squat, hop; ~19 s loop,
+  paused with the backlight off); 114,260 bytes (sha256 fd49416c...); flashed 2026-12-16 06:00 IST with the
+  user's approval (LOADER-OK, SAVED, WRITTEN; v5.1 slot saved as ...-20261216-060042.bin; flag intact)
+- ledd: windows Home (Tux, mood, clock; devices or a fun line) and WiFi (band, channel; download bar), 2 x page_s
+  each; "Offline!"/"Too hot!" stay as moods; upload dropped (no room); deployed 06:01, "lcd":"ok 0x27";
+  workspace tests 1006 passed, clippy clean
+- 06:05 IST (user): the board temperature as just the number with C on window 1's second line ("41`C", alertd);
+  fun lines cut to 10 characters to fit; ledd deployed, no flash
+- 06:15 IST (user: the bar is pointless, no upload): window 2 is "5G ch 36   today" over "v12.3 Mb/s 1.4GB"
+  (speed in kb/s, Mb/s or Gb/s; today's download from midnight, in memory); ledd deployed, no flash; the sketch's
+  bar characters stay unused; workspace tests 1006 passed (one flaky rweb-diag timing test passed on re-run)
+- 2026-12-16 06:11 IST reboot test (user, to watch from the start): back at 06:13, no failed units; ledd started at
+  13.3 s, waited for the sketch, apd up at 17.4 s, sketch answered at 26.4 s (level 7, mode 1), "lcd":"ok 0x27"
+- after the reboot: `ledd hello` and `ledd heart` played on request (1, 1), with the LCD banners sent by hand
+- 06:25 IST (user): the Wi-Fi window stays twice as long as the home screen (4 x page_s = 20 s, home 2 x = 10 s);
+  ledd deployed, no flash; workspace tests 1006 passed

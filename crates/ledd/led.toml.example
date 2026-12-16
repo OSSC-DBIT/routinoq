@@ -16,3 +16,7 @@ animations = true                       # random Tux animations when nothing hap
 new_device_heart = true                 # a heart when a device joins the Wi-Fi for the first time (not at level 0)
 hello_wave = true                       # Tux waves when a known device comes back after 5 min or more
 guests = true                           # ... also on the guest network
+
+[lcd]                                   # the 16x2 LCD on the MCU's SDA/SCL (sketch v5): router stats, rotating
+enabled = true                          # false: the LCD is blanked
+page_s = 5                              # home screen 2 x page_s, Wi-Fi window 4 x page_s seconds (2..60)

@@ -28,6 +28,17 @@ the method; ledd reports that as "the MCU sketch does not provide led_level (fla
 night-mode sketch)". The MCU starts at level 7 after every reset (the router resets it when it
 restarts).
 
+**LCD (sketch v5, `[lcd]` in led.toml: `enabled`, `page_s`).** A 16x2 HD44780 with a PCF8574 backpack on the
+MCU's SDA/SCL (next to AREF), powered from 3.3V (`lcd_text(str, str)`). Two windows in turn (the home screen 2 x `page_s`,
+the Wi-Fi window 4 x `page_s`: 10 and 20 s by default): Tux (animated by sketch v5.2: blinks, looks around, waves, waddles, hops), a mood ("All good", "Offline!",
+"Too hot!" from 70 C, "Quiet" with no devices), the clock (once NTP has set it), the devices or on every other visit
+a fun line ("On guard!"), and the board's temperature ("41`C" = 41 degrees C, alertd); then the Wi-Fi's band and channel, the download speed ("850 kb/s", "12.3 Mb/s") and how much was
+downloaded today ("1.4GB"; from midnight local time, kept in memory so a restart starts it at 0; both from apd's
+per-device byte counters, so Wi-Fi only). No uptime, ping or DNS figures. "New device!" / "Welcome back!" for 6 s with a heart / hello. Sketch v5.1 has the 8 own characters (codes 1..8: arrows, heart, mini Tux, bar
+cells; 0x7F a full block; v5 shows spaces for them). Never names, MACs
+or secrets. The text is resent every 30 s (an MCU reset blanks it); without an LCD the sketch is asked every
+30 s. The backlight follows the matrix (off at level 0).
+
 ## Commands
 
 ```
@@ -36,6 +47,7 @@ ledd get [--socket PATH]       the level the matrix shows now
 ledd mode N [--socket PATH]    v4: 0 boot run, 1 idle with animations, 2 calm; prints "mode N"
 ledd heart [--socket PATH]     v4: play the heart; prints "heart 1" (or 0: booting or level 0)
 ledd hello [--socket PATH]     v4: Tux waves hello; prints "hello 1" (or 0)
+ledd lcd L1 L2 [--socket PATH] v5: two lines on the LCD; prints "lcd 39" (the I2C address; 0 = no LCD)
 ledd run [--config PATH]       the daemon (ledd.service)
 ledd check-config PATH         validate led.toml and say what it would do now
 ledd example                   the default led.toml

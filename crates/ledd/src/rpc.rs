@@ -15,6 +15,15 @@ pub const GET: &str = "led_get";
 /// Sketch v4: `led_mode(int 0..2) -> int` (0 boot, 1 idle, 2 calm), `led_event(int) -> int` (1 heart).
 pub const MODE: &str = "led_mode";
 pub const EVENT: &str = "led_event";
+/// Sketch v5: `lcd_text(str, str) -> int` (the LCD's I2C address, 0 = no LCD, -1 = busy).
+pub const LCD: &str = "lcd_text";
+
+/// A request parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arg<'a> {
+    Int(i64),
+    Str(&'a str),
+}
 /// RPClite's FUNCTION_NOT_FOUND_ERR (an MCU that does not bind the name).
 const MCU_NOT_FOUND: i64 = 0xFE;
 /// The router's "method X not available" (no connection registered the name).
@@ -46,12 +55,20 @@ impl fmt::Display for RpcError {
 }
 
 /// `[0, id, method, [params...]]` with the smallest integer encodings.
+#[cfg(test)]
 pub fn request(id: u32, method: &str, params: &[i64]) -> Vec<u8> {
+    request_args(id, method, &params.iter().map(|p| Arg::Int(*p)).collect::<Vec<_>>())
+}
+
+pub fn request_args(id: u32, method: &str, params: &[Arg]) -> Vec<u8> {
     let mut v = Vec::with_capacity(16 + method.len());
     let n = u32::try_from(params.len()).unwrap_or(u32::MAX);
     unoq_proto::encode::request_header(&mut v, id, method, n).expect("writing to a Vec cannot fail");
     for p in params {
-        rmp::encode::write_sint(&mut v, *p).expect("writing to a Vec cannot fail");
+        match p {
+            Arg::Int(i) => rmp::encode::write_sint(&mut v, *i).map(|_| ()).expect("writing to a Vec cannot fail"),
+            Arg::Str(t) => rmp::encode::write_str(&mut v, t).expect("writing to a Vec cannot fail"),
+        }
     }
     v
 }
@@ -98,11 +115,16 @@ pub fn parse_reply(frame: &[u8], id: u32, method: &str) -> Option<Result<i64, Rp
 
 /// One call over the socket at `path`.
 pub fn call(path: &Path, method: &str, params: &[i64], timeout: Duration) -> Result<i64, RpcError> {
+    call_args(path, method, &params.iter().map(|p| Arg::Int(*p)).collect::<Vec<_>>(), timeout)
+}
+
+/// One call with any parameters.
+pub fn call_args(path: &Path, method: &str, params: &[Arg], timeout: Duration) -> Result<i64, RpcError> {
     let mut s = std::os::unix::net::UnixStream::connect(path).map_err(|e| RpcError::Io(format!("{}: {e}", path.display())))?;
     let deadline = Instant::now() + timeout;
     s.set_write_timeout(Some(timeout)).map_err(|e| RpcError::Io(e.to_string()))?;
     const ID: u32 = 1;
-    s.write_all(&request(ID, method, params)).map_err(|e| RpcError::Io(e.to_string()))?;
+    s.write_all(&request_args(ID, method, params)).map_err(|e| RpcError::Io(e.to_string()))?;
     let mut buf: Vec<u8> = Vec::with_capacity(256);
     let mut chunk = [0u8; 512];
     loop {
@@ -140,6 +162,8 @@ pub(crate) mod tests {
         assert_eq!(request(1, SET, &[3]), [&[0x94, 0x00, 0x01, 0xa9][..], b"led_level", &[0x91, 0x03]].concat());
         // [0, 7, "led_get", []]
         assert_eq!(request(7, GET, &[]), [&[0x94, 0x00, 0x07, 0xa7][..], b"led_get", &[0x90]].concat());
+        // [0, 2, "lcd_text", ["ab", ""]]
+        assert_eq!(request_args(2, LCD, &[Arg::Str("ab"), Arg::Str("")]), [&[0x94, 0x00, 0x02, 0xa8][..], b"lcd_text", &[0x92, 0xa2], b"ab", &[0xa0]].concat());
         let r = request(300, SET, &[0]);
         assert!(matches!(Message::parse(&r), Ok(Message::Request { id: 300, method: "led_level", .. })));
     }
