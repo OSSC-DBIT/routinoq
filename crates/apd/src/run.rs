@@ -9,6 +9,7 @@ use crate::config::{Backend, Config, Guest, Psk, ScanMode, derive_guest_mac};
 use crate::schedule::{ScheduleStatus, Scheduler};
 use crate::select::{self, Choice};
 use crate::status::{self, ApStatus, ClientStatus, Status};
+use crate::watchdog::Watchdog;
 use crate::wpa::{self, Ctrl, Event};
 use crate::{debug, error, info, warn};
 use nl80211::consts::{IFTYPE_AP, IFTYPE_STATION};
@@ -554,6 +555,8 @@ enum Ended {
     Disabled,
     /// The Wi-Fi schedule switched the main network off.
     Scheduled,
+    /// No station for this long: the radio may have stopped transmitting (crate::watchdog).
+    Stalled(Duration),
 }
 
 struct Session<'a> {
@@ -604,7 +607,8 @@ impl Session<'_> {
         }
     }
 
-    fn write_status(&self, nl: &mut Nl80211) {
+    /// Write status.json; the number of stations on both APs.
+    fn write_status(&self, nl: &mut Nl80211) -> usize {
         let mut aps = vec![self.ap_status(
             nl,
             "lan",
@@ -623,7 +627,9 @@ impl Session<'_> {
                 run.up_since,
             ));
         }
+        let stations = aps.iter().map(|a| a.clients.len()).sum();
         write_status_file_with(self.cfg, &self.country, aps, self.sched_status.clone());
+        stations
     }
 
     /// Start, watch and retry the guest; returns true if status.json should be refreshed.
@@ -745,8 +751,10 @@ impl Session<'_> {
         nl: &mut Nl80211,
         rt: &mut Route,
         sched: &mut Scheduler,
+        dog: &mut Watchdog,
         term: &AtomicBool,
     ) -> Ended {
+        dog.session_started(Instant::now());
         let mut ctrl_errors = 0u32;
         let mut dirty = true;
         let mut last_status = Instant::now();
@@ -800,9 +808,12 @@ impl Session<'_> {
                 dirty = true;
             }
             if dirty || last_status.elapsed() >= STATUS_EVERY {
-                self.write_status(nl);
+                let stations = self.write_status(nl);
                 dirty = false;
                 last_status = Instant::now();
+                if let Some(empty) = dog.observe(stations, last_status) {
+                    return Ended::Stalled(empty);
+                }
             }
         }
     }
@@ -888,6 +899,7 @@ pub fn daemon(
             sched.tzw.tz.name
         );
     }
+    let mut dog = Watchdog::new(cfg.watchdog_empty_s, cfg.watchdog_max_s, Instant::now());
     let result = 'outer: loop {
         if term.load(Ordering::Relaxed) {
             break Ok(());
@@ -989,7 +1001,7 @@ pub fn daemon(
             want_guest: true,
             sched_status: None,
         };
-        let ended = session.supervise(&mut run, &mut nl, &mut rt, &mut sched, &term);
+        let ended = session.supervise(&mut run, &mut nl, &mut rt, &mut sched, &mut dog, &term);
         // the guest must go before the main AP changes channel (both share one channel)
         session.stop_guest(&mut nl, &mut rt);
         match ended {
@@ -1007,6 +1019,17 @@ pub fn daemon(
             }
             Ended::Disabled => {
                 warn!("AP-DISABLED; choosing a channel again");
+                run.stop();
+            }
+            Ended::Stalled(empty) => {
+                // the 2026-12-16 ath10k transmit stall: wpa_supplicant ran on, nobody could join;
+                // a fresh wpa_supplicant (what `systemctl restart apd` did) brought it back
+                warn!(
+                    "watchdog: no client for {} s{}; rebuilding the AP (next check after {} s empty)",
+                    empty.as_secs(),
+                    if dog.had_station() { "" } else { " since apd started" },
+                    dog.next_wait().as_secs()
+                );
                 run.stop();
             }
             Ended::Scheduled => {

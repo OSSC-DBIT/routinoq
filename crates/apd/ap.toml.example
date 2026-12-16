@@ -31,6 +31,11 @@ ssid = "ardn5"
 # max_inactivity_s = 300       # idle clients are polled, then disassociated
 # gtk_rekey_s = 86400          # group key rekey period; 0 = never
 
+# Radio watchdog (README "Radio watchdog"): rebuild the AP after this long with no client on
+# either network; it doubles while the AP stays empty, up to watchdog_max_s. 0 = off.
+# watchdog_empty_s = 300
+# watchdog_max_s = 14400
+
 # Optional isolated guest network on the same radio and channel (rfw zone "guest").
 # Passphrase: /etc/rustino/ap-guest.psk or /etc/credstore/wifi-guest-psk (0600); without one the
 # guest stays off and the main AP is unaffected.

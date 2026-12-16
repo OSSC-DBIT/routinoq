@@ -224,6 +224,24 @@ until = 1797300000           # optional: unix seconds; the guest network turns o
 - Validation (`apd --check-config`): `networks` non-empty, only `main`/`guest`, no repeats; days as
   above; times `HH:MM` (`on` may be `24:00`), `off` != `on`; `guest.until` 1 to 4102444800.
 
+## Radio watchdog
+
+On 2026-12-16 the ath10k firmware stopped transmitting (kernel: `failed to flush transmit queue`)
+while wpa_supplicant kept running and apd still reported the AP as up: every client timed out
+within six minutes and none could join for three hours, until `systemctl restart apd`. apd only
+restarted wpa_supplicant when it exited, and it cannot read the kernel log (`ProtectKernelLogs`).
+
+So apd watches what the stall does: when neither network has had a client for `watchdog_empty_s`
+(default 300 s), it rebuilds the AP like an `AP-DISABLED` (stop wpa_supplicant, re-plan, start,
+about 0.7 s) and logs `watchdog: no client for N s; rebuilding the AP`. It never fires while a
+client is associated, so an empty house costs only an unseen beacon gap. While the AP stays empty
+the wait doubles (5, 10, 20 ... min) up to `watchdog_max_s` (4 h); a client resets it. Before the
+first client of an apd run the first wait is 4 x `watchdog_empty_s`. Timing uses the monotonic
+clock (no RTC). `watchdog_empty_s = 0` turns it off. wpa_supplicant backend only; the native
+backend (not deployed) has its own station handling. Not covered: a stall that leaves some
+clients associated, and a firmware state that a fresh wpa_supplicant cannot clear (that needs a
+reboot; apd never reboots the board).
+
 ## Native AP backend (`backend = "native"`)
 
 apd can run the APs itself instead of starting wpa_supplicant: a hostapd-equivalent for

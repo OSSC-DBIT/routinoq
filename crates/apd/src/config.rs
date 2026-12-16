@@ -125,6 +125,10 @@ pub struct Config {
     pub native: Native,
     /// Wi-Fi off windows (`[[schedule]]`); empty: always on, as before.
     pub schedule: Vec<WifiSchedule>,
+    /// Rebuild the AP after this long with no station at all (crate::watchdog); 0 = off.
+    pub watchdog_empty_s: u64,
+    /// Longest wait between rebuilds while the AP stays empty.
+    pub watchdog_max_s: u64,
 }
 
 #[derive(Deserialize)]
@@ -204,6 +208,10 @@ struct Raw {
     gtk_rekey_s: u64,
     #[serde(default)]
     schedule: Vec<RawSchedule>,
+    #[serde(default = "d_watchdog_empty")]
+    watchdog_empty_s: u64,
+    #[serde(default = "d_watchdog_max")]
+    watchdog_max_s: u64,
 }
 
 fn d_true() -> bool {
@@ -264,6 +272,12 @@ fn d_max_stations() -> u32 {
 }
 fn d_max_inactivity() -> u64 {
     300 // hostapd's ap_max_inactivity
+}
+fn d_watchdog_empty() -> u64 {
+    300
+}
+fn d_watchdog_max() -> u64 {
+    14_400
 }
 fn d_gtk_rekey() -> u64 {
     86_400 // hostapd's wpa_group_rekey
@@ -571,6 +585,8 @@ impl Config {
                 gtk_rekey_s: r.gtk_rekey_s,
             },
             schedule,
+            watchdog_empty_s: r.watchdog_empty_s,
+            watchdog_max_s: r.watchdog_max_s,
         })
     }
 

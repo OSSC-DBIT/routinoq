@@ -17,6 +17,7 @@ mod native;
 mod schedule;
 mod select;
 mod status;
+mod watchdog;
 mod wpa;
 
 #[cfg(target_os = "linux")]

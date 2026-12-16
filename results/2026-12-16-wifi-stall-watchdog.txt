@@ -1,0 +1,26 @@
+Wi-Fi outage and apd radio watchdog, 2026-12-16 (IST)
+
+Symptom: "router not working": no device could use the Wi-Fi.
+
+Findings (read-only, 12:45):
+- Board up 2 h 49 min, no failed units; uplink usb0 healthy (1.1.1.1 ~2 ms, DNS ok); rfw, routerd, rweb, ledd running.
+- apd status: AP "up" on ch 36, 0 clients. Last client association 12:14:58.
+- Kernel: ath10k_snoc "unhandled tx completion status 5" (x4, 12:06:45), then "failed to flush transmit queue
+  (skip 0 ar-state 1)" every 5 s 12:15:26-12:15:41.
+- All clients disconnected in two bursts (5 at 12:15:16-36, 5 at 12:19:57-12:20:48); none joined after.
+- wpa_supplicant alive (idle in select). Note: `wpa_cli` over ssh times out on apd's control socket even when healthy
+  (checked 15:22), so it is not a liveness signal.
+- apd restarted wpa_supplicant only when it exited, and cannot read the kernel log (ProtectKernelLogs=yes).
+
+Fix: 15:21:57 `systemctl restart apd`: AP up in 680 ms, clients rejoined within 15 s (6 associations, 9 DHCP ACKs,
+DNS on 10.42.0.1:53). The firmware recovered with a fresh wpa_supplicant; no reboot needed.
+
+Prevention: apd radio watchdog (crates/apd/src/watchdog.rs). No client on main + guest for watchdog_empty_s (300 s)
+-> rebuild the AP (same path as AP-DISABLED: stop wpa_supplicant, prepare, start). Never while a client is
+associated; doubles while empty up to watchdog_max_s (14400 s); 4 x 300 s before the first client of a run;
+monotonic clock. Config keys default on; /etc/rustino/ap.toml unchanged (rollback binary still loads it).
+Would have ended today's outage about 5 min after the last client dropped (~12:26) instead of 15:21.
+
+Tests: apd 87 passed (7 watchdog, incl. the incident timeline); clippy clean on Mac and aarch64.
+Deploy: 16:13:47 `deploy apd` (staged apd only; wifictl and apd.service equal to installed): AP up ch 149 in 692 ms,
+5 clients rejoined within 20 s.
