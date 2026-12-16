@@ -86,3 +86,5 @@ message and Wi-Fi channel + speed bar; animate Tux):
 - after the reboot: `ledd hello` and `ledd heart` played on request (1, 1), with the LCD banners sent by hand
 - 06:25 IST (user): the Wi-Fi window stays twice as long as the home screen (4 x page_s = 20 s, home 2 x = 10 s);
   ledd deployed, no flash; workspace tests 1006 passed
+- 06:35 IST (user): rweb deployed with the LED page's new note (Tux, heart, hello wave, LCD); only rweb changed
+  (units, rweb-diag and rweb-log on the stage are the installed ones); admin page up. Night mode stays off.
