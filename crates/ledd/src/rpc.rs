@@ -17,6 +17,10 @@ pub const MODE: &str = "led_mode";
 pub const EVENT: &str = "led_event";
 /// Sketch v5: `lcd_text(str, str) -> int` (the LCD's I2C address, 0 = no LCD, -1 = busy).
 pub const LCD: &str = "lcd_text";
+/// Sketch v6: play one animation (a demo from the admin page).
+pub const PLAY: &str = "led_play";
+/// Sketch v6: a move of the LCD's Tux.
+pub const LCD_TUX: &str = "lcd_tux";
 
 /// A request parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

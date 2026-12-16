@@ -2,6 +2,17 @@
 
 `ossc_matrix/ossc_matrix.ino` animates Tux on the 8x13 matrix (8 grey levels).
 
+**v6 (demos, flashed 2026-12-16 06:46 IST; v5.2's slot in `/var/lib/rustino/mcu-sketch-slot-before-20261216-064611.bin`):**
+v5 drives a 16x2 LCD (`lcd_text`, v5.1 own characters, v5.2 an animated LCD Tux); v6 adds the admin page's demos.
+`gen.py` also writes `crates/ledd/src/anims.rs` (what `led_play` can play, with the button labels), so the LED
+page, ledd and the sketch share one list. Compiled on the board: 115,440 bytes (sha256 e35dd5ac...).
+
+| Method (v5, v6) | Params | Result |
+|---|---|---|
+| `lcd_text` | two strings, 16 characters each (codes 1..8: own characters, 0x7F full block, '`' degree) | the LCD's I2C address, 0 = none, -1 = busy |
+| `led_play` | an animation of `anims.h`, not "rest" | 1 if it will play (as an event, after the heart and the hello, cut short by any later event; "boot" is a lap then "arrive"), 0 if not (booting, level 0) |
+| `lcd_tux` | 1 blink, 2 look around, 3 wave, 4 waddle, 5 hop | the LCD's address; the LCD's Tux does that move next |
+
 **v4 (Tux animations, flashed 2026-12-15 21:46 IST; v3's source is kept in `v3/`, its slot in
 `/var/lib/rustino/mcu-sketch-slot-before-20261215-214622.bin`):** the frames come from `anim/tux.anim`
 (sprites as ASCII art, animations as timed steps; the format is at the top of the file). `anim/gen.py`

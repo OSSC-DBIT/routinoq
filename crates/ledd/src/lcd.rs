@@ -312,6 +312,13 @@ impl Default for Lcd {
 }
 
 impl Lcd {
+    /// Show this window now, for its full time (a demo from the admin page).
+    pub fn show(&mut self, p: Page, now: i64) {
+        self.banner = None;
+        self.page = SCHEDULE.iter().position(|x| *x == p).unwrap_or(0);
+        self.page_at = now;
+    }
+
     pub fn banner(&mut self, now: i64, b: Banner) {
         self.banner = Some((now + BANNER_S, b));
     }

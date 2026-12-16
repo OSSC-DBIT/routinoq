@@ -306,6 +306,44 @@ fn level_label(l: u8) -> String {
     }
 }
 
+/// The LED page's Demo card: a choice of the LED matrix (the default) or the LCD, and a button for each
+/// thing ledd offers there (its status `demos`); a button asks ledd to play it on the board.
+/// `sel`: "lcd" shows the LCD's buttons first (after a press there). Without JavaScript the choice is a
+/// small GET form; app.js switches the buttons at once.
+pub fn led_demos(st: &Loaded<LeddStatus>, sel: &str, csrf: &str, now: i64, tz: &rtime::Tz) -> String {
+    let Some(s) = st.ok().filter(|s| !s.demos.matrix.is_empty() || !s.demos.lcd.is_empty()) else {
+        return group("Demo", &card(&empty("lightbulb", "No demos yet", Some("The Demo buttons need ledd and the matrix sketch from 2026-12-16 (sketch v6)."))), None);
+    };
+    let lcd_first = sel == "lcd" && !s.demos.lcd.is_empty();
+    let pick = format!(
+        "<form method=\"get\" action=\"/led\" class=\"acts start demo-pick\"><label class=\"fld\"><span>Show on</span><span class=\"sel\"><select name=\"demo\" data-pane-switch=\"demo\">{}{}</select>{}</span></label>{}</form>",
+        format_args!("<option value=\"matrix\"{}>LED matrix</option>", if lcd_first { "" } else { " selected" }),
+        format_args!("<option value=\"lcd\"{}>LCD screen</option>", if lcd_first { " selected" } else { "" }),
+        ui::icon("chevron-down"),
+        ui::button("Show", Btn::Secondary, None, true)
+    );
+    let pane = |target: &str, items: &[(String, String)], hidden: bool| -> String {
+        let mut b = String::new();
+        for (name, label) in items {
+            if name.len() <= 24 && name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+                b.push_str(&ui::button_value(label, Btn::Secondary, None, true, "name", name));
+            }
+        }
+        format!(
+            "<div data-pane=\"demo\" data-pane-value=\"{t}\"{}>{}</div>",
+            if hidden { " hidden" } else { "" },
+            form("/led/demo", csrf, "", &format!("<input type=\"hidden\" name=\"target\" value=\"{t}\"><div class=\"acts start\">{b}</div>", t = esc(target))),
+            t = esc(target)
+        )
+    };
+    let inner = format!("<div class=\"card\">{pick}{}{}</div>", pane("matrix", &s.demos.matrix, lcd_first), pane("lcd", &s.demos.lcd, !lcd_first));
+    let last = match (&s.last_demo, s.last_demo_at) {
+        (Some(d), Some(t)) => format!("Last: {d} ({}).", when(tz, t, now)),
+        _ => String::new(),
+    };
+    group("Demo", &inner, Some(&format!("Plays on the board right away, cutting short what is playing; nothing is saved. At night (brightness 0) the matrix stays dark. {last}")))
+}
+
 pub fn led(doc: Option<&DocumentMut>, st: &Loaded<LeddStatus>, tz: &rtime::Tz, now: i64, csrf: &str, err: Option<&str>) -> String {
     let mut out = String::new();
     if let Some(e) = err {
@@ -392,6 +430,23 @@ mod tests {
         let p = wifi_schedule(Some(&none), None, &tz, 0, "tok", None);
         assert!(p.contains("No Wi-Fi schedule") && p.contains("No guest network"), "{p}");
         assert!(!wifi_schedule(None, None, &tz, 0, "tok", None).contains("<form"));
+    }
+
+    #[test]
+    fn led_demo_card_escapes_what_ledd_offers() {
+        use crate::status::LedDemos;
+        let tz = rtime::Tz::fixed("Asia/Kolkata", 19_800);
+        let st = |m: Vec<(String, String)>, last: &str| Loaded::Ok(LeddStatus { demos: LedDemos { matrix: m, lcd: vec![("home".into(), "Home screen".into())] }, last_demo: Some(last.into()), last_demo_at: Some(0), ..Default::default() }, None);
+        for h in HOSTILE {
+            let p = led_demos(&st(vec![("dance".into(), h.into()), (h.into(), "Bad name".into())], h), "", h, 0, &tz);
+            assert_clean(&p, h);
+            assert!(p.contains("value=\"dance\"") && !p.contains("Bad name"), "a name that is not [a-z0-9_] is left out: {p}");
+        }
+        assert!(led_demos(&Loaded::Missing, "", "tok", 0, &tz).contains("No demos yet"));
+        assert!(led_demos(&Loaded::Ok(LeddStatus::default(), None), "lcd", "tok", 0, &tz).contains("No demos yet"));
+        // "lcd" asked but nothing there for the LCD: the matrix stays first
+        let only_matrix = Loaded::Ok(LeddStatus { demos: LedDemos { matrix: vec![("hop".into(), "Hop".into())], lcd: vec![] }, ..Default::default() }, None);
+        assert!(led_demos(&only_matrix, "lcd", "tok", 0, &tz).contains("<option value=\"matrix\" selected>"));
     }
 
     #[test]

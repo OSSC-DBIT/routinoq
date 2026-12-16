@@ -88,3 +88,17 @@ message and Wi-Fi channel + speed bar; animate Tux):
   ledd deployed, no flash; workspace tests 1006 passed
 - 06:35 IST (user): rweb deployed with the LED page's new note (Tux, heart, hello wave, LCD); only rweb changed
   (units, rweb-diag and rweb-log on the stage are the installed ones); admin page up. Night mode stays off.
+
+2026-12-16 demos from the admin page (user: a dropdown, LED matrix by default or the LCD, buttons that play on
+the board; no web preview):
+- sketch v6: led_play (any animation but rest, as an event), lcd_tux (5 moves of the LCD's Tux); 115,440 bytes
+  (sha256 e35dd5ac...); flashed 06:46 IST with the user's approval (LOADER-OK, SAVED, WRITTEN; v5.2 slot saved
+  as ...-20261216-064611.bin; flag intact)
+- gen.py writes crates/ledd/src/anims.rs (23 playable, with labels); ledd lists them and the LCD's 9 demos in
+  its status (demos), reads /run/rweb/led-demo each second, plays a new id once, last_demo in the status;
+  `ledd play NAME`
+- rweb: LED page Demo card ("Show on" select, buttons swapped by app.js; a GET form without JavaScript), POST
+  /led/demo writes the request 0644 (only names ledd offers); rweb.service RuntimeDirectory=rweb 0755
+- deployed 06:47 IST (deploy led, deploy web; no failed units); on the board: requests "matrix dance" and
+  "lcd tux_wave" written as the page writes them: "matrix Dance: playing", "LCD Tux waves: showing"
+- workspace tests 1012 passed, clippy clean

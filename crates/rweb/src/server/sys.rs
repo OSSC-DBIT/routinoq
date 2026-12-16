@@ -22,6 +22,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/admin/session", post(admin_session))
         .route("/led", get(led_get))
         .route("/led/save", post(led_save))
+        .route("/led/demo", post(led_demo))
         .route("/system/reboot-schedule", post(reboot_schedule))
 }
 
@@ -285,18 +286,67 @@ post_handler!(admin_session, admin_page, |app, form| {
 // ---- LED
 
 fn led_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
-    led_view(app, h, csrf, err, None)
+    led_view(app, h, csrf, err, None, "")
 }
 
-fn led_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
+fn led_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>, demo: &str) -> Response {
     let st = status::load::<LeddStatus>(&app.cfg.status.ledd);
-    let body = syspages::led(app.doc(Target::Led).as_ref(), &st, &app.tz(), now_unix() as i64, csrf, err);
+    let (tz, now) = (app.tz(), now_unix() as i64);
+    let mut body = syspages::led(app.doc(Target::Led).as_ref(), &st, &tz, now, csrf, err);
+    if app.doc(Target::Led).is_some() {
+        body.push_str(&syspages::led_demos(&st, demo, csrf, now, &tz));
+    }
     show(app, h, csrf, err, toast, ("LED matrix", "/led"), &body)
 }
 
 async fn led_get(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    led_view(&app, &headers, &csrf, None, toast_of(&q))
+    let toast = if q.contains_key("played") { Some("Sent to the board") } else { toast_of(&q) };
+    led_view(&app, &headers, &csrf, None, toast, q.get("demo").map_or("", String::as_str))
+}
+
+// The Demo card's buttons: one request for ledd, "<id> <target> <name>", replacing the last one. Only what
+// ledd offers in its status is sent; ledd checks it again and plays it once.
+post_handler!(led_demo, led_page, |app, form| {
+    let (target, name) = (field(form, "target"), field(form, "name"));
+    let st = status::load::<LeddStatus>(&app.cfg.status.ledd);
+    let offered = st.ok().is_some_and(|s| {
+        let list = match target {
+            "matrix" => &s.demos.matrix,
+            "lcd" => &s.demos.lcd,
+            _ => return false,
+        };
+        list.iter().any(|(n, _)| n == name)
+    });
+    if !offered || name.is_empty() || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+        return Err("that demo is not offered (is ledd running, and new enough?)".into());
+    }
+    write_demo(&app.cfg.files.led_demo, &format!("{} {target} {name}\n", demo_id())).map_err(|e| format!("could not leave the request for ledd: {e}"))?;
+    Ok(Redirect::to(&format!("/led?demo={target}&played=1")).into_response())
+});
+
+/// Unique per request: the time in ms, and a counter for two in the same ms.
+fn demo_id() -> String {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    format!("{ms}-{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Atomically, mode 0644 (ledd runs as another user).
+fn write_demo(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = path.with_extension("tmp");
+    let r = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
+        std::fs::rename(&tmp, path)
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
 }
 
 post_handler!(led_save, led_page, |app, form| {

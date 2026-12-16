@@ -27,6 +27,14 @@ pub trait Mcu {
     fn lcd(&mut self, _line1: &str, _line2: &str) -> Result<i64, RpcError> {
         Err(RpcError::NotProvided("lcd_text".into()))
     }
+    /// `led_play` (sketch v6): animation N; answers 1 if it plays.
+    fn play(&mut self, _anim: u8) -> Result<i64, RpcError> {
+        Err(RpcError::NotProvided("led_play".into()))
+    }
+    /// `lcd_tux` (sketch v6): a move of the LCD's Tux (1..5); the LCD's address.
+    fn lcd_tux(&mut self, _m: u8) -> Result<i64, RpcError> {
+        Err(RpcError::NotProvided("lcd_tux".into()))
+    }
 }
 
 /// /run/ledd/status.json (docs/status-files.md).
@@ -53,12 +61,18 @@ pub struct Status {
     pub last_hello: Option<i64>,
     /// The 16x2 LCD (sketch v5): "ok 0x27" | "no LCD attached" | "waiting" | "unsupported" | "off" | "error: <text>"
     pub lcd: String,
+    // added with the admin page's demos (demo.rs); filled by Demo::fill
+    /// What the LED page offers: (name, button label) for the matrix and for the LCD.
+    pub demos: crate::demo::Demos,
+    /// The last demo played, e.g. "matrix Dance: playing" (null: none since ledd started).
+    pub last_demo: Option<String>,
+    pub last_demo_at: Option<i64>,
 }
 
 impl Status {
     #[cfg(test)]
     pub fn empty() -> Status {
-        Status { version: 1, updated: 0, level: None, wanted: 7, night: false, next_change: None, mcu: String::new(), router_up: false, effects: "waiting".into(), known_devices: 0, hearts: 0, last_heart: None, hellos: 0, last_hello: None, lcd: "waiting".into() }
+        Status { version: 1, updated: 0, level: None, wanted: 7, night: false, next_change: None, mcu: String::new(), router_up: false, effects: "waiting".into(), known_devices: 0, hearts: 0, last_heart: None, hellos: 0, last_hello: None, lcd: "waiting".into(), demos: crate::demo::Demos::default(), last_demo: None, last_demo_at: None }
     }
 }
 
@@ -164,6 +178,9 @@ impl Daemon {
             hellos: 0,
             last_hello: None,
             lcd: "waiting".into(),
+            demos: crate::demo::Demos::default(),
+            last_demo: None,
+            last_demo_at: None,
         }
     }
 }
@@ -308,7 +325,11 @@ mod tests {
         let d = Daemon::new(Config::parse("").unwrap());
         write_atomic(&p, &render(&d.status(5))).unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet","router_up":false,"effects":"waiting","known_devices":0,"hearts":0,"last_heart":null,"hellos":0,"last_hello":null,"lcd":"waiting"}));
+        let mut v: serde_json::Value = v;
+        let demos = v.as_object_mut().unwrap().remove("demos").unwrap();
+        assert_eq!(v, serde_json::json!({"version":1,"updated":5,"level":null,"wanted":7,"night":false,"next_change":null,"mcu":"error: not contacted yet","router_up":false,"effects":"waiting","known_devices":0,"hearts":0,"last_heart":null,"hellos":0,"last_hello":null,"lcd":"waiting","last_demo":null,"last_demo_at":null}));
+        assert_eq!(demos["matrix"][0], serde_json::json!(["boot", "Boot run"]));
+        assert_eq!(demos["lcd"][0], serde_json::json!(["home", "Home screen"]));
         assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();

@@ -197,7 +197,9 @@ Rewritten every `interval_s` (default 10 s; not 5 s like the others).
   (`unsupported`: a sketch without `led_mode`), `"known_devices":<n>` (MACs seen on the Wi-Fi, never listed
   here), `"hearts":<n>` (since ledd started), `"last_heart":<unix s>|null`, `"hellos":<n>`, `"last_hello":<unix s>|null`
   (Tux waved at a known device back after 5 min or more), `"lcd":"ok 0x27"|"no LCD attached"|"waiting"|
-  "unsupported"|"off"|"error: <text>"` (the 16x2 LCD of sketch v5).
+  "unsupported"|"off"|"error: <text>"` (the 16x2 LCD of sketch v5), `"demos":{"matrix":[[<name>,<label>],..],
+  "lcd":[[<name>,<label>],..]}` (what the LED page's Demo card offers), `"last_demo":"<what>: <outcome>"|null`,
+  `"last_demo_at":<unix s>|null` (since ledd started; added 2026-12-16).
 
 ## /run/ddnsd/status.json  (ddnsd)
 {"version":1,"updated":<unix s>,"enabled":true,

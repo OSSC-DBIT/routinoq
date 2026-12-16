@@ -3,6 +3,8 @@
 // v3 (2026-12-15): night mode: led_level / led_get.                source: system/mcu-matrix/v3/
 // v5 (2026-12-15): the 16x2 LCD: lcd_text. v5.1 (2026-12-16): 8 own characters (mini Tux, bar cells), codes 1..8
 // and 0x7F (full block) passed through. v5.2: the LCD's Tux is animated (blinks, looks, waves, waddles, hops).
+// v6 (2026-12-16): demos from the admin page: led_play (any animation on the matrix), lcd_tux (a move of the LCD's
+// Tux).
 // v4 (2026-12-15): Tux animations, generated from system/mcu-matrix/anim/tux.anim into anims.h:
 //   - booting: Tux runs across, again and again ("boot"), until ledd says the router is up (led_mode 1 or 2);
 //     without ledd, after BOOT_TIMEOUT_MS anyway. The lap is finished, then "arrive" once: Tux runs in from the
@@ -22,6 +24,11 @@
 //   led_event(int)      -> int   1 = heart, 2 = hello; answers 1 if it will play, 0 if not (booting or level 0)
 //   lcd_text(str, str)  -> int   the two lines for the 16x2 LCD (v5): the LCD's I2C address if one is attached,
 //                                0 if none, -1 if the previous text is still being taken (try again)
+//   led_play(int)       -> int   (v6) play animation N of anims.h (not "rest") as an event: after the heart and
+//                                the hello, cut short by any later event; "boot" is a lap, then "arrive".
+//                                1 if it will play, 0 if not (booting or level 0)
+//   lcd_tux(int 1..5)   -> int   (v6) the LCD's Tux: 1 blinks, 2 looks around, 3 waves, 4 waddles, 5 hops (then
+//                                he carries on as usual); the LCD's address, 0 if none
 // LCD (v5): an HD44780 16x2 with a PCF8574 backpack on the SDA/SCL pins next to AREF (Wire = I2C2, PB11/PB10),
 // powered from 3.3V. Found by address (0x27, 0x3F, then the rest of 0x20-0x27/0x38-0x3F), looked for again
 // every 10 s while missing; a failed write drops it. Shows "OSSC Router / Starting..." until ledd sends text.
@@ -52,6 +59,9 @@ static atomic_t modeSet = ATOMIC_INIT(0);  // led_mode was called at least once
 static atomic_t events = ATOMIC_INIT(0);  // EV_* bits
 #define EV_HEART 1
 #define EV_HELLO 2
+#define EV_PLAY 4
+static atomic_t playReq = ATOMIC_INIT(0);  // led_play: the animation + 1
+static atomic_t tuxReq = ATOMIC_INIT(0);   // lcd_tux: the move
 static int drawnLevel = -1;
 static int fadeMul = 7;  // 0..7: the transition fade, on top of the level
 static void lcdService();  // the LCD's upkeep, from wait()
@@ -150,15 +160,19 @@ static bool runEvents(bool away) {
       atomic_set(&events, 0);
       return any;
     }
-    long bit = (e & EV_HEART) ? EV_HEART : EV_HELLO;
-    uint8_t a = bit == EV_HEART ? ANIM_HEART : ANIM_HELLO;
+    long bit = (e & EV_HEART) ? EV_HEART : (e & EV_HELLO) ? EV_HELLO : EV_PLAY;
+    uint8_t a = bit == EV_HEART ? ANIM_HEART : bit == EV_HELLO ? ANIM_HELLO : (uint8_t)(atomic_get(&playReq) - 1);
     atomic_and(&events, ~bit);
     if (away) {
       fade(false);
       compose(ANIMS[a].steps[0]);
       fade(true);
     }
-    away = !play(a, bit == EV_HELLO ? CUT_HEART : CUT_NONE);  // a hello cut by a heart: fade into the heart
+    if (bit == EV_PLAY) {  // a demo: any later event cuts it short; the boot lap brings Tux back with "arrive"
+      away = !play(a, CUT_EVENT) || (a == ANIM_BOOT && !play(ANIM_ARRIVE, CUT_EVENT));
+    } else {
+      away = !play(a, bit == EV_HELLO ? CUT_HEART : CUT_NONE);  // a hello cut by a heart: fade into the heart
+    }
     any = true;
   }
 }
@@ -277,7 +291,15 @@ static const uint8_t TUX_STEPS = sizeof TUX_SCRIPT / sizeof TUX_SCRIPT[0];
 static uint8_t tuxStep = 0;
 static unsigned long tuxAt = 0;
 
+// lcd_tux's moves: where each starts in TUX_SCRIPT (1 blink, 2 look around, 3 wave, 4 waddle, 5 hop)
+static const uint8_t TUX_MOVES[6] = {0, 18, 3, 7, 13, 22};
+
 static bool lcdTux() {
+  long q = atomic_clear(&tuxReq);
+  if (q >= 1 && q <= 5) {
+    tuxStep = (uint8_t)((TUX_MOVES[q] + TUX_STEPS - 1) % TUX_STEPS);  // the next frame is the move's first
+    tuxAt = millis();
+  }
   if ((long)(millis() - tuxAt) < 0) return true;
   tuxStep = (tuxStep + 1) % TUX_STEPS;
   tuxAt = millis() + TUX_SCRIPT[tuxStep][1];
@@ -374,6 +396,24 @@ static RpcResponseWrapper<int> ledEvent(int e) {
   return out;
 }
 
+static RpcResponseWrapper<int> ledPlay(int a) {
+  RpcResponseWrapper<int> out(0);
+  if (a < 0 || a >= ANIM_COUNT || a == ANIM_REST) return out.throw_err(MALFORMED_CALL_ERR, "led_play: an animation of anims.h, not rest");
+  if ((int)atomic_get(&mode) == MODE_BOOT || atomic_get(&level) == 0) return out;
+  atomic_set(&playReq, a + 1);
+  atomic_or(&events, EV_PLAY);
+  out.output = 1;
+  return out;
+}
+
+static RpcResponseWrapper<int> lcdTuxMove(int m) {
+  RpcResponseWrapper<int> out(0);
+  if (m < 1 || m > 5) return out.throw_err(MALFORMED_CALL_ERR, "lcd_tux: 1 blink, 2 look, 3 wave, 4 waddle, 5 hop");
+  atomic_set(&tuxReq, m);
+  out.output = lcdAddr;
+  return out;
+}
+
 void setup() {
   started = millis();
   matrix.begin();
@@ -388,6 +428,8 @@ void setup() {
     Bridge.provide("led_mode", ledMode);
     Bridge.provide("led_event", ledEvent);
     Bridge.provide("lcd_text", lcdText);
+    Bridge.provide("led_play", ledPlay);
+    Bridge.provide("lcd_tux", lcdTuxMove);
   }
 }
 

@@ -39,6 +39,13 @@ cells; 0x7F a full block; v5 shows spaces for them). Never names, MACs
 or secrets. The text is resent every 30 s (an MCU reset blanks it); without an LCD the sketch is asked every
 30 s. The backlight follows the matrix (off at level 0).
 
+**Demos (sketch v6, the admin page's LED page).** The page's Demo card has a "Show on" choice (LED matrix, the
+default, or LCD screen) and a button for each thing ledd offers in its status (`demos`: the matrix's
+animations from `anims.rs`, generated from tux.anim; the LCD's windows, banners and Tux moves). A button makes
+rweb write one line, `<id> matrix|lcd <name>`, to `/run/rweb/led-demo` (rweb's runtime directory, 0644); ledd
+reads it every second and plays a new id once (`led_play`, `lcd_tux`, or its own LCD windows and banners), and
+puts the outcome in `last_demo`. The request there when ledd starts is not played. rweb never talks to the MCU.
+
 ## Commands
 
 ```
@@ -48,6 +55,7 @@ ledd mode N [--socket PATH]    v4: 0 boot run, 1 idle with animations, 2 calm; p
 ledd heart [--socket PATH]     v4: play the heart; prints "heart 1" (or 0: booting or level 0)
 ledd hello [--socket PATH]     v4: Tux waves hello; prints "hello 1" (or 0)
 ledd lcd L1 L2 [--socket PATH] v5: two lines on the LCD; prints "lcd 39" (the I2C address; 0 = no LCD)
+ledd play NAME [--socket PATH] v6: play one animation (dance, rock, pong, ...); prints "play 1" (or 0)
 ledd run [--config PATH]       the daemon (ledd.service)
 ledd check-config PATH         validate led.toml and say what it would do now
 ledd example                   the default led.toml

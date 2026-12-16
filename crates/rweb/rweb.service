@@ -20,6 +20,9 @@ DynamicUser=yes
 SupplementaryGroups=rweb-logs
 StateDirectory=rweb
 StateDirectoryMode=0700
+# /run/rweb/led-demo: the LED page's Demo buttons leave one request there for ledd (0644, read only by ledd)
+RuntimeDirectory=rweb
+RuntimeDirectoryMode=0755
 LoadCredential=rweb-passwd:/etc/rustino/rweb.passwd
 UMask=0077
 

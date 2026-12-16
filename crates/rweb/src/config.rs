@@ -134,6 +134,9 @@ pub struct Files {
     pub rweb: PathBuf,
     /// ledd's config: `brightness`, `[night]` (LED page).
     pub led: PathBuf,
+    /// The LED page's demo request, written by rweb (0644, in its own runtime directory), read by ledd:
+    /// "<id> matrix|lcd <name>".
+    pub led_demo: PathBuf,
     /// The scheduled reboot (System page): written by `rweb apply` (root), read by rweb.
     pub reboot_timer: PathBuf,
     pub reboot_service: PathBuf,
@@ -273,6 +276,7 @@ impl Default for Files {
             mdnsd: PathBuf::from("/etc/rustino/mdnsd.toml"),
             rweb: PathBuf::from(DEFAULT_PATH),
             led: PathBuf::from("/etc/rustino/led.toml"),
+            led_demo: PathBuf::from("/run/rweb/led-demo"),
             reboot_timer: PathBuf::from("/etc/systemd/system/rweb-reboot.timer"),
             reboot_service: PathBuf::from("/etc/systemd/system/rweb-reboot.service"),
             lan_psk: PathBuf::from("/etc/rustino/ap.psk"),

@@ -32,6 +32,7 @@ fn test_app(dir: &Path, with_password: bool) -> Arc<App> {
     cfg.diag.socket = dir.join("diag.sock");
     cfg.logs.socket = dir.join("log.sock");
     cfg.files.led = dir.join("led.toml");
+    cfg.files.led_demo = dir.join("led-demo");
     cfg.files.reboot_timer = dir.join("rweb-reboot.timer");
     cfg.files.reboot_service = dir.join("rweb-reboot.service");
     cfg.status.ledd = dir.join("ledd.json");
@@ -1493,6 +1494,58 @@ fn pause_until_is_the_next_local_time() {
     assert_eq!(policy::next_local(&k, now, "07:00").unwrap(), now + 7 * 3600 + 1800, "tomorrow morning");
     assert_eq!(policy::next_local(&k, now, "23:30").unwrap(), now + 86_400, "now is already past: tomorrow");
     assert!(policy::next_local(&k, now, "25:00").is_err());
+}
+
+#[test]
+fn led_demo_buttons_leave_one_request_for_ledd() {
+    rt().block_on(async {
+        let d = tmp("leddemo");
+        let app = test_app(&d, true);
+        with_status(&app);
+        std::fs::write(&app.cfg.files.led, "# ledd\nbrightness = 7\n").unwrap();
+        let (tok, csrf) = login(&app);
+        let t = Some(tok.as_str());
+        // an older ledd: no demos offered, nothing sent
+        std::fs::write(&app.cfg.status.ledd, r#"{"version":1,"level":7,"wanted":7,"mcu":"ok"}"#).unwrap();
+        let (_, p) = get(&app, "/led", t).await;
+        assert!(p.contains("No demos yet") && !p.contains("action=\"/led/demo\""), "{p}");
+        let r = send(&app, req("POST", "/led/demo", t, &format!("target=matrix&name=dance&csrf={csrf}"))).await;
+        assert!(r.headers().get("location").is_none() && r.status() == StatusCode::BAD_REQUEST, "the page again, with the error");
+        assert!(!app.cfg.files.led_demo.exists());
+        // ledd from 2026-12-16
+        std::fs::write(
+            &app.cfg.status.ledd,
+            r#"{"version":1,"level":7,"wanted":7,"mcu":"ok","demos":{"matrix":[["boot","Boot run"],["dance","Dance"]],"lcd":[["home","Home screen"],["tux_wave","Tux waves"]]},"last_demo":"matrix Dance: playing","last_demo_at":1}"#,
+        )
+        .unwrap();
+        let (_, p) = get(&app, "/led", t).await;
+        assert!(p.contains("data-pane-switch=\"demo\"") && p.contains("<option value=\"matrix\" selected>LED matrix</option>"), "{p}");
+        assert!(p.contains("data-pane-value=\"matrix\"><form") && p.contains("data-pane-value=\"lcd\" hidden>"), "matrix first: {p}");
+        assert!(p.contains("value=\"dance\"><span>Dance</span>") && p.contains("value=\"tux_wave\"><span>Tux waves</span>") && p.contains("Last: matrix Dance: playing"), "{p}");
+        let r = send(&app, req("POST", "/led/demo", t, &format!("target=matrix&name=dance&csrf={csrf}"))).await;
+        assert_eq!(location(&r), "/led?demo=matrix&played=1");
+        let first = std::fs::read_to_string(&app.cfg.files.led_demo).unwrap();
+        assert!(first.ends_with(" matrix dance\n") && first.split(' ').count() == 3, "{first:?}");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&app.cfg.files.led_demo).unwrap().permissions().mode() & 0o777, 0o644, "ledd runs as another user");
+        // the LCD: a new id each time, the LCD's buttons first afterwards
+        let r = send(&app, req("POST", "/led/demo", t, &format!("target=lcd&name=tux_wave&csrf={csrf}"))).await;
+        assert_eq!(location(&r), "/led?demo=lcd&played=1");
+        let second = std::fs::read_to_string(&app.cfg.files.led_demo).unwrap();
+        assert!(second.ends_with(" lcd tux_wave\n") && second.split(' ').next() != first.split(' ').next(), "{second:?}");
+        let (_, p) = get(&app, "/led?demo=lcd&played=1", t).await;
+        assert!(p.contains("<option value=\"lcd\" selected>") && p.contains("data-pane-value=\"matrix\" hidden>") && p.contains("Sent to the board"), "{p}");
+        // not offered, the wrong target, junk, no CSRF: refused, the request unchanged
+        for body in [format!("target=matrix&name=rest&csrf={csrf}"), format!("target=lcd&name=dance&csrf={csrf}"), format!("target=radio&name=dance&csrf={csrf}"), format!("target=matrix&name=da%0Ance&csrf={csrf}"), "target=matrix&name=dance".to_string()] {
+            let r = send(&app, req("POST", "/led/demo", t, &body)).await;
+            assert!(r.headers().get("location").is_none() || location(&r) != "/led?demo=matrix&played=1", "{body}");
+            assert_eq!(std::fs::read_to_string(&app.cfg.files.led_demo).unwrap(), second, "{body}");
+        }
+        // signed out: nothing
+        let r = send(&app, req("POST", "/led/demo", None, &format!("target=matrix&name=dance&csrf={csrf}"))).await;
+        assert_eq!(location(&r), "/login");
+        assert_eq!(std::fs::read_to_string(&app.cfg.files.led_demo).unwrap(), second);
+    });
 }
 
 #[test]

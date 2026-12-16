@@ -7,6 +7,7 @@
 //!   ledd mode N [--socket PATH]    sketch v4: 0 boot run, 1 idle with animations, 2 calm
 //!   ledd heart [--socket PATH]     sketch v4: play the new-device heart
 //!   ledd hello [--socket PATH]     sketch v4: Tux waves hello
+//!   ledd play NAME [--socket PATH] sketch v6: play one animation (the LED page's demos)
 //!   ledd lcd L1 L2 [--socket PATH] sketch v5: two lines on the 16x2 LCD
 //!   ledd run [--config PATH]       the daemon (ledd.service): night mode from /etc/rustino/led.toml
 //!   ledd check-config PATH         validate led.toml, print what it would do now
@@ -15,6 +16,8 @@
 mod config;
 mod daemon;
 mod effects;
+mod anims;
+mod demo;
 mod lcd;
 mod level;
 mod log;
@@ -34,6 +37,7 @@ const USAGE: &str = "usage: ledd set N [--socket PATH]     set the matrix to lev
        ledd mode N [--socket PATH]    sketch v4: 0 boot run, 1 idle with animations, 2 calm
        ledd heart [--socket PATH]     sketch v4: play the new-device heart
        ledd hello [--socket PATH]     sketch v4: Tux waves hello (a known device came back)
+       ledd play NAME [--socket PATH] sketch v6: play one animation (dance, rock, pong, ...)
        ledd lcd LINE1 LINE2 [--socket PATH]  sketch v5: show two lines on the LCD (16 characters each)
        ledd run [--config PATH]       daemon: brightness, night mode, animations from /etc/rustino/led.toml
        ledd check-config PATH         validate a led.toml
@@ -59,6 +63,12 @@ impl Mcu for Socket {
     }
     fn lcd(&mut self, a: &str, b: &str) -> Result<i64, RpcError> {
         rpc::call_args(&self.0, rpc::LCD, &[rpc::Arg::Str(a), rpc::Arg::Str(b)], TIMEOUT)
+    }
+    fn play(&mut self, a: u8) -> Result<i64, RpcError> {
+        rpc::call(&self.0, rpc::PLAY, &[i64::from(a)], TIMEOUT)
+    }
+    fn lcd_tux(&mut self, m: u8) -> Result<i64, RpcError> {
+        rpc::call(&self.0, rpc::LCD_TUX, &[i64::from(m)], TIMEOUT)
     }
 }
 
@@ -96,6 +106,14 @@ fn main() -> ExitCode {
         ["lcd", l1, l2, rest @ ..] => match sock(rest) {
             Some(s) => answer("lcd", rpc::call_args(&s, rpc::LCD, &[rpc::Arg::Str(l1), rpc::Arg::Str(l2)], TIMEOUT)),
             None => usage(),
+        },
+        ["play", name, rest @ ..] => match (anims::PLAYABLE.iter().find(|(n, ..)| n == name), sock(rest)) {
+            (Some((_, k, _)), Some(s)) => answer("play", rpc::call(&s, rpc::PLAY, &[i64::from(*k)], TIMEOUT)),
+            (None, _) => {
+                eprintln!("ledd: play one of: {}", anims::PLAYABLE.iter().map(|(n, ..)| *n).collect::<Vec<_>>().join(" "));
+                ExitCode::from(2)
+            }
+            _ => usage(),
         },
         ["hello", rest @ ..] => match sock(rest) {
             Some(s) => answer("hello", rpc::call(&s, rpc::EVENT, &[i64::from(effects::EVENT_HELLO)], TIMEOUT)),
@@ -194,6 +212,7 @@ fn run(path: &Path) -> ExitCode {
     info!("{} known devices{}", known.len(), if known_path.is_none() { " (no STATE_DIRECTORY: kept in memory only)" } else { "" });
     let mut fx = effects::Fx::new(known);
     let mut lcd = lcd::Lcd::default();
+    let mut demo = demo::Demo::default();
     let read = |p: &str| std::fs::read_to_string(p).ok();
     let mut d = Daemon::new(cfg);
     let mut tz = rtime::Tz::system();
@@ -265,11 +284,15 @@ fn run(path: &Path) -> ExitCode {
         let mut snap = lcd::Snap::parse(apd_text.as_deref(), read(lcd::WAND_STATE).as_deref(), read(lcd::ALERTD_STATUS).as_deref());
         snap.clock = lcd::clock(&tz, now);
         snap.day = lcd::day(&tz, now);
+        if let Some(req) = demo.poll(read(demo::DEMO_FILE).as_deref()) {
+            info!("demo from the LED page: {}", demo.play(req, &mut lcd, d.cfg.lcd.enabled, &mut mcu, now));
+        }
         lcd.step(&d.cfg.lcd, &snap, d.mcu.is_ok(), &mut mcu, now);
         let mut st = d.status(now);
         fx.fill(&mut st);
         st.lcd = lcd.status(&d.cfg.lcd);
-        let key = |s: &daemon::Status| (s.level, s.wanted, s.mcu.clone(), s.router_up, s.effects.clone(), s.known_devices, s.hearts, s.hellos, s.lcd.clone());
+        demo.fill(&mut st);
+        let key = |s: &daemon::Status| (s.level, s.wanted, s.mcu.clone(), s.router_up, s.effects.clone(), s.known_devices, s.hearts, s.hellos, s.lcd.clone(), s.last_demo_at);
         let changed = last_written.as_ref().is_none_or(|(t, s)| now - t >= 5 || key(s) != key(&st));
         if changed {
             if let Err(e) = daemon::write_atomic(&status, &daemon::render(&st)) {

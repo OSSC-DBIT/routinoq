@@ -137,6 +137,21 @@
     if (e.key === "Escape" && location.hash.indexOf("#sheet-") === 0) location.replace("#close");
   });
 
+  // ---- a select that shows one of several panes (the LED page's Demo card) -----------------
+  d.querySelectorAll("select[data-pane-switch]").forEach(function (sel) {
+    var key = sel.getAttribute("data-pane-switch");
+    var f = sel.closest("form");
+    var go = f && f.querySelector("button");
+    if (go) go.hidden = true;
+    var pick = function () {
+      d.querySelectorAll('[data-pane="' + key + '"]').forEach(function (p) {
+        p.hidden = p.getAttribute("data-pane-value") !== sel.value;
+      });
+    };
+    sel.addEventListener("change", pick);
+    pick();
+  });
+
   // ---- filters, password reveal, steppers ------------------------------------------------
   d.querySelectorAll("input[data-filter]").forEach(function (inp) {
     var list = d.getElementById(inp.getAttribute("data-filter"));

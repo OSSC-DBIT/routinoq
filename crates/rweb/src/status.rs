@@ -197,6 +197,18 @@ pub struct LeddStatus {
     pub night: bool,
     pub next_change: Option<i64>,
     pub mcu: String,
+    /// What the LED page's Demo card offers (ledd from 2026-12-16; empty before).
+    pub demos: LedDemos,
+    pub last_demo: Option<String>,
+    pub last_demo_at: Option<i64>,
+}
+
+/// ledd's `demos`: (name, button label) for the matrix and for the LCD.
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(default)]
+pub struct LedDemos {
+    pub matrix: Vec<(String, String)>,
+    pub lcd: Vec<(String, String)>,
 }
 
 #[derive(Debug, Default, Deserialize)]

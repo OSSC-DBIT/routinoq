@@ -47,6 +47,7 @@ mdnsd = "/etc/rustino/mdnsd.toml"        # backup and restore only
 rweb = "/etc/rustino/rweb.toml"          # this file: in the backup, never restored from the page;
                                          # the Administration page changes only session_idle_s
 led = "/etc/rustino/led.toml"            # LED page: brightness, [night]
+led_demo = "/run/rweb/led-demo"         # LED page: the Demo buttons' request, read by ledd
 reboot_timer = "/etc/systemd/system/rweb-reboot.timer"     # scheduled reboot (System page), written by rweb apply
 reboot_service = "/etc/systemd/system/rweb-reboot.service"
 lan_psk = "/etc/rustino/ap.psk"          # written by `rweb apply` (root, 0600); rweb never reads it
