@@ -14,7 +14,7 @@ rmp = { workspace = true, features = ["std"] }
 rtime = { path = "../rtime" }
 # /etc/rustino/led.toml and /run/ledd/status.json
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]

@@ -11,7 +11,7 @@ rust-version.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 # /etc/rustino/discordd.toml (same versions as routerd, apd, wgd, alertd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # Gateway frames, REST bodies, the status files. raw_value: dispatch payloads stay unparsed
 # unless they are an interaction (GUILD_CREATE can be large).
 serde_json = { version = "1", features = ["raw_value"] }
