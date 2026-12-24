@@ -188,6 +188,7 @@ mod tests {
             },
             category_dir: crate::config::DEFAULT_CATEGORY_DIR.into(),
             profiles: vec![],
+            hosts: vec![],
         }
     }
 

@@ -1099,6 +1099,26 @@ pub fn system(s: &Snapshot, csrf: &str, err: Option<&str>) -> String {
         None,
     ));
     out.push_str(&ui::sheet("reboot", "Reboot the router now?", "Every device loses Wi-Fi and the internet until the router is back, in about a minute.", &reboot));
+    let off = form(
+        "/system/poweroff",
+        csrf,
+        "",
+        &format!(
+            "{}{}",
+            field("Type \"shut down\" to confirm", &ui::input("text", "confirm", "", " required autocomplete=\"off\" spellcheck=\"false\" pattern=\"shut down\""), None),
+            ui::actions(&ui::button("Shut down", Btn::Destructive, Some("power"), false))
+        ),
+    );
+    out.push_str(&group(
+        "Shut down",
+        &card(&format!(
+            "{}{}",
+            row(Some("power"), "Shut the router down", Some("Stops it safely before you unplug it. It does not come back by itself: the board stays powered from USB, so unplug the USB-C cable and plug it back in to start it."), None),
+            ui::actions(&ui::sheet_link("poweroff", "Shut down", Btn::Destructive, Some("power"), false))
+        )),
+        None,
+    ));
+    out.push_str(&ui::sheet("poweroff", "Shut the router down?", "Wi-Fi, the internet and this page stay off until someone unplugs the router's USB-C cable and plugs it back in. You cannot start it again from here.", &off));
     out
 }
 

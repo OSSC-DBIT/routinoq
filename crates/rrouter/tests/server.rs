@@ -41,6 +41,25 @@ fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
+/// `free_port` closes its probe socket before the router binds, so another test (or anything on
+/// the CI runner) can take the port in between: retry on "address in use", nothing else.
+async fn bind_free<F: Fn() -> u16>(
+    s: &mut UnixPeer,
+    id: u64,
+    method: &str,
+    pick: F,
+) -> (V, u16) {
+    for _ in 0..20 {
+        let port = pick();
+        let (e, r) = s.call(id, method, vec![V::from("127.0.0.1"), V::from(port)]).await;
+        if e == V::Nil {
+            return (r, port);
+        }
+        assert!(e.to_string().contains("in use"), "{method} failed: {e}");
+    }
+    panic!("{method}: no free port after 20 tries");
+}
+
 #[tokio::test]
 async fn after_ready_runs_once_the_socket_listens() {
     LocalSet::new()
@@ -117,8 +136,7 @@ async fn network_api_tcp_and_udp() {
             let sock = tmp("net.sock");
             let srv = Server::start(&cfg(&sock)).await.unwrap();
             let mut s = client(&sock).await;
-            let port = free_port();
-            let lid = ok(s.call(1, "tcp/listen", vec![V::from("127.0.0.1"), V::from(port)]).await);
+            let (lid, port) = bind_free(&mut s, 1, "tcp/listen", free_port).await;
             let cid = ok(s.call(2, "tcp/connect", vec![V::from("127.0.0.1"), V::from(port)]).await);
             let aid = ok(s.call(3, "tcp/accept", vec![lid.clone()]).await);
             assert_eq!(ok(s.call(4, "tcp/write", vec![cid.clone(), V::from("ping")]).await), V::from(4));
@@ -136,9 +154,8 @@ async fn network_api_tcp_and_udp() {
             let refused = s.call(16, "tcp/connect", vec![V::from("127.0.0.1"), V::from(port)]).await.0;
             assert_eq!(refused.as_array().unwrap()[0], V::from(2), "{refused}");
 
-            let (p1, p2) = (free_udp_port(), free_udp_port());
-            let u1 = ok(s.call(20, "udp/connect", vec![V::from("127.0.0.1"), V::from(p1)]).await);
-            let u2 = ok(s.call(21, "udp/connect", vec![V::from("127.0.0.1"), V::from(p2)]).await);
+            let (u1, p1) = bind_free(&mut s, 20, "udp/connect", free_udp_port).await;
+            let (u2, p2) = bind_free(&mut s, 21, "udp/connect", free_udp_port).await;
             assert_eq!(s.call(22, "udp/endPacket", vec![u1.clone()]).await.0, rerr(3, &format!("No UDP packet begun for ID: {u1}")));
             assert_eq!(ok(s.call(23, "udp/beginPacket", vec![u1.clone(), V::from("127.0.0.1"), V::from(p2)]).await), V::Boolean(true));
             assert_eq!(ok(s.call(24, "udp/write", vec![u1.clone(), V::from("hel")]).await), V::from(3));

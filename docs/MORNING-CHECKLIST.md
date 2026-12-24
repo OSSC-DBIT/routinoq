@@ -146,3 +146,62 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   parental schedule on a real phone.
 - When the board goes back to the college server: SQM page, set ~76000 down / 225000 up kbit.
 - Not started: WireGuard client mode, DDNS.
+
+## 2026-12-16 evening: reliability pass (deployed 22:15-22:35 IST, see the night section below)
+- Found: each boot started at 2026-12-14 20:45, the frozen mtime of `/var/lib/systemd/timesync/clock` that systemd
+  uses as its boot epoch. wand then jumped the clock to its own saved time, which was up to an hour old. A timer
+  (dpkg-db-backup) fired on the jump.
+- Built: wand saves the time every 5 min, online or not, and keeps that epoch file current. On the board's kernel:
+  82/82 wand unit tests, wand suite 19/19 (3 new), rweb suite 66/66 (binaries in `~/bin/rel-20261216`). rweb has a
+  "Shut down" card (type "shut down"), and reboot/shut-down requests are refused after a restart (boot id).
+  `deploy harden` asks for each item: the watchdog (on trial in /run until `harden-commit`), panic reboot, no
+  start limit, `nofail` on /home, the epoch file owner, and the apt timers off. Only checked with `bash -n`.
+  `deploy wand` updates wand alone. 1022 unit tests pass; clippy is clean on the Mac and aarch64.
+- **Needs your OK, in order:** stage wand + rweb + deploy, `sudo install -m 0755 ~/bin/stage/deploy
+  /usr/local/sbin/deploy`, `sudo deploy harden`, then from a new session `sudo deploy harden-commit`,
+  `sudo deploy wand`, and a power-cut test (first boot time within ~5 min, no "keeping the saved time" warning
+  from wand). Then one shut-down test with someone at the board to replug it, and only then `sudo deploy web`.
+
+## 2026-12-16 night: deployed, then server access (built; the rest waits for the morning)
+- Deployed with the user's OK ("go ahead"): `deploy` installed, `deploy harden` (all 6 items) 22:15, watchdog
+  committed 22:18, `deploy wand` 22:16 (online 200 ms, synced 2 s; both clock files root-owned and current).
+  Reboot test 22:33: boot started at 22:33:34, 3 s after the shutdown (was 2026-12-14 20:45); clock stepped +15 s
+  at the first sync; watchdog active, /home mounted (nofail), no failed unit, 0 restarts, no timer fired.
+- Server access, user's choices: allowed devices reach **everything** on the server; the printer joins the router's
+  Wi-Fi (the user checks whether it has 5 GHz). Built: rfw `[server]` (only listed LAN devices reach the server's
+  addresses; reset at once, open connections cut), routerd `[[dns.host]]` (`server.lan`), rweb Security > Server
+  access (on/off, devices, the server's addresses). 1028 unit tests, clippy clean on the Mac and aarch64; on the
+  board's kernel: rfw devices suite 79/79 (19 new), rfw suite 20/20, router suite 27/27 (`server.lan`), rweb suite 0
+  failures (it has no Server access check yet). After an advisor review: the first rule also rejected an unlisted
+  device's replies to connections the server opened (DMZ, port forwards); fixed (`ct direction original`), suite
+  82/82. Final binaries for the morning, all suites rerun: `~/bin/rel-20261216c` (SHA256SUMS).
+- Deployed before the user said "develop now, deploy nothing more tonight": rfw (ruleset byte-identical, committed
+  22:35) and routerd with `server.lan` (22:36; previous config `/etc/routerd.toml.pre-server-20261216`). `deploy`
+  now refuses `rollback rfw`/`rollback routerd` while the config uses `[server]`/`[[dns.host]]`.
+- **Morning, in order (with someone at the board):**
+  1. Power-cut test: pull the USB-C cable, plug it back; `journalctl -b -o short-iso | head -1` should be at most
+     ~5 min plus the time it was off behind; `systemctl --failed` empty.
+  2. Shut-down test: `sudo systemctl poweroff` over SSH; the board should stay off (if it comes back by itself
+     ~30 s later, the watchdog rebooted it: tell me); replug.
+  3. From `~/bin/rel-20261216c` (check `sha256sum -c SHA256SUMS`): stage `deploy`, rfw, routerd + routerd.service,
+     wand + wand.service, rweb, rweb-diag, rweb-log; `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`;
+     `sudo deploy firewall` then (new session) `sudo deploy firewall-commit` (the reply fix); `sudo deploy routerd`
+     then `sudo deploy wand` (each now waits one watchdog timeout and rolls back if systemd restarted it);
+     `sudo deploy web`.
+  4. Security > Server access: add your own devices, switch it on, confirm within 2 min. Add the server's
+     college address on that page if it is not listed (`128.0.88.26`).
+  5. On the server: `sudo ufw allow in on enx02554e4f5102 from 10.55.0.2 comment 'routinoq: devices the router
+     allows'` (approved; not added yet).
+  6. Move the board back to the server; from an allowed device, an unlisted one and a guest: `server.lan` and
+     128.0.88.26 (allowed: connects; others: refused at once).
+  7. Printer: if it has 5 GHz Wi-Fi, join it to "ossc router", then reserve its address (Address reservation).
+- Also built tonight (not deployed), for the morning after the steps above:
+  - **Service watchdog** for wand and routerd (crate `sdnotify`; `WatchdogSec=30s` + `NotifyAccess=main` in their
+    units): a hung (not crashed) daemon is restarted after 30 s. Router suite on the board 33/33 (pings every
+    1 s; none while routerd is stopped; DNS answers after), wand suite 0 failures (binaries in
+    `~/bin/rel-20261216c`). Deployed in step 3 (routerd first, then wand); afterwards check
+    `systemctl show -p WatchdogUSec -p NRestarts wand routerd` (30 s, 0) again after 10 min. Not yet tried under
+    systemd itself.
+  - **`deploy harden` item 7: `fsck.repair=yes`** on the boot entry and /etc/kernel/cmdline (a rerun skips items
+    1-6, which are done). Stage and install the new `deploy`, `sudo deploy harden` (answers only item 7), reboot,
+    then `grep -o fsck.repair=yes /proc/cmdline`. Undo: `sudo deploy harden-undo` (restores the entry).

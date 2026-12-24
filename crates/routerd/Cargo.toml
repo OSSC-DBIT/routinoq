@@ -14,6 +14,8 @@ socket2 = { version = "0.6", features = ["all"] }
 getrandom = "0.3"
 # reads wand's /run/wand/state.json (the delegated IPv6 prefix)
 serde_json = "1"
+# the service watchdog (WATCHDOG=1 to systemd)
+sdnotify = { path = "../sdnotify" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # rtnetlink: the router's IPv6 LAN addresses and the IPv6 default route check

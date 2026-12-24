@@ -66,6 +66,7 @@ pub fn answer_from(shared: &Shared, idx: usize, client: Option<IpAddr>, raw: &[u
         lan_ip6: &lan_ip6,
         net: lan.lan.net(),
         ttl: cfg.dns.local_ttl,
+        hosts: &cfg.dns.hosts,
     };
     let now = unix_now();
     let local = {

@@ -10,6 +10,8 @@ use std::time::Duration;
 pub const DEFAULT_PATH: &str = "/etc/rustino/wan.toml";
 pub const DEFAULT_RESOLV: &str = "/run/wand/resolv.conf";
 pub const DEFAULT_CLOCK_FILE: &str = "/var/lib/wand/clock";
+/// systemd (PID 1) sets the clock to this file's mtime at boot if it is later (systemd >= 257).
+pub const DEFAULT_EPOCH_FILE: &str = "/var/lib/systemd/timesync/clock";
 pub const STATE_DIR: &str = "/var/lib/wand";
 pub const STATE_FILE: &str = "/run/wand/state.json";
 
@@ -157,6 +159,8 @@ pub struct Time {
     /// Step the clock when it is off by more than this.
     pub step_threshold: Duration,
     pub clock_file: PathBuf,
+    /// systemd's boot epoch file: its mtime is where PID 1 starts the clock at boot. None = off.
+    pub epoch_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,6 +290,8 @@ struct RawTime {
     #[serde(default = "d_step")]
     step_threshold_ms: u64,
     clock_file: Option<String>,
+    /// "" switches it off.
+    epoch_file: Option<String>,
 }
 
 impl Default for RawTime {
@@ -298,6 +304,7 @@ impl Default for RawTime {
             interval_s: d_time_interval(),
             step_threshold_ms: d_step(),
             clock_file: None,
+            epoch_file: None,
         }
     }
 }
@@ -611,6 +618,15 @@ impl Config {
         if !clock_file.is_absolute() {
             errs.push("time.clock_file must be an absolute path".into());
         }
+        let epoch_file = match t.epoch_file.as_deref() {
+            None => Some(PathBuf::from(DEFAULT_EPOCH_FILE)),
+            Some("") => None,
+            Some(p) if Path::new(p).is_absolute() => Some(PathBuf::from(p)),
+            Some(_) => {
+                errs.push("time.epoch_file must be an absolute path (or \"\" for off)".into());
+                None
+            }
+        };
 
         let d = &raw.dns;
         let resolv_conf = PathBuf::from(
@@ -665,6 +681,7 @@ impl Config {
                 interval: Duration::from_secs(t.interval_s),
                 step_threshold: Duration::from_millis(t.step_threshold_ms),
                 clock_file,
+                epoch_file,
             },
             dns: Dns {
                 write: d.write,
@@ -767,6 +784,18 @@ probes = ["1.1.1.1", "9.9.9.9"]
         assert_eq!(c.dns.resolv_conf, PathBuf::from(DEFAULT_RESOLV));
         assert!(c.time.enabled);
         assert!(c.summary().contains("server (usb0, dhcp, metric 100)"));
+    }
+
+    #[test]
+    fn epoch_file_default_off_and_checked() {
+        let w = "[[wan]]\nname=\"a\"\ninterface=\"usb0\"\n";
+        let c = Config::parse(w).unwrap();
+        assert_eq!(c.time.epoch_file, Some(PathBuf::from(DEFAULT_EPOCH_FILE)));
+        let c = Config::parse(&format!("{w}[time]\nepoch_file = \"\"\n")).unwrap();
+        assert_eq!(c.time.epoch_file, None);
+        let c = Config::parse(&format!("{w}[time]\nepoch_file = \"/tmp/e\"\n")).unwrap();
+        assert_eq!(c.time.epoch_file, Some(PathBuf::from("/tmp/e")));
+        assert!(Config::parse(&format!("{w}[time]\nepoch_file = \"rel\"\n")).unwrap_err().contains("epoch_file"));
     }
 
     #[test]

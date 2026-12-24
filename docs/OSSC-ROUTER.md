@@ -3,7 +3,7 @@
 The OpenSource Students Club DBIT (OSSC) router: an Arduino UNO Q turned into a fast-booting, headless Wi-Fi
 router whose userspace is being rewritten in Rust ("rustino"). Managed by Pavan Gowda S K, Mithun Gowda B.
 
-State as of **2026-12-14 ~08:30 UTC**. Where something is "staged" it is built, tested and waiting in
+State as of **2026-12-16 ~23:00 IST** (reliability pass deployed: §5 "harden", §12 item 0a; server access built, rfw + routerd parts deployed, admin page not yet: §3, §12 item 0b). Where something is "staged" it is built, tested and waiting in
 `~/bin/stage` on the board; "deployed" means running there. The day-by-day log is `docs/MORNING-CHECKLIST.md`;
 status-file formats are in `docs/status-files.md`; raw measurements are in `results/`.
 
@@ -44,17 +44,18 @@ back; seen 2026-12-14 04:46 when the Mac was the upstream). Now that the server 
 
 | Component | Replaces | What it does | Binary | State | Tests |
 |---|---|---|---|---|---|
-| `rfw` | rustino-nat.nft, ufw-like | zones lan/guest/wan/vpn, NAT, anti-spoofing, port forwards, `apply --confirm N` auto-rollback, sysctls (incl. ip_forward), IPv6; TP-Link set: `[access]` block/allow list by MAC, `[[profile]]` parental schedules/pause/time limits (local time via `rtime`, nft run with TZ=UTC), `[[ipmac]]` IP-MAC binding, `[dmz]` | 1.01 MB | **deployed** 2026-12-15 (live ruleset byte-identical until a new table is used) | 43 unit; 20 + 60 netns |
-| `routerd` | dnsmasq (NM shared), odhcpd | DHCPv4 for lan+guest, caching DNS forwarder, local names (`router.lan`), DNS blocking (90,755 domains), IPv6 RA/RDNSS/DHCPv6/ULA, status file; TP-Link set: per-device DNS filtering `[[dns.profile]]` (categories adult/gambling/social/fakenews, block/allow lists, SafeSearch), static routes `[[route]]` | 1.48 MB | **deployed** 2026-12-15 | 103 unit; 26 + 55 + 32 netns |
+| `rfw` | rustino-nat.nft, ufw-like | zones lan/guest/wan/vpn, NAT, anti-spoofing, port forwards, `apply --confirm N` auto-rollback, sysctls (incl. ip_forward), IPv6; TP-Link set: `[access]` block/allow list by MAC, `[[profile]]` parental schedules/pause/time limits (local time via `rtime`, nft run with TZ=UTC), `[[ipmac]]` IP-MAC binding, `[dmz]`; `[server]` server access (only listed LAN devices reach the upstream server's addresses; rejected with a reset, open connections cut) | 1.05 MB | **deployed** 2026-12-15; server-access version **deployed** 2026-12-16 22:35 IST (`deploy firewall` + commit; ruleset byte-identical to before, 231 lines, as `[server]` is not in the file yet) | 48 unit; 20 + 79 netns (19 new: server access) |
+| `routerd` | dnsmasq (NM shared), odhcpd | DHCPv4 for lan+guest, caching DNS forwarder, local names (`router.lan`), DNS blocking (90,755 domains), IPv6 RA/RDNSS/DHCPv6/ULA, status file; TP-Link set: per-device DNS filtering `[[dns.profile]]` (categories adult/gambling/social/fakenews, block/allow lists, SafeSearch), static routes `[[route]]`; fixed names `[[dns.host]]` (`server.lan` = 10.55.0.1, PTR too) | 1.6 MB | **deployed** 2026-12-15; `[[dns.host]]` version **deployed** 2026-12-16 22:36 IST with `server.lan` in /etc/routerd.toml (previous file `/etc/routerd.toml.pre-server-20261216`) | 103 unit; 26 + 55 + 32 netns |
 | `apd` | NetworkManager AP mode | country IN, channel choice, wpa_supplicant AP for main + guest (ap_isolate), status file; Wi-Fi schedule `[[schedule]]` (guest or all off at set times, no daemon restart), guest time limit `[guest] until`; radio watchdog (no client for 5 min: rebuild the AP, backing off to 4 h while empty; after the 2026-12-16 ath10k transmit stall) | 1.1 MB | **deployed** 2026-12-15, watchdog version 2026-12-16 16:13 IST (no schedule configured yet: the schedule code has not run on the radio) | 87 unit (7 watchdog) |
 | `ath.ko` (rebuilt) | stock ath.ko | `CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS`: country IN opens 5 GHz 36-48/149-165 at boot, 80 MHz | — | **deployed** (`/lib/modules/.../updates/`) | stock rebuild byte-identical to the installed module |
-| `rweb` | (none; OpenWrt LuCI-like) | admin page on http://10.42.0.1/ (Apple-style, Geist Mono): overview, devices (Block/Unblock), Wi-Fi (+ schedule, 2.4/5 GHz), network (+ address reservation, static routes), firewall, DNS blocking, VPN, Telegram access, SQM, UPnP, diagnostics, backup/restore, statistics; Security: access control, parental controls, DMZ, IP & MAC binding; System: time zone, scheduled reboot, system log, admin password, session timeout, LED | 3.84 MB | **deployed** 2026-12-15 (11 new pages); LED page note (Tux, heart, wave, LCD) 2026-12-16 06:35 IST; Demo card (LED matrix / LCD screen buttons; `RuntimeDirectory=rweb` for `/run/rweb/led-demo`) 06:47 IST | 155 unit (+ diag 12, log 2); 66 netns; click-through 325 checks |
+| `rweb` | (none; OpenWrt LuCI-like) | admin page on http://10.42.0.1/ (Apple-style, Geist Mono): overview, devices (Block/Unblock), Wi-Fi (+ schedule, 2.4/5 GHz), network (+ address reservation, static routes), firewall, DNS blocking, VPN, Telegram access, SQM, UPnP, diagnostics, backup/restore, statistics; Security: access control, parental controls, DMZ, IP & MAC binding; Security: **Server access** (2026-12-16, built, not deployed: which LAN devices may reach the upstream server, its addresses; rfw `[server]`); System: time zone, scheduled reboot, reboot now, **shut down** (2026-12-16, built, not deployed: type "shut down" to confirm; reboot/shut-down requests carry the boot id and are refused after a restart, and are acted on only once the request is gone from disk), system log, admin password, session timeout, LED | 3.84 MB | **deployed** 2026-12-15 (11 new pages); LED page note (Tux, heart, wave, LCD) 2026-12-16 06:35 IST; Demo card (LED matrix / LCD screen buttons; `RuntimeDirectory=rweb` for `/run/rweb/led-demo`) 06:47 IST | 155 unit (+ diag 12, log 2); 66 netns; click-through 325 checks |
 | `rweb-log` | (none) | the System log page's journal reader: socket-activated per request, group systemd-journal, no network, fixed unit/priority/line choices | 0.37 MB | **deployed** 2026-12-15 (checked under systemd: 100 lines, bad input refused) | in rweb's |
 | `ledd` | (none) | LED matrix brightness 0-7 and night-mode schedule over the arduino-router (`led_level`/`led_get`), re-sends the level after an MCU reset; with sketch v4 (`[effects]`): tells the sketch when the router is up (`led_mode`, from apd's status; re-sent every 5 s), a heart (`led_event(1)`) for a device that joins the Wi-Fi for the first time and a hello wave (`led_event(2)`) for a known one back after 5 min or more (MACs seen kept in `/var/lib/private/ledd/known-devices`, 0600; none at level 0); with sketch v5 (`[lcd]`): a 16x2 I2C LCD via `lcd_text`: two windows in turn, an animated mini Tux with mood, clock, devices or a fun line and the board temperature (e.g. `41°C`), then Wi-Fi band/channel, the download speed and today's download total (from midnight, in memory; no uptime, ping or DNS figures; never names, MACs or passwords) and a banner on heart/hello; demos from the LED page (reads `/run/rweb/led-demo`, plays with `led_play`/`lcd_tux`, lists them in its status) | 0.64 MB | **deployed** 2026-12-15 21:47 IST with v4, LCD version 2026-12-16 05:12 IST, two-window version 06:01 IST (brightness 7; night mode **off** since then at the user's request, previous file `/etc/rustino/led.toml.pre-tux-20261215`) | 18 unit (+5 effects); `ledd mode N` / `ledd heart` checked on the real MCU |
+| `sdnotify` | libsystemd's sd_notify | library: `WATCHDOG=1` to systemd's service watchdog (`WatchdogSec=30s`, `NotifyAccess=main` in wand.service and routerd.service): wand pings from its main event loop, routerd from a task on its single-threaded runtime, so a hung (not crashed) daemon is killed after 30 s and restarted | lib | **built** 2026-12-16 night, not deployed (comes with the next `deploy wand` / `deploy routerd`) | 2 unit; router suite: pings every 1 s, none while routerd is stopped (SIGSTOP), DNS again after |
 | `rtime` | (none) | library: system time zone, local weekly windows to UTC ranges (DST-aware, 400 days ahead) for rfw/apd/rweb/ledd | lib | — | 18 |
 | `alertd` | (new) | Telegram/Discord alert after 2 min ≥ 45 °C, repeat ≤ every 30 min, "back to normal" < 42 °C | 2.19 MB | **deployed**; Telegram alerts to chat <chat-id-1> (test message delivered 2026-12-14) | 47 unit; smoke run on the board |
 | `botd` (was `discordd`) | (new) | Discord + Telegram bot: /status /temp /clients /network /dns /vpn /alerts /help /id (+ /bot for admins); notifications (online, WAN, temperature, optional daily summary / new devices) | 3.0 MB | **deployed** Telegram-only: @OSSCRTBot, allowed chats <chat-id-1> and <chat-id-2>; Discord waits for IDs | 95 unit (incl. real board captures) |
-| `wand` | NetworkManager (WAN), timesyncd | WAN DHCP client, routes, resolv.conf, failover (usb0 → USB Ethernet), SNTP | 1.03 MB | **deployed** 2026-12-14 (+ IPv6) | 76 unit; 16 netns |
+| `wand` | NetworkManager (WAN), timesyncd | WAN DHCP client, routes, resolv.conf, failover (usb0 → USB Ethernet), SNTP; saves the time every 5 min and keeps systemd's boot epoch file (`/var/lib/systemd/timesync/clock`) current, so each boot starts at the last known time | 1.1 MB | **deployed** 2026-12-14 (+ IPv6); boot-clock version **deployed** 2026-12-16 22:16 IST (`deploy wand`; reboot test 22:33: the boot started 3 s after the shutdown instead of at 2026-12-14 20:45) | 77 unit on the Mac, 82 on the board (incl. Linux-only clock tests); netns 19/19 on the board 2026-12-16 (3 new: clock files at stop) |
 | `wgd` | (kernel has no WireGuard) | user-space WireGuard (boringtun protocol), peer add/remove/QR, status file | 0.99 MB | **deployed** 2026-12-14 (wg0 10.44.0.1) | 27 unit; 39 netns; 29 deploy-test |
 | `mdnsd` | avahi-daemon | `OSSC.local`, DNS-SD (_ssh, _http, Arduino's `_arduino._tcp`), conflicts, goodbye | 0.71 MB | **deployed** 2026-12-14 (avahi off) | 36 unit; 39 netns |
 | `sqmd` | sqm-scripts | cake SQM on the active WAN (egress + ingress via ifb), htb/fq_codel fallback, follows failover | 0.70 MB | **deployed + on** (108/5.4 Mbit/s at home; upload ping 313 → 40 ms) | 32 + 43 netns |
@@ -137,6 +138,18 @@ server's NAT), Wi-Fi MAC filtering, PPPoE (no use here), 802.11r/k/v.
   `wan` usb0, enx* input reject (SSH allowed), masquerade; `vpn` wg0 10.44.0.0/24 (added by `deploy vpn`).
   Forwardings: lan→wan, guest→wan, vpn→lan, vpn→wan. Replies are accepted by conntrack before zone rules.
 - **Addresses**: router 10.42.0.1 (`router.lan`); pools .100-.199 per LAN; leases 3600 s.
+- **The server** (`server.lan` = 10.55.0.1, routerd `[[dns.host]]`) is **not on the same network** as the
+  devices: they reach it through the board's NAT and it sees them all as 10.55.0.2; it cannot open connections to
+  them. Without `[server]` every device and guest reaches its open ports (Docker publishes on all of its
+  addresses). **Server access** (rfw `[server]`, Security > Server access): only listed LAN devices reach the
+  server's addresses (10.55.0.0/24, 172.16.0.0/12, 192.168.0.0/16 for its Docker networks, 128.0.88.26), others,
+  guests and VPN peers get a TCP reset / ICMP unreachable; taking a device off the list cuts its open connections;
+  replies to connections the server opens (a port forward, the DMZ) are not limited. It is an allow list through NAT,
+  not one network, and by MAC: a device on the main Wi-Fi that copies an allowed device's MAC gets in too.
+  With the board on the Mac, 192.168.0.0/16 also covers the Mac's 192.168.2.x.
+- **Printer** (HP LaserJet Pro 3001/3008, seen by the server's CUPS on the college network on 2026-10-17, not
+  visible on 2026-12-16): plan is to join it to "ossc router" (if it has 5 GHz Wi-Fi: the AP is 5 GHz only), so
+  devices print to it directly (AirPrint/Mopria over mDNS on wlan0); the server cannot reach it then (NAT).
 - **DNS**: routerd on 10.42.0.1/10.43.0.1:53, upstreams from `/etc/resolv.conf` (the WAN's DNS), cache 2048,
   blocking lists in `/var/lib/routerd/blocklists/` (StevenBlack unified hosts, weekly timer).
 - **Wi-Fi**: country IN (user hint; with the rebuilt ath.ko it opens 36-48 and 149-165 immediately); "ossc router" and
@@ -187,10 +200,14 @@ bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) sho
 | TP-Link set | `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy apd`, `deploy web` (creates group `rweb-logs`), `deploy blocklists` (category lists) | done 2026-12-15 (reboot test passed) |
 | LED night mode | flash sketch v3 (`flash-sketch-only ~/tplink-sketch/build/ossc_matrix.ino.elf-zsk.bin`), `bash ~/bin/tests/ledd-mcu-test.sh`, then `deploy led` | done 2026-12-15 04:20 IST (test 10/10; reboot test passed) |
 | Tux animations | build `~/tux-sketch/ossc_matrix` (ino + generated `anims.h`), `flash-sketch-only ~/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin`, stage the new ledd, `deploy led` | done 2026-12-15 21:47 IST, revised sketch 22:16 IST (reboot test passed 22:18: ledd found the sketch at 26.5 s, Wi-Fi up 19.5 s); LCD: sketch v5 + new ledd 2026-12-16 05:10 IST, v5.1 + home-screen ledd 05:50 IST, v5.2 + two-window ledd 06:01 IST, temperature on window 1 06:05 IST, today's total instead of the bar 06:15 IST, Wi-Fi window 20 s / home 10 s 06:25 IST, demos 06:47 IST |
+| harden (2026-12-16, **done** 22:15 IST, all 6 items; watchdog committed 22:18; reboot test 22:33 passed: watchdog on, /home mounted, no failed unit, no restarts) | `sudo deploy harden` (asks for each item), `deploy harden-commit` (from a NEW session: keeps the watchdog), `deploy harden-status`, `deploy harden-undo` | hardware watchdog **on trial** in `/run/systemd/system.conf.d` (any reset drops it) until `harden-commit` copies it to /etc (qcom_wdt, max 32 s, `nowayout` 0: `RuntimeWatchdogSec=20s`, `RebootWatchdogSec=30s`), `kernel.panic=10` (was 0: a panic hung the board), no start limit + back-off to 1 min for wand apd routerd rweb mdnsd ledd sqmd wgd upnpd, `nofail` on /home/arduino (a bad /home would stop the boot in emergency mode), epoch file root-owned for wand, apt-daily timers off; item 7 (built 2026-12-16 night, **not run**): `fsck.repair=yes` on the running kernel's boot entry and /etc/kernel/cmdline (backups in /var/lib/rustino/harden, undone by `harden-undo`; tested in a user namespace on copies). A rerun skips the items already done |
+| wand update | `sudo deploy wand` (2026-12-16): a new wand over a committed one: checks the config with the new binary, rolls back by itself if no WAN is online after 45 s. (`deploy wan` is the NetworkManager migration: its revert would bring NetworkManager back) | done 2026-12-16 22:16 IST (online in 200 ms, synced in 2 s) |
+| server access | rfw: `deploy firewall` + `firewall-commit`; routerd: `[[dns.host]]` in /etc/routerd.toml + `deploy routerd`; rweb: `deploy web` (the Security > Server access page); server: one ufw rule (§8) | rfw + routerd done 2026-12-16 22:35/22:36 IST (rfw to be **redeployed** first: the reply fix, §12 0b); **page and ufw rule wait for the morning** (user: "develop now, deploy nothing more tonight") |
 | native AP trial | `sudo ~/bin/stage/apd-native-trial [MINUTES]` (stops apd.service, runs the native AP, always restores apd.service on exit) | ready |
 
 Rollback: `deploy rollback NAME` (previous binary + unit) for routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd
-alertd botd sqmd upnpd ledd (the previous staging directory is `~/bin/stage.prev`; the previous deploy script `/usr/local/sbin/deploy.prev`).
+alertd botd sqmd upnpd ledd (refused while the config uses a key the previous binary does not know: `[server]` for rfw,
+`[[dns.host]]` for routerd, `[client]` for wgd, `full_tunnel` for rfw) (the previous staging directory is `~/bin/stage.prev`; the previous deploy script `/usr/local/sbin/deploy.prev`).
 Install a new `deploy` from the stage before using its new steps: `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`;
 rfw and wand changes revert by themselves unless committed from a new session.
 
@@ -238,6 +255,10 @@ See `system/server/README.md`. Profile `unoq-usb` (shared, 10.55.0.1/24, IPv6 of
 (`/etc/NetworkManager/dnsmasq-shared.d/90-ossc-router.conf`). ufw (deny in/routed) and Docker (FORWARD DROP)
 are active; NetworkManager's shared mode inserts its own iptables rules when the link comes up (verified 2026-12-14:
 nm-sh-in accepts DHCP/DNS, nm-sh-fw forwards 10.55.0.0/24, MASQUERADE), so no ufw change was needed.
+For server access to services run on the server itself (not only Docker's published ports), one rule, approved
+2026-12-16 but **not added yet** (morning): `sudo ufw allow in on enx02554e4f5102 from 10.55.0.2 comment 'routinoq:
+devices the router allows'` (undo: `sudo ufw delete allow in on enx02554e4f5102 from 10.55.0.2`). Add it only
+after Server access is on and confirmed on the router, or every device and guest gets all of the server's ports.
 
 ## 9. The MCU (LED matrix)
 
@@ -294,6 +315,50 @@ compiler for ring: `CC_aarch64_unknown_linux_gnu=<cargo-zigbuild wrapper> cargo 
 aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
 
 ## 12. Open items
+
+0a. Reliability pass (2026-12-16 evening; **deployed** 22:15-22:18 IST: `deploy harden` (all 6 items, watchdog
+   committed), `deploy wand`; reboot test 22:33 passed, `results/2026-12-16-reliability-pass.txt`):
+   - **Boot clock**. Found on the board: systemd 257 starts the clock at the mtime of
+     `/var/lib/systemd/timesync/clock`. That file was frozen at 2026-12-14 20:45 because timesyncd is off,
+     so every boot began 2 days in the past until wand (about 13 s in) moved the clock to its own saved time.
+     The saved time was itself up to an hour old (it was written only at each hourly sync), so this boot was
+     still 618 s behind until SNTP answered. A timer fired on that jump (`dpkg-db-backup`, LAST = 19:47:17,
+     wand's restore). SNTP itself is fast: the "19:57:44 synced" line is stamped after the step. Fix: the new
+     wand saves every 5 min, online or not, and at stop (unsynced, it only moves the time forward). It also
+     keeps the epoch file current (`deploy harden` gives the file to root). The scheduled reboot keeps its
+     15-min uptime guard. Calendar timers are not held until the first sync. That was a choice: a
+     `time-sync.target` unit was not tried. With the epoch file current, a boot starts at most 5 min plus the
+     time the router was off behind.
+   - **Shut down from the admin page** (System). The UNO Q stays powered from USB after a poweroff (the
+     MCU only replays its animation), so the page says to replug the cable. The real poweroff has not been
+     tried on the board yet: test it once, with someone at the board, before `deploy web` ships the card.
+     The watchdog is committed now (`nowayout` is 0, so systemd should close it at poweroff; if the board
+     reboots by itself about 30 s after the poweroff instead, the card's wording is wrong).
+   - `deploy harden`, see §5.
+   - Service watchdog built (not deployed) for wand and routerd (`sdnotify`, §2); apd still has none (its
+     loops are many; its radio watchdog covers the radio). `fsck.repair=yes` built as `deploy harden` item 7
+     (not run: the root filesystem check runs at every boot, `systemd-fsck-root`, mode preen: anything beyond
+     the safe fixes would stop the boot). Still open: a fall-back to `.rweb-bak` when a config fails its check at start.
+   - The board's WAN is now the Mac's Internet Sharing (lease 192.168.2.24, gateway 192.168.2.1), not the
+     server, as of 2026-12-16 19:47 IST.
+   - Still to test (morning, someone at the board): a **power cut** (the boot should start at most 5 min behind),
+     and the **shut down** (then replug).
+
+0b. Server access (2026-12-16 night): rfw `[server]` + routerd `[[dns.host]]` deployed (no `[server]` in the file
+   yet, so nothing is restricted); the admin page (Security > Server access) and the server's ufw rule wait for the
+   morning. Morning order: `deploy web` (after the shut-down test), turn Server access on with your own devices on the
+   list and confirm, add the ufw rule (§8), move the board back to the server, then check from an allowed device,
+   an unlisted one and a guest against both 10.55.0.1 and 128.0.88.26. Verified so far only in namespaces on the
+   board's kernel (82/82) and with `server.lan` answering on the live router. Fixed after the deploy, not deployed:
+   the first rule also rejected an unlisted device's replies to connections the server opened (DMZ, port forwards);
+   the jump now has `ct direction original`, so **redeploy rfw before switching Server access on** (the deployed
+   rule does nothing while firewall.toml has no `[server]`).
+0c. Found while measuring (2026-12-16, read-only, nothing changed): the USB gadget exports `adb` (ffs.adb) and a
+   serial port (acm.GS0, Arduino's monitor proxy, no login) next to the network function, so the machine at the
+   other end of the cable (server or Mac) can open an adb shell on the router, past its firewall and SSH. Arduino's
+   design; adbd.service also builds the gadget that carries usb0 (`usb-wan add` hooks into it), so it cannot just be
+   switched off. Boot: the AP is up at 17.0 s, bounded by wlan0 (Wi-Fi firmware) at 11.8 s into userspace; every
+   daemon starts in < 0.5 s; 290 MB RAM used.
 
 0. Wi-Fi outage 2026-12-16 12:15-15:21 IST: the ath10k firmware stopped transmitting (`unhandled tx completion
    status 5`, then `failed to flush transmit queue`); `systemctl restart apd` fixed it. apd's radio watchdog now

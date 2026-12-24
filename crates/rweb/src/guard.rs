@@ -330,6 +330,32 @@ fn check_device_tables(new: &mut Table, fw: &Table) -> Result<(), String> {
         }
         bound.push((ip, mac));
     }
+    if let Some(sv) = new.remove("server") {
+        let Value::Table(t) = sv else { return Err("server must be a table".into()) };
+        only_keys(&t, &["enabled", "hosts", "allow"], "[server]")?;
+        want_bool(t.get("enabled").cloned(), "server.enabled")?;
+        want_mac_list(t.get("allow"), crate::policy::MAX_ACCESS, "server.allow")?;
+        let hosts: Vec<String> = match t.get("hosts") {
+            Some(Value::Array(a)) if a.iter().all(|v| v.as_str().is_some()) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            _ => return Err("server.hosts must be a list of addresses".into()),
+        };
+        let inside: Vec<(String, (Ipv4Addr, u8))> = fw
+            .get("zone")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_table)
+            .filter(|z| !z.get("masq").and_then(Value::as_bool).unwrap_or(false) && !z.get("masq6").and_then(Value::as_bool).unwrap_or(false))
+            .flat_map(|z| {
+                let name = z.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
+                z.get("subnets").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().filter_map(move |c| crate::policy::net_of(c.as_str()?).map(|n| (name.clone(), n)))
+            })
+            .collect();
+        let norm = crate::policy::server_hosts_in(&inside, &hosts).map_err(|e| format!("server.hosts: {e}"))?;
+        if norm != hosts {
+            return Err("server.hosts must be normalised addresses".into());
+        }
+    }
     if let Some(d) = new.remove("dmz") {
         let Value::Table(t) = d else { return Err("dmz must be a table".into()) };
         only_keys(&t, &["enabled", "host"], "[dmz]")?;
@@ -515,7 +541,7 @@ pub fn allowed_change(target: Target, current: &str, requested: &str, keys: &Key
             // the VPN client's zone, its forwardings and IPv6 rule (the VPN page, vpnc.rs)
             crate::vpnc::guard_firewall(&mut old, &mut new)?;
             // access control, parental controls, IP-MAC binding, DMZ (their pages)
-            for k in ["access", "profile", "ipmac", "dmz"] {
+            for k in ["access", "profile", "ipmac", "dmz", "server"] {
                 old.remove(k);
             }
             let zones = new.clone();
@@ -782,6 +808,28 @@ mod tests {
         }
         assert!(allowed_change(Target::Led, led, &led.replace("/var/run/arduino-router.sock", "/tmp/evil.sock"), &k).is_err());
         assert!(allowed_change(Target::Led, led, &led.replace("from = \"22:00\"", "from = \"22:00\"\nexec = \"x\""), &k).is_err());
+    }
+
+    #[test]
+    fn firewall_server_table() {
+        let k = keys();
+        let fw = format!("{FW}[[zone]]\nname = \"guest\"\ninterfaces = [\"wlan0g\"]\nsubnets = [\"10.43.0.0/24\"]\n");
+        let good = format!("{fw}[server]\nenabled = true\nhosts = [\"10.55.0.0/24\", \"128.0.88.26\"]\nallow = [\"02:00:00:00:00:01\"]\n");
+        assert!(allowed_change(Target::Firewall, &fw, &good, &k).is_ok(), "{:?}", allowed_change(Target::Firewall, &fw, &good, &k));
+        assert!(allowed_change(Target::Firewall, &good, &fw, &k).is_ok(), "removing it is fine too");
+        for (from, to) in [
+            ("\"128.0.88.26\"", "\"10.43.0.0/24\""),
+            ("\"128.0.88.26\"", "\"10.55.0.7/24\""),
+            ("\"128.0.88.26\"", "\"0.0.0.0/0\""),
+            ("\"128.0.88.26\"", "\"/etc/passwd\""),
+            ("hosts = [\"10.55.0.0/24\", \"128.0.88.26\"]", "hosts = []"),
+            ("hosts = [\"10.55.0.0/24\", \"128.0.88.26\"]", "hosts = \"10.55.0.0/24\""),
+            ("allow = [\"02:00:00:00:00:01\"]", "allow = [\"FF:FF:FF:FF:FF:FF\"]"),
+            ("enabled = true", "enabled = \"yes\""),
+            ("enabled = true", "enabled = true\nzones = [\"guest\"]"),
+        ] {
+            assert!(allowed_change(Target::Firewall, &fw, &good.replacen(from, to, 1), &k).is_err(), "{to}");
+        }
     }
 
     #[test]

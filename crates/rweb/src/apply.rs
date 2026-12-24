@@ -114,7 +114,38 @@ pub(crate) fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
 
 pub struct Outcome {
     pub result: ResultRec,
-    pub reboot_after: bool,
+    /// Run after the request is forgotten: `systemctl reboot` or `systemctl poweroff`.
+    pub power_after: Option<Power>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    Reboot,
+    PowerOff,
+}
+
+impl Power {
+    fn verb(self) -> &'static str {
+        match self {
+            Power::Reboot => "reboot",
+            Power::PowerOff => "poweroff",
+        }
+    }
+}
+
+/// The kernel's id of this boot (a fresh UUID at every start).
+pub const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
+
+/// A reboot or power-off queued in an earlier boot is refused (see `Request::Reboot`).
+fn same_boot(sys: &dyn Sys, queued: Option<&str>) -> Result<(), String> {
+    let (Some(q), Ok(now)) = (queued, sys.read(Path::new(BOOT_ID))) else {
+        return Ok(());
+    };
+    if String::from_utf8_lossy(&now).trim() == q.trim() {
+        Ok(())
+    } else {
+        Err("asked for before the router last started; not done again (ask again if still wanted)".into())
+    }
 }
 
 pub(crate) fn unit_active(cfg: &Config, sys: &mut dyn Sys, unit: &str) -> bool {
@@ -541,7 +572,7 @@ pub fn handle(cfg: &Config, sys: &mut dyn Sys, env: &Envelope, now: u64) -> Outc
         finished: now,
         rollback_deadline: None,
     };
-    let mut reboot_after = false;
+    let mut power_after = None;
     let r: Result<String, String> = match &env.request {
         Request::Config { target, content } => apply_config(cfg, sys, &env.id, *target, content, now, &mut res.rollback_deadline),
         Request::Psk { which, psk } => (|| {
@@ -554,10 +585,14 @@ pub fn handle(cfg: &Config, sys: &mut dyn Sys, env: &Envelope, now: u64) -> Outc
             let r = restart_if_running(cfg, sys, &cfg.commands.apd_unit)?;
             Ok(format!("Wi-Fi password saved; {r}"))
         })(),
-        Request::Reboot => {
-            reboot_after = true;
-            Ok("rebooting now".into())
-        }
+        Request::Reboot { boot_id } => same_boot(sys, boot_id.as_deref()).map(|()| {
+            power_after = Some(Power::Reboot);
+            "rebooting now".into()
+        }),
+        Request::PowerOff { boot_id } => same_boot(sys, boot_id.as_deref()).map(|()| {
+            power_after = Some(Power::PowerOff);
+            "shutting down now: unplug the router's USB-C cable and plug it back in to start it again".into()
+        }),
         Request::FirewallConfirm => match sys.run(&cfg.commands.rfw, &["confirm"]) {
             (true, out) => Ok(if out.is_empty() { "firewall change confirmed".into() } else { out }),
             (false, out) => Err(format!("confirm failed: {out}")),
@@ -595,7 +630,7 @@ pub fn handle(cfg: &Config, sys: &mut dyn Sys, env: &Envelope, now: u64) -> Outc
             res.rollback_deadline = None;
         }
     }
-    Outcome { result: res, reboot_after }
+    Outcome { result: res, power_after }
 }
 
 pub(crate) fn current_text(sys: &dyn Sys, path: &Path, target: Target) -> Result<String, String> {
@@ -699,7 +734,7 @@ pub fn process_dir(cfg: &Config, state: &Path, sys: &mut dyn Sys, now: u64) -> i
         .collect();
     ids.sort();
     let mut n = 0;
-    let mut reboot = false;
+    let mut power = None;
     for id in ids.into_iter().take(32) {
         let file = pdir.join(format!("{id}.json"));
         let outcome = match pending::read_untrusted(&file, pending::MAX_REQUEST_BYTES + 4096)
@@ -713,13 +748,20 @@ pub fn process_dir(cfg: &Config, state: &Path, sys: &mut dyn Sys, now: u64) -> i
         // the result first, then forget the request: a crash in between re-runs it, never loses it
         let text = serde_json::to_vec_pretty(&outcome.result).map_err(io::Error::other)?;
         pending::write_atomic(&rdir.join(format!("{id}.json")), &text, 0o644)?;
-        let _ = fs::remove_file(&file);
-        reboot |= outcome.reboot_after;
+        let removed = fs::remove_file(&file);
+        if let Some(p) = outcome.power_after {
+            // A reboot whose request is still queued would run again at every boot: act only once
+            // the request is gone for good (removed, and the removal on disk).
+            match removed.and_then(|()| fs::File::open(&pdir)?.sync_all()) {
+                Ok(()) => power = Some(p),
+                Err(e) => eprintln!("rweb apply: not doing the {}: could not forget request {id}: {e}", p.verb()),
+            }
+        }
         n += 1;
     }
     prune_results(&rdir);
-    if reboot {
-        sys.run(&cfg.commands.systemctl, &["reboot"]);
+    if let Some(p) = power {
+        sys.run(&cfg.commands.systemctl, &[p.verb()]);
     }
     Ok(n)
 }
@@ -727,7 +769,7 @@ pub fn process_dir(cfg: &Config, state: &Path, sys: &mut dyn Sys, now: u64) -> i
 fn bad(id: &str, msg: &str, now: u64) -> Outcome {
     Outcome {
         result: ResultRec { version: 1, id: id.into(), summary: "(unreadable request)".into(), ok: false, message: msg.into(), finished: now, rollback_deadline: None },
-        reboot_after: false,
+        power_after: None,
     }
 }
 
@@ -897,9 +939,62 @@ mod tests {
     fn reboot_flag() {
         let cfg = Config::default();
         let mut s = fake();
-        let o = handle(&cfg, &mut s, &env(Request::Reboot), 5);
-        assert!(o.result.ok && o.reboot_after);
+        let o = handle(&cfg, &mut s, &env(Request::Reboot { boot_id: None }), 5);
+        assert!(o.result.ok && o.power_after == Some(Power::Reboot));
         assert!(s.calls.is_empty());
+        let o = handle(&cfg, &mut s, &env(Request::PowerOff { boot_id: None }), 5);
+        assert!(o.result.ok && o.power_after == Some(Power::PowerOff));
+        assert!(o.result.message.contains("unplug"));
+        assert!(s.calls.is_empty());
+    }
+
+    #[test]
+    fn power_requests_from_an_earlier_boot_are_refused() {
+        let cfg = Config::default();
+        let mut s = fake();
+        s.files.insert(PathBuf::from(BOOT_ID), (b"1111-aaaa\n".to_vec(), 0o444));
+        for r in [Request::Reboot { boot_id: Some("0000-old".into()) }, Request::PowerOff { boot_id: Some("0000-old".into()) }] {
+            let o = handle(&cfg, &mut s, &env(r), 5);
+            assert!(!o.result.ok && o.power_after.is_none(), "{}", o.result.message);
+            assert!(o.result.message.contains("before the router last started"));
+        }
+        let o = handle(&cfg, &mut s, &env(Request::Reboot { boot_id: Some("1111-aaaa".into()) }), 5);
+        assert!(o.result.ok && o.power_after == Some(Power::Reboot));
+        // an old-style request (no boot id) still works
+        let old: Envelope = serde_json::from_str(r#"{"version":1,"id":"000000000100-00000000","created":100,"summary":"Reboot","kind":"reboot"}"#).unwrap();
+        assert_eq!(old.request, Request::Reboot { boot_id: None });
+        assert!(handle(&cfg, &mut s, &old, 5).power_after.is_some());
+        assert!(s.calls.is_empty());
+    }
+
+    #[test]
+    fn process_dir_powers_off_once_the_request_is_gone() {
+        let d = std::env::temp_dir().join(format!("rweb-apply-power-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        pending::ensure_dirs(&d).unwrap();
+        let cfg = Config::default();
+        let mut s = fake();
+        pending::submit(&d, &env(Request::PowerOff { boot_id: None })).unwrap();
+        assert_eq!(process_dir(&cfg, &d, &mut s, 300).unwrap(), 1);
+        assert_eq!(pending::queued(&d), Vec::<String>::new());
+        assert_eq!(s.calls.iter().filter(|c| c.ends_with(" poweroff")).count(), 1, "{:?}", s.calls);
+        assert!(!s.calls.iter().any(|c| c.ends_with(" reboot")));
+        // nothing queued: nothing happens
+        s.calls.clear();
+        assert_eq!(process_dir(&cfg, &d, &mut s, 301).unwrap(), 0);
+        assert!(s.calls.is_empty());
+        // a reboot request that cannot be removed (it would run again at every boot): no reboot
+        pending::submit(&d, &env(Request::Reboot { boot_id: None })).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(d.join("pending"), fs::Permissions::from_mode(0o555)).unwrap();
+        let can_remove = fs::File::create(d.join("pending/probe")).is_ok(); // root ignores the mode
+        process_dir(&cfg, &d, &mut s, 302).unwrap();
+        fs::set_permissions(d.join("pending"), fs::Permissions::from_mode(0o755)).unwrap();
+        if !can_remove {
+            assert!(!s.calls.iter().any(|c| c.ends_with(" reboot")), "{:?}", s.calls);
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

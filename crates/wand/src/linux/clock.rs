@@ -40,6 +40,41 @@ pub fn save(path: &Path) -> io::Result<()> {
     crate::resolv::write_atomic(path, &format!("{secs}\n")).map(drop)
 }
 
+/// The time in the clock file, if it holds a sane one.
+fn saved(path: &Path) -> Option<i64> {
+    let s = std::fs::read_to_string(path).ok()?.trim().parse::<i64>().ok()?;
+    SANE.contains(&s).then_some(s)
+}
+
+/// Keep the saved time (and the boot epoch file) current. With `synced` the clock is trusted and
+/// always recorded; without it (no server answered yet) only a time later than the saved one is:
+/// the clock then runs from the last saved time, so it can only be closer to the truth, and a
+/// power cut must never leave a file that sends the next boot further into the past.
+pub fn keep(path: &Path, epoch: Option<&Path>, synced: bool) -> io::Result<()> {
+    let now = now_ns().div_euclid(NS) as i64;
+    if !SANE.contains(&now) {
+        return Ok(());
+    }
+    // each file has its own forward-only check: one failing never holds the other back
+    let file = if synced || saved(path).is_none_or(|s| s < now) { save(path) } else { Ok(()) };
+    let ep = epoch.map_or(Ok(()), |e| touch_epoch(e, synced));
+    file.and(ep)
+}
+
+/// Set the modification time of systemd's epoch file (`/var/lib/systemd/timesync/clock`) to now.
+/// PID 1 moves the clock forward to that time first thing at boot, before any unit or timer runs
+/// (it is how the board started at a 2-day-old time on 2026-12-16: timesyncd is off, so nothing
+/// kept it current). Unsynced, never move it backwards. The file must exist and belong to root
+/// (`deploy harden`): wand has no CAP_FOWNER, and does not create files outside its own directory.
+pub fn touch_epoch(path: &Path, synced: bool) -> io::Result<()> {
+    let f = std::fs::File::open(path)?;
+    let now = SystemTime::now();
+    if !synced && f.metadata()?.modified().is_ok_and(|m| m >= now) {
+        return Ok(());
+    }
+    f.set_modified(now)
+}
+
 /// At start: if the clock is behind the saved time, move it forward to the saved time (never
 /// backwards: a clock that is ahead is SNTP's job). Returns the seconds it moved.
 pub fn restore(path: &Path) -> io::Result<Option<i64>> {
@@ -60,4 +95,50 @@ pub fn restore(path: &Path) -> io::Result<Option<i64>> {
     }
     set(i128::from(saved) * NS)?;
     Ok(Some(saved - now))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("wand-clock-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_file(&d);
+        d
+    }
+
+    #[test]
+    fn keep_never_moves_the_saved_time_back_unless_synced() {
+        let (c, e) = (tmp("c"), tmp("e"));
+        let future = now_ns().div_euclid(NS) as i64 + 86_400;
+        std::fs::write(&c, format!("{future}\n")).unwrap();
+        let f = std::fs::File::create(&e).unwrap();
+        let ahead = SystemTime::now() + Duration::from_secs(86_400);
+        f.set_modified(ahead).unwrap();
+        keep(&c, Some(&e), false).unwrap();
+        assert_eq!(saved(&c), Some(future), "unsynced: a later saved time stays");
+        assert_eq!(std::fs::metadata(&e).unwrap().modified().unwrap(), ahead);
+        keep(&c, Some(&e), true).unwrap();
+        assert!(saved(&c).unwrap() < future, "synced: the clock is trusted");
+        assert!(std::fs::metadata(&e).unwrap().modified().unwrap() < ahead);
+        let _ = (std::fs::remove_file(&c), std::fs::remove_file(&e));
+    }
+
+    #[test]
+    fn keep_moves_an_old_time_forward_and_needs_the_epoch_file() {
+        let (c, e) = (tmp("c2"), tmp("e2"));
+        std::fs::write(&c, "1797431264\n").unwrap();
+        assert!(keep(&c, Some(&e), false).is_err(), "a missing epoch file is reported, not created");
+        assert!(!e.exists());
+        assert!(saved(&c).unwrap() > 1_797_431_264, "the clock file was still written first");
+        std::fs::File::create(&e).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_431_264)).unwrap();
+        keep(&c, Some(&e), false).unwrap();
+        let m = std::fs::metadata(&e).unwrap().modified().unwrap();
+        assert!(SystemTime::now().duration_since(m).unwrap() < Duration::from_secs(5));
+        std::fs::write(&c, "garbage").unwrap();
+        keep(&c, None, false).unwrap();
+        assert!(saved(&c).is_some(), "an unreadable file is replaced");
+        let _ = (std::fs::remove_file(&c), std::fs::remove_file(&e));
+    }
 }

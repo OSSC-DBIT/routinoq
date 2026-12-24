@@ -42,6 +42,7 @@ use_dhcp_servers = true
 interval_s = 3600
 step_threshold_ms = 500
 clock_file = "/var/lib/wand/clock"   # last known time, restored at boot (the board has no RTC)
+# epoch_file = "/var/lib/systemd/timesync/clock"   # (default) its mtime is kept current; systemd starts the clock there at boot; "" = off
 
 [dns]
 write = true

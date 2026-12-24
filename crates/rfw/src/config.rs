@@ -167,6 +167,17 @@ pub struct Config {
     pub dmz: Option<Ipv4Addr>,
     /// `[[ipmac]]`: IP and MAC binding.
     pub ipmac: Vec<IpMac>,
+    /// `[server]` with `enabled = true`: the upstream server's addresses only the listed devices reach.
+    pub server: Option<ServerAccess>,
+}
+
+/// Server access: forwarded IPv4 traffic to `hosts` (the upstream server behind the WAN: its link
+/// address, its Docker networks, its other addresses) is rejected unless it comes from one of
+/// the `allow` devices on the lan zone. Guests and VPN peers never reach it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerAccess {
+    pub hosts: Vec<Cidr>,
+    pub allow: Vec<Mac>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,6 +228,7 @@ pub const MAX_PROFILES: usize = 16;
 pub const MAX_PROFILE_MACS: usize = 64;
 pub const MAX_WINDOWS: usize = 28;
 pub const MAX_IPMAC: usize = 128;
+pub const MAX_SERVER_HOSTS: usize = 16;
 
 impl Config {
     /// The zones device policies (access control, IP-MAC binding, parental controls) apply to by
@@ -311,6 +323,18 @@ struct RawConfig {
     dmz: Option<RawDmz>,
     #[serde(default)]
     ipmac: Vec<RawIpMac>,
+    server: Option<RawServer>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawServer {
+    /// false: kept in the file, not enforced (the page's "off").
+    #[serde(default = "yes")]
+    enabled: bool,
+    hosts: Vec<String>,
+    #[serde(default)]
+    allow: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -847,8 +871,63 @@ impl RawConfig {
             errs.push("defaults.flow_offloading: offloaded connections skip the forward chain, so access control, parental controls and IP-MAC binding would not apply to them; turn one off".into());
         }
 
-        Config { defaults, zones, forwardings, rules, redirects, upnp, access, profiles, dmz, ipmac }
+        let server = self.server.and_then(|s| server(s, &zones, errs));
+        if defaults.flow_offloading && server.is_some() {
+            errs.push("defaults.flow_offloading: offloaded connections skip the forward chain, so server access would not apply to them; turn one off".into());
+        }
+
+        Config { defaults, zones, forwardings, rules, redirects, upnp, access, profiles, dmz, ipmac, server }
     }
+}
+
+/// `[server]`: IPv4 prefixes behind the WAN (never inside a zone of the router's own), devices of
+/// the lan zone.
+fn server(s: RawServer, zones: &[Zone], errs: &mut Vec<String>) -> Option<ServerAccess> {
+    let mut hosts: Vec<Cidr> = Vec::new();
+    if s.hosts.is_empty() {
+        errs.push("server.hosts: list the server's addresses (e.g. \"10.55.0.0/24\")".into());
+    }
+    if s.hosts.len() > MAX_SERVER_HOSTS {
+        errs.push(format!("server.hosts: at most {MAX_SERVER_HOSTS} prefixes"));
+    }
+    for h in &s.hosts {
+        let c = match Cidr::parse(h) {
+            Ok(c) => c,
+            Err(e) => {
+                errs.push(format!("server.hosts: {e}"));
+                continue;
+            }
+        };
+        if !c.is_v4() {
+            errs.push(format!("server.hosts: {c}: IPv4 only (the server link has no IPv6)"));
+            continue;
+        }
+        if c.prefix < 8 {
+            errs.push(format!("server.hosts: {c}: too wide (at least a /8)"));
+            continue;
+        }
+        let inside = zones.iter().filter(|z| !z.masq && !z.masq6).flat_map(|z| z.subnets.iter().map(move |n| (z, n))).find(|(_, n)| n.is_v4() && (c.contains(n.addr) || n.contains(c.addr)));
+        if let Some((z, n)) = inside {
+            errs.push(format!("server.hosts: {c} overlaps zone '{}' ({n}): only addresses behind the WAN", z.name));
+            continue;
+        }
+        if let Some(o) = hosts.iter().find(|o| o.contains(c.addr) || c.contains(o.addr)) {
+            errs.push(format!("server.hosts: {c} overlaps {o} (listed already)"));
+            continue;
+        }
+        hosts.push(c);
+    }
+    let allow = macs(&s.allow, "server.allow", errs);
+    if allow.len() > MAX_ACCESS_MACS {
+        errs.push(format!("server.allow: at most {MAX_ACCESS_MACS} devices"));
+    }
+    if !zones.iter().any(|z| z.name == "lan") {
+        errs.push("server: needs a zone named 'lan' (the allowed devices are LAN devices)".into());
+    }
+    if !zones.iter().any(|z| z.masq) {
+        errs.push("server: needs an upstream (masq) zone; the server is behind it".into());
+    }
+    s.enabled.then_some(ServerAccess { hosts, allow })
 }
 
 fn macs(list: &[String], ctx: &str, errs: &mut Vec<String>) -> Vec<Mac> {
@@ -1267,5 +1346,27 @@ masq = true
     fn flow_offloading_needs_exact_names() {
         let e = err(&format!("[defaults]\nflow_offloading = true\n{MINI}"));
         assert!(e.contains("flow_offloading"), "{e}");
+    }
+
+    #[test]
+    fn server_access_checks() {
+        let ok = Config::parse(&format!("{MINI}\n[server]\nhosts = [\"10.55.0.0/24\", \"192.168.0.0/16\"]\nallow = [\"02:00:00:00:00:01\"]\n")).unwrap();
+        let sv = ok.server.expect("on");
+        assert_eq!((sv.hosts.len(), sv.allow.len()), (2, 1));
+        assert!(Config::parse(&format!("{MINI}\n[server]\nenabled = false\nhosts = [\"10.55.0.0/24\"]\n")).unwrap().server.is_none());
+        for (bad, why) in [
+            ("hosts = []", "list the server"),
+            ("hosts = [\"10.42.0.0/16\"]", "overlaps zone 'lan'"),
+            ("hosts = [\"10.42.0.7\"]", "overlaps zone 'lan'"),
+            ("hosts = [\"0.0.0.0/0\"]", "too wide"),
+            ("hosts = [\"fd00::/8\"]", "IPv4 only"),
+            ("hosts = [\"172.16.0.0/12\", \"172.17.0.1\"]", "overlaps 172.16.0.0/12"),
+            ("hosts = [\"nope\"]", "not an IP"),
+            ("hosts = [\"10.55.0.0/24\"]\nallow = [\"ff:ff:ff:ff:ff:ff\"]", "server.allow"),
+            ("hosts = [\"10.55.0.0/24\"]\nzones = [\"lan\"]", "unknown field"),
+        ] {
+            let e = err(&format!("{MINI}\n[server]\n{bad}\n"));
+            assert!(e.contains(why), "{bad}: {e}");
+        }
     }
 }

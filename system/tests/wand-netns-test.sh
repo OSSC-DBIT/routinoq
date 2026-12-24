@@ -109,6 +109,21 @@ if ip -4 addr show usb0 | grep -q "inet 10.55.0."; then pass "SIGTERM: usb0 keep
 if ip -4 addr show enxtest0 | grep -q "inet 192.168.7."; then fail "SIGTERM: enx* address still configured after release"; else pass "SIGTERM: enx* address removed (release_on_stop on)"; fi
 grep -q -i "DHCPRELEASE" "$TMP/dnsmasq-up2.log" && pass "DHCPRELEASE sent to the enx* server on stop" || fail "no DHCPRELEASE seen by the enx* server"
 
+# --- the clock files at stop (no RTC): with time on and no server answering, a stop still records the time
+#     and moves the boot epoch file forward (never back). Its own config, so the test above is unchanged.
+sed -e 's/^enabled = false$/enabled = true\nservers = []\nuse_dhcp_servers = false\nfallback = ["192.0.2.123"]/' \
+    -e "/^\[dns\]/i clock_file = \"$TMP/tclock\"\nepoch_file = \"$TMP/tepoch\"" "$TMP/wan.toml" > "$TMP/wan-time.toml"
+touch -d @1796083200 "$TMP/tepoch"
+RUNTIME_DIRECTORY=$TMP/run2 STATE_DIRECTORY=$TMP/state2 "$WAND" --config "$TMP/wan-time.toml" > "$TMP/wand-time.log" 2>&1 & PIDS+=("$!")
+sleep 3; kill "${PIDS[-1]}"; sleep 2
+now=$(date +%s); saved=$(cat "$TMP/tclock" 2>/dev/null || echo 0); em=$(stat -c %Y "$TMP/tepoch")
+[ $((now - saved)) -ge 0 ] && [ $((now - saved)) -le 10 ] && pass "stop without a time server: clock file holds the time ($saved)" || fail "clock file after stop: '$saved' (now $now); $(tail -3 "$TMP/wand-time.log")"
+[ $((now - em)) -le 10 ] && pass "stop: boot epoch file moved forward to now" || fail "boot epoch file mtime $em (now $now)"
+touch -d @1893456000 "$TMP/tepoch"; echo 1893456000 > "$TMP/tclock"
+RUNTIME_DIRECTORY=$TMP/run2 STATE_DIRECTORY=$TMP/state2 "$WAND" --config "$TMP/wan-time.toml" > "$TMP/wand-time2.log" 2>&1 & PIDS+=("$!")
+sleep 3; kill "${PIDS[-1]}"; sleep 2
+[ "$(stat -c %Y "$TMP/tepoch")" = 1893456000 ] && [ "$(cat "$TMP/tclock")" = 1893456000 ] && pass "unsynced stop never moves either file back" || fail "a later saved time was moved back: $(cat "$TMP/tclock") / $(stat -c %Y "$TMP/tepoch")"
+
 echo "--- wand log (first 25 lines)"; head -25 "$TMP/wand.log"
 echo "== $FAILS failure(s)"
 exit "$FAILS"

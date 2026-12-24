@@ -124,6 +124,11 @@ pub enum Change {
     IpMacImport { pairs: Vec<IpMacSpec> },
     IpMacRemove { ip: String },
     Dmz { enabled: bool, host: String },
+    /// Server access (firewall.toml `[server]`): who may reach the upstream server.
+    ServerAdd { mac: String },
+    ServerRemove { mac: String },
+    ServerMode { enabled: bool },
+    ServerHosts { hosts: Vec<String> },
     StaticAdd { mac: String, ip: String, name: Option<String> },
     StaticRemove { mac: String },
     RouteAdd { dest: String, gateway: String, lan: Option<String>, metric: Option<u32> },
@@ -142,7 +147,20 @@ pub enum PskWhich {
 pub enum Request {
     Config { target: Target, content: String },
     Psk { which: PskWhich, psk: String },
-    Reboot,
+    /// `boot_id`: the kernel's boot id when the admin asked (`/proc/sys/kernel/random/boot_id`).
+    /// `rweb apply` refuses a reboot or power-off queued in an earlier boot, so a request that
+    /// somehow survives can never restart the router again and again. Absent in requests queued by
+    /// older versions (then it is not checked).
+    Reboot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        boot_id: Option<String>,
+    },
+    /// Shut the router down (`systemctl poweroff`). The UNO Q stays powered from USB: it starts
+    /// again only when its cable is unplugged and plugged back in.
+    PowerOff {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        boot_id: Option<String>,
+    },
     FirewallConfirm,
     /// `rweb apply` edits the current botd.toml itself (so two queued clicks never undo each
     /// other), checks it with `botd --check-config` and restarts botd.
@@ -193,7 +211,8 @@ impl fmt::Debug for Request {
         match self {
             Request::Config { target, content } => write!(f, "Config({target:?}, {} bytes)", content.len()),
             Request::Psk { which, .. } => write!(f, "Psk({which:?}, <redacted>)"),
-            Request::Reboot => write!(f, "Reboot"),
+            Request::Reboot { boot_id } => write!(f, "Reboot(boot {boot_id:?})"),
+            Request::PowerOff { boot_id } => write!(f, "PowerOff(boot {boot_id:?})"),
             Request::FirewallConfirm => write!(f, "FirewallConfirm"),
             Request::TelegramChat { op, chat_id } => write!(f, "TelegramChat({op:?}, {chat_id})"),
             Request::AlertChat { chat_id } => write!(f, "AlertChat({chat_id})"),
@@ -475,7 +494,7 @@ mod tests {
             id: new_id(5),
             created: 5,
             summary: "Reboot".into(),
-            request: Request::Reboot,
+            request: Request::Reboot { boot_id: Some("b".into()) },
         };
         submit(&d, &e).unwrap();
         assert_eq!(queued(&d), vec![e.id.clone()]);

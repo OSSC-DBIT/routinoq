@@ -233,6 +233,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/telegram/alerts", post(tg_alerts))
         .route("/system", get(system))
         .route("/system/reboot", post(reboot))
+        .route("/system/poweroff", post(poweroff))
         .route("/changes", get(changes))
         .merge(policy::routes())
         .merge(sys::routes())
@@ -841,11 +842,23 @@ post_handler!(dns_lists, dns_page, |app, form| {
     })
 });
 
+/// This boot's id (see `Request::Reboot`); None where it cannot be read.
+fn boot_id() -> Option<String> {
+    std::fs::read_to_string(crate::apply::BOOT_ID).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
 post_handler!(reboot, system_page, |app, form| {
     if field(form, "confirm") != "yes" {
         return Err("confirm the reboot first".into());
     }
-    queue(app, "Reboot".into(), Request::Reboot)
+    queue(app, "Reboot".into(), Request::Reboot { boot_id: boot_id() })
+});
+
+post_handler!(poweroff, system_page, |app, form| {
+    if field(form, "confirm") != "shut down" {
+        return Err("type \"shut down\" to confirm".into());
+    }
+    queue(app, "Shut down".into(), Request::PowerOff { boot_id: boot_id() })
 });
 
 // ---- Telegram access: queued for `rweb apply`, which edits botd.toml / alertd.toml itself

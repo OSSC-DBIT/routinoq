@@ -470,6 +470,22 @@ impl<'a> Gen<'a> {
             out.push(String::new());
         }
         self.device_sets(&mut out);
+        if let Some(sv) = &cfg.server {
+            let hosts: Vec<String> = sv.hosts.iter().map(|c| c.to_string()).collect();
+            out.push("\tset server_hosts {".into());
+            out.push("\t\ttype ipv4_addr".into());
+            out.push("\t\tflags interval".into());
+            out.push(format!("\t\telements = {{ {} }}", hosts.join(", ")));
+            out.push("\t}".into());
+            out.push(String::new());
+            out.push("\tset server_macs {".into());
+            out.push("\t\ttype ether_addr".into());
+            if !sv.allow.is_empty() {
+                out.push(format!("\t\telements = {{ {} }}", sv.allow.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", ")));
+            }
+            out.push("\t}".into());
+            out.push(String::new());
+        }
         let (acc, ipm, par) = self.policy_ifaces();
 
         // ---- base chains
@@ -496,6 +512,12 @@ impl<'a> Gen<'a> {
             forward.push(format!("oifname {} accept comment \"rfw: passthrough {p}\"", p.nft()));
         }
         forward.extend(Self::dispatch(&[&acc, &ipm, &par], "devices_fwd"));
+        if cfg.server.is_some() {
+            // before conntrack too: taking a device off the list also ends its open connections.
+            // Only what the devices open: replies to connections the server opened through a port
+            // forward, the DMZ or UPnP (reply direction, to the server) pass.
+            forward.push("ip daddr @server_hosts ct direction original jump server_access comment \"rfw: server access\"".into());
+        }
         if d.flow_offloading {
             forward.push("meta l4proto { tcp, udp } flow offload @ft comment \"rfw: software flow offloading\"".into());
         }
@@ -543,6 +565,18 @@ impl<'a> Gen<'a> {
             out.push(String::new());
         }
         self.device_chains(&mut out);
+        if cfg.server.is_some() {
+            let mut body: Vec<String> = cfg
+                .zones
+                .iter()
+                .filter(|z| z.name == "lan")
+                .flat_map(|z| z.interfaces.iter())
+                .map(|i| format!("iifname {} ether saddr @server_macs return comment \"rfw: server access: an allowed device\"", i.nft()))
+                .collect();
+            body.push("counter jump handle_reject comment \"rfw: server access: only the allowed devices reach the server\"".into());
+            Self::chain("server_access", body, &mut out);
+            out.push(String::new());
+        }
 
         // ---- zone chains
         for (zi, z) in cfg.zones.iter().enumerate() {
@@ -1268,5 +1302,29 @@ mod tests {
         assert!(s.contains("devices = { \"wlan0\", \"wlan0g\", \"usb0\" };"));
         assert!(s.contains("flow offload @ft"));
         assert!(s.contains("counter drop comment \"rfw: default input drop\""));
+    }
+
+    #[test]
+    fn server_access_only_for_the_allowed_lan_devices() {
+        // absent: the ruleset has none of it (the deployed rulesets stay byte-identical)
+        let plain = gen_at("", NOW, kolkata());
+        assert!(!plain.contains("server_"), "{plain}");
+        let s = gen_at("\n[server]\nhosts = [\"10.55.0.0/24\", \"172.16.0.0/12\", \"128.0.88.26\"]\nallow = [\"02:00:00:00:00:a1\"]\n", NOW, kolkata());
+        assert!(s.contains("\tset server_hosts {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { 10.55.0.0/24, 172.16.0.0/12, 128.0.88.26 }\n\t}"), "{s}");
+        assert!(s.contains("\tset server_macs {\n\t\ttype ether_addr\n\t\telements = { 02:00:00:00:00:a1 }\n\t}"), "{s}");
+        assert_eq!(
+            chain_of(&s, "server_access"),
+            ["iifname \"wlan0\" ether saddr @server_macs return comment \"rfw: server access: an allowed device\"", "counter jump handle_reject comment \"rfw: server access: only the allowed devices reach the server\""]
+        );
+        // in the forward base chain before conntrack, so removing a device also cuts what it has open
+        let f = chain_of(&s, "forward");
+        let at = f.iter().position(|l| l == "ip daddr @server_hosts ct direction original jump server_access comment \"rfw: server access\"").expect("jump");
+        let ct = f.iter().position(|l| l.starts_with("ct state")).expect("ct");
+        assert!(at < ct, "{f:?}");
+        // an empty allow list: nobody, the set has no elements; off: nothing at all
+        let none = gen_at("\n[server]\nhosts = [\"10.55.0.0/24\"]\n", NOW, kolkata());
+        assert!(none.contains("\tset server_macs {\n\t\ttype ether_addr\n\t}"), "{none}");
+        let off = gen_at("\n[server]\nenabled = false\nhosts = [\"10.55.0.0/24\"]\nallow = [\"02:00:00:00:00:a1\"]\n", NOW, kolkata());
+        assert_eq!(off, plain);
     }
 }

@@ -35,6 +35,13 @@
 #   sudo deploy mcu-link-revert         back to the Go arduino-router
 #   sudo deploy tools                   install the Rust tools: bootprof, pkgplan, wifictl, netbench
 #   sudo deploy cleanup                 remove thermald, cron and the Python leftovers (asks first)
+#   sudo deploy harden                  reliability settings (asks for each): hardware watchdog (on trial), reboot on kernel panic,
+#                                       daemons never stop restarting, a /home problem cannot stop the boot, the
+#                                       boot clock starts at wand's last saved time, apt's daily timers off,
+#                                       fsck.repair=yes (the boot repairs the root filesystem); items done are skipped
+#   sudo deploy harden-commit           keep the watchdog (its trial lives in /run; run from a NEW ssh session)
+#   sudo deploy harden-status | harden-undo   show / take them all back
+#   sudo deploy wand                    a new wand over a committed one (rolls back if it is not online in 45 s)
 #   sudo deploy rollback NAME           previous binary + unit of NAME (routerd, apd, rfw, wand, rweb, rweb-diag,
 #                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd)
 set -euo pipefail
@@ -113,12 +120,34 @@ restart_checked() { # restart_checked UNIT REGEX SECONDS
   die "$1 did not report ready in $3 s; 'sudo deploy rollback ${1%.service}' restores the previous version"
 }
 
+# watchdog_settles UNIT: with a service watchdog (WatchdogSec=), wait one timeout and a bit: the same
+# process must still run and nothing restarted it (a daemon whose pings never reach systemd is killed
+# only then, after the checks above have passed). Returns 1 if it did not settle.
+watchdog_settles() {
+  local u=$1 us pid0 n0 pid1 n1
+  us=$(systemctl show -p WatchdogUSec --value "$u")
+  case "$us" in ""|0|infinity) return 0 ;; esac
+  pid0=$(systemctl show -p MainPID --value "$u"); n0=$(systemctl show -p NRestarts --value "$u")
+  # WatchdogUSec prints like "30s" (anything else: wait a minute)
+  local secs; secs=$(echo "$us" | sed -nE 's/^([0-9]+)s$/\1/p'); [ -n "$secs" ] || secs=60
+  say "service watchdog ${us}: checking that ${u%.service} keeps running for $((secs + 5)) s"
+  sleep $((secs + 5))
+  pid1=$(systemctl show -p MainPID --value "$u"); n1=$(systemctl show -p NRestarts --value "$u")
+  if [ "$pid1" = "$pid0" ] && [ "$n1" = "$n0" ] && systemctl is-active -q "$u"; then
+    echo "   same process ($pid1), no restart: its watchdog pings reach systemd"; return 0
+  fi
+  echo "deploy: ${u%.service} was restarted (pid $pid0 -> $pid1, restarts $n0 -> $n1): its watchdog pings do not reach systemd" >&2
+  journalctl -u "$u" -n 15 -o cat --no-pager >&2
+  return 1
+}
+
 deploy_routerd() {
   need_root routerd; need_stage routerd routerd.service
   "$S/routerd" --check-config /etc/routerd.toml
   put_bin routerd; put_unit routerd.service
   restart_checked routerd.service 'ready in' 15
   sleep 6; [ -s /run/routerd/status.json ] && echo "   status.json: $(head -c 160 /run/routerd/status.json)..." || echo "   (no status.json yet)"
+  watchdog_settles routerd.service || { echo "deploy: rolling routerd back" >&2; deploy_rollback routerd; exit 1; }
 }
 
 deploy_apd() {
@@ -649,6 +678,179 @@ deploy_led() {
   [ -s /run/ledd/status.json ] && echo "   status.json: $(cat /run/ledd/status.json)" || echo "   (no status.json yet)"
 }
 
+# ---- harden: settings that keep the router running, each asked for separately, all undone by harden-undo -------
+HARD_WD=/etc/systemd/system.conf.d/90-rustino-watchdog.conf
+HARD_WD_TRIAL=/run/systemd/system.conf.d/90-rustino-watchdog.conf
+HARD_SYSCTL=/etc/sysctl.d/90-rustino-panic.conf
+HARD_DROPIN=90-rustino-restart.conf
+HARD_UNITS="wand apd routerd rweb mdnsd ledd sqmd wgd upnpd"
+HARD_EPOCH=/var/lib/systemd/timesync/clock
+HARD_STATE=/var/lib/rustino/harden
+HARD_APT="apt-daily.timer apt-daily-upgrade.timer"
+HARD_ENTRIES=/boot/efi/loader/entries
+HARD_KCMD=/etc/kernel/cmdline
+
+# the systemd-boot entry of the running kernel (exactly one, with exactly one options line)
+hard_entry() {
+  local m=("$HARD_ENTRIES"/*-"$(uname -r)".conf)
+  [ "${#m[@]}" -eq 1 ] && [ -f "${m[0]}" ] && [ "$(grep -cE '^options[[:space:]]' "${m[0]}")" = 1 ] || return 1
+  echo "${m[0]}"
+}
+has_word() { grep -qE "(^|[[:space:]])$1([[:space:]]|\$)" "$2"; }
+
+ask() { local a; read -rp "$1 [y/N] " a; [ "$a" = y ]; }
+
+deploy_harden_status() {
+  local where=none; [ -e $HARD_WD_TRIAL ] && where="trial (/run: gone at the next boot)"; [ -e $HARD_WD ] && where="committed (/etc)"
+  echo "watchdog:   RuntimeWatchdogUSec=$(systemctl show -p RuntimeWatchdogUSec --value) RebootWatchdogUSec=$(systemctl show -p RebootWatchdogUSec --value); $where; $(cat /sys/class/watchdog/watchdog0/identity 2>/dev/null) $(cat /sys/class/watchdog/watchdog0/state 2>/dev/null) timeout $(cat /sys/class/watchdog/watchdog0/timeout 2>/dev/null) s"
+  echo "panic:      kernel.panic=$(cat /proc/sys/kernel/panic) (file: $([ -e $HARD_SYSCTL ] && echo present || echo none))"
+  local u n=0; for u in $HARD_UNITS; do [ -e "$UNITS/$u.service.d/$HARD_DROPIN" ] && n=$((n+1)); done
+  echo "restarts:   drop-in on $n of $(echo $HARD_UNITS | wc -w) units; wand StartLimitIntervalUSec=$(systemctl show -p StartLimitIntervalUSec --value wand)"
+  echo "fstab:      $(awk '$2 ~ "^/home/arduino/?$" {print $4}' /etc/fstab) for /home/arduino"
+  echo "boot clock: $(stat -c '%U %y' $HARD_EPOCH 2>/dev/null || echo 'no file')"
+  local t; for t in $HARD_APT; do echo "$t: $(systemctl is-enabled $t 2>/dev/null | sed -n 1p)"; done
+  local e; e=$(hard_entry) || e=
+  echo "fsck:       running: $(grep -oE 'fsck\.repair=[a-z]+' /proc/cmdline || echo 'default (preen)'); boot entry: $([ -n "$e" ] && has_word 'fsck\.repair=yes' "$e" && echo fsck.repair=yes || echo 'no fsck.repair')"
+}
+
+deploy_harden() {
+  need_root harden
+  mkdir -p "$HARD_STATE"
+  local u reexec=no
+  echo "Each item is asked for separately; 'sudo deploy harden-undo' takes them all back."
+  echo
+  echo "1. Hardware watchdog (qcom_wdt, max 32 s): if the kernel or systemd hangs, the board resets by itself"
+  echo "   after 20 s; a hung reboot is forced after 30 s. On TRIAL: it lives in /run, so any reset or reboot"
+  echo "   drops it. Keep it with 'sudo deploy harden-commit' from a NEW ssh session after a few minutes."
+  if [ -e "$HARD_WD" ] || [ -e "$HARD_WD_TRIAL" ]; then echo "   already on"
+  elif [ -e /sys/class/watchdog/watchdog0 ] && ask "   Start the watchdog trial?"; then
+    mkdir -p "$(dirname $HARD_WD_TRIAL)"
+    printf '# deploy harden: the SoC watchdog (qcom_wdt, max 32 s) resets the board if systemd stops pinging it\n[Manager]\nRuntimeWatchdogSec=20s\nRebootWatchdogSec=30s\n' > "$HARD_WD_TRIAL"
+    reexec=yes
+  fi
+  echo "2. kernel.panic=10: reboot 10 s after a kernel panic (now 0: the board hangs until someone replugs it)"
+  if [ -e "$HARD_SYSCTL" ]; then echo "   already on"
+  elif ask "   Install?"; then
+    printf '# deploy harden: reboot 10 s after a kernel panic (0 = hang forever)\nkernel.panic = 10\n' > "$HARD_SYSCTL"
+    sysctl -q -p "$HARD_SYSCTL"
+  fi
+  echo "3. No start limit for $HARD_UNITS: a daemon that keeps failing is retried forever, slowing to once a"
+  echo "   minute, instead of systemd giving up for good after 5 quick failures"
+  local missing=0; for u in $HARD_UNITS; do [ -e "$UNITS/$u.service" ] && [ ! -e "$UNITS/$u.service.d/$HARD_DROPIN" ] && missing=1; done
+  if [ $missing = 0 ]; then echo "   already on"
+  elif ask "   Install?"; then
+    for u in $HARD_UNITS; do
+      [ -e "$UNITS/$u.service" ] || continue
+      mkdir -p "$UNITS/$u.service.d"
+      printf '# deploy harden: never give up restarting; back off from RestartSec to 1 min\n[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestartSteps=5\nRestartMaxDelaySec=60\n' > "$UNITS/$u.service.d/$HARD_DROPIN"
+    done
+    systemctl daemon-reload
+  fi
+  echo "4. 'nofail' on /home/arduino in /etc/fstab: if that partition cannot be mounted the router still boots"
+  echo "   (now systemd would stop in emergency mode, with no network). Root (/) is not changed."
+  if ! awk '$2 ~ "^/home/arduino/?$" && $4 !~ /(^|,)nofail(,|$)/ {f=1} END {exit !f}' /etc/fstab; then echo "   already on (or no /home/arduino line)"
+  elif ask "   Edit fstab?"; then
+    [ -e "$HARD_STATE/fstab.orig" ] || cp -p /etc/fstab "$HARD_STATE/fstab.orig"
+    awk 'BEGIN{OFS="\t"} $2 ~ "^/home/arduino/?$" && $4 !~ /(^|,)nofail(,|$)/ {$4=$4",nofail,x-systemd.device-timeout=15s"} {print}' /etc/fstab > /etc/fstab.rustino-new
+    findmnt --verify --tab-file /etc/fstab.rustino-new >/dev/null 2>&1 || { rm -f /etc/fstab.rustino-new; die "the edited fstab does not verify; left unchanged"; }
+    mv /etc/fstab.rustino-new /etc/fstab
+    systemctl daemon-reload
+  fi
+  echo "5. $HARD_EPOCH to root: wand (the new one: 'sudo deploy wand') keeps its time current, and systemd"
+  echo "   starts the clock there at boot, before any timer runs (now frozen at $(stat -c %y $HARD_EPOCH 2>/dev/null | cut -d. -f1))"
+  if [ "$(stat -c %U "$HARD_EPOCH" 2>/dev/null)" = root ]; then echo "   already root's"
+  elif ask "   Change the owner?"; then
+    if [ -e "$HARD_EPOCH" ]; then
+      [ -e "$HARD_STATE/epoch.owner" ] || stat -c '%U:%G' "$HARD_EPOCH" > "$HARD_STATE/epoch.owner"
+    else
+      mkdir -p "$(dirname $HARD_EPOCH)"; : > "$HARD_EPOCH"; echo none > "$HARD_STATE/epoch.owner"
+    fi
+    chown root:root "$HARD_EPOCH"
+    # only to a clock wand has synced (a stale clock would make it worse)
+    grep -q '"synced": *true' /run/wand/state.json 2>/dev/null && touch "$HARD_EPOCH"
+  fi
+  echo "6. apt-daily.timer and apt-daily-upgrade.timer off: no daily package-list downloads on the router"
+  local on=0; for u in $HARD_APT; do systemctl is-enabled -q "$u" 2>/dev/null && on=1; done
+  if [ $on = 0 ]; then echo "   already off"
+  elif ask "   Switch them off?"; then
+    for u in $HARD_APT; do systemctl is-enabled -q "$u" 2>/dev/null && { echo "$u" >> "$HARD_STATE/apt-timers"; systemctl disable --now "$u"; }; done
+  fi
+  echo "7. fsck.repair=yes on the kernel command line: at boot, the root filesystem check repairs what it finds"
+  echo "   (now 'preen': anything beyond the safe fixes stops the boot in emergency mode, no network, no SSH;"
+  echo "   power cuts are how this board usually stops). Only the running kernel's boot entry and"
+  echo "   $HARD_KCMD are changed; the older entry stays as it is."
+  local e; e=$(hard_entry) || e=
+  if [ -z "$e" ]; then echo "   no single boot entry for $(uname -r) in $HARD_ENTRIES: skipped"
+  elif has_word 'fsck\.repair=[a-z]+' "$e"; then echo "   already set: $(grep -oE 'fsck\.repair=[a-z]+' "$e")"
+  elif ask "   Add it?"; then
+    [ -e "$HARD_STATE/fsck-entry.conf" ] || { cp -p "$e" "$HARD_STATE/fsck-entry.conf"; echo "$e" > "$HARD_STATE/fsck-entry-path"; }
+    [ -f "$HARD_KCMD" ] && { [ -e "$HARD_STATE/fsck-cmdline" ] || cp -p "$HARD_KCMD" "$HARD_STATE/fsck-cmdline"; }
+    sed -i -E 's/^(options[[:space:]].*[^[:space:]])[[:space:]]*$/\1 fsck.repair=yes/' "$e"
+    if [ -f "$HARD_KCMD" ] && ! has_word 'fsck\.repair=[a-z]+' "$HARD_KCMD"; then sed -i -E '1s/[[:space:]]*$/ fsck.repair=yes/' "$HARD_KCMD"; fi
+    sync
+    has_word 'fsck\.repair=yes' "$e" || die "the boot entry did not take fsck.repair=yes; restore: sudo deploy harden-undo"
+    echo "   set (from the next boot): $(grep -E '^options' "$e")"
+  fi
+  # system.conf changes need a re-exec of PID 1 (it keeps running; no service restarts)
+  [ $reexec = yes ] && systemctl daemon-reexec && sleep 1
+  echo; deploy_harden_status
+  [ $reexec = yes ] && say "watchdog on trial. From a NEW ssh session, in a few minutes:  sudo deploy harden-commit"
+  return 0
+}
+
+deploy_harden_commit() {
+  need_root harden-commit
+  [ -e "$HARD_WD_TRIAL" ] || die "no watchdog trial running (sudo deploy harden starts one)"
+  [ "$(systemctl show -p RuntimeWatchdogUSec --value)" != 0 ] || die "systemd is not using the trial setting; not committing"
+  mkdir -p "$(dirname $HARD_WD)"; install -m 0644 "$HARD_WD_TRIAL" "$HARD_WD"; rm -f "$HARD_WD_TRIAL"
+  say "watchdog committed ($HARD_WD): on at every boot"
+}
+
+deploy_harden_undo() {
+  need_root harden-undo
+  rm -f "$HARD_WD" "$HARD_WD_TRIAL" "$HARD_SYSCTL"
+  echo 0 > /proc/sys/kernel/panic
+  local u
+  for u in $HARD_UNITS; do rm -f "$UNITS/$u.service.d/$HARD_DROPIN"; rmdir "$UNITS/$u.service.d" 2>/dev/null || true; done
+  [ -e "$HARD_STATE/fstab.orig" ] && { cp -p "$HARD_STATE/fstab.orig" /etc/fstab; rm -f "$HARD_STATE/fstab.orig"; }
+  if [ -e "$HARD_STATE/epoch.owner" ]; then
+    local o; o=$(cat "$HARD_STATE/epoch.owner")
+    [ "$o" = none ] || chown "$o" "$HARD_EPOCH"; rm -f "$HARD_STATE/epoch.owner"
+  fi
+  if [ -e "$HARD_STATE/apt-timers" ]; then
+    while read -r u; do systemctl enable --now "$u"; done < "$HARD_STATE/apt-timers"; rm -f "$HARD_STATE/apt-timers"
+  fi
+  if [ -e "$HARD_STATE/fsck-entry-path" ]; then
+    # take the token out (not the saved copy back: the entry may have changed since, e.g. kernel-quiet)
+    local ep; ep=$(cat "$HARD_STATE/fsck-entry-path")
+    [ -f "$ep" ] && sed -i -E '/^options[[:space:]]/ s/[[:space:]]+fsck\.repair=yes([[:space:]]|$)/\1/' "$ep"
+    [ -f "$HARD_KCMD" ] && sed -i -E 's/[[:space:]]+fsck\.repair=yes([[:space:]]|$)/\1/' "$HARD_KCMD"
+    rm -f "$HARD_STATE/fsck-entry.conf" "$HARD_STATE/fsck-entry-path" "$HARD_STATE/fsck-cmdline"
+    sync
+  fi
+  systemctl daemon-reload
+  systemctl daemon-reexec
+  deploy_harden_status
+  say "harden settings removed"
+}
+
+# ---- wand: install a new wand over a committed one (deploy wan is the NetworkManager migration, with its revert)
+deploy_wand_update() {
+  need_root wand; need_stage wand wand.service
+  systemctl is-enabled -q wand.service || die "wand is not in use yet: that is 'sudo deploy wan'"
+  "$S/wand" --check-config "$ETC/wan.toml" || die "the new wand refuses $ETC/wan.toml; nothing installed"
+  put_bin wand; put_unit wand.service
+  systemctl daemon-reload
+  systemctl restart wand.service
+  if wand wait-online --timeout 45 && systemctl is-active -q wand.service && watchdog_settles wand.service; then
+    wand status || true
+    say "new wand running (back: sudo deploy rollback wand)"
+  else
+    echo "deploy: the new wand is not online after 45 s; rolling back" >&2
+    deploy_rollback wand; exit 1
+  fi
+}
+
 deploy_rollback() {
   need_root rollback; local n=${1:-} u
   case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd";; esac
@@ -659,6 +861,12 @@ deploy_rollback() {
   fi
   if [ "$n" = rfw ] && grep -q '^full_tunnel' "$ETC/firewall.toml" 2>/dev/null && ! "$BIN/rfw.prev" check "$ETC/firewall.toml" >/dev/null 2>&1; then
     die "the previous rfw does not know full_tunnel in $ETC/firewall.toml: set the VPN client to split mode (or remove it) on the VPN page first"
+  fi
+  if [ "$n" = rfw ] && grep -q '^\[server\]' "$ETC/firewall.toml" 2>/dev/null && ! "$BIN/rfw.prev" check "$ETC/firewall.toml" >/dev/null 2>&1; then
+    die "the previous rfw does not know [server] in $ETC/firewall.toml: switch server access off and delete [server] (Security > Server access) first"
+  fi
+  if [ "$n" = routerd ] && grep -q '^\[\[dns.host\]\]' /etc/routerd.toml 2>/dev/null && ! "$BIN/routerd.prev" --check-config /etc/routerd.toml >/dev/null 2>&1; then
+    die "the previous routerd does not know [[dns.host]] in /etc/routerd.toml: remove those lines first"
   fi
   # install (unlink + new file), never cp onto the binary: a running one gives "Text file busy"
   install -m 0755 "$BIN/$n.prev" "$BIN/$n"
@@ -704,6 +912,11 @@ case "${1:-}" in
   mcu-link-revert) deploy_mcu_link_revert ;;
   tools) deploy_tools ;;
   cleanup) deploy_cleanup ;;
+  harden) deploy_harden ;;
+  harden-status) deploy_harden_status ;;
+  harden-undo) deploy_harden_undo ;;
+  harden-commit) deploy_harden_commit ;;
+  wand) deploy_wand_update ;;
   rollback) shift; deploy_rollback "${1:-}" ;;
   *) sed -n '2,39p' "$0"; exit 2 ;;
 esac

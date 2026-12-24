@@ -162,6 +162,16 @@ struct RawDns {
     /// Per-client filtering profiles (`[[dns.profile]]`).
     #[serde(rename = "profile")]
     profiles: Vec<RawProfile>,
+    /// Fixed names for addresses outside the LANs (`[[dns.host]]`: the upstream server).
+    #[serde(rename = "host")]
+    hosts: Vec<RawHost>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHost {
+    name: String,
+    ip: String,
 }
 
 impl Default for RawDns {
@@ -177,6 +187,7 @@ impl Default for RawDns {
             blocking: RawBlocking::default(),
             category_dir: DEFAULT_CATEGORY_DIR.into(),
             profiles: Vec::new(),
+            hosts: Vec::new(),
         }
     }
 }
@@ -280,7 +291,18 @@ pub struct DnsConfig {
     pub category_dir: PathBuf,
     /// Per-client filtering profiles, by device MAC.
     pub profiles: Vec<ProfileConfig>,
+    /// `[[dns.host]]`: `<name>.<domain>` (and `<name>`) answered with this IPv4 address, on every LAN.
+    pub hosts: Vec<LocalHost>,
 }
+
+/// A fixed local name for an address outside the LANs (the upstream server: `server.lan`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalHost {
+    pub name: String,
+    pub ip: Ipv4Addr,
+}
+
+pub const MAX_HOSTS: usize = 32;
 
 /// The fixed category names a profile may block (lists downloaded by the blocklists timer).
 pub const CATEGORIES: [&str; 4] = ["adult", "gambling", "social", "fakenews"];
@@ -517,6 +539,7 @@ impl Config {
         }
         let blocking = parse_blocking(&r.blocking, &lans, &mut errs);
         let profiles = parse_profiles(&r.profiles, &mut errs);
+        let hosts = parse_hosts(&r.hosts, &router_name, &lans, &mut errs);
         let category_dir = PathBuf::from(&r.category_dir);
         if !category_dir.is_absolute() || r.category_dir.contains(['*', '?']) {
             errs.push(format!("dns.category_dir {:?}: must be an absolute directory path", r.category_dir));
@@ -552,6 +575,7 @@ impl Config {
                 blocking,
                 category_dir,
                 profiles,
+                hosts,
             },
             lans,
             ipv6,
@@ -1149,6 +1173,37 @@ fn parse_upstream(s: &str) -> Result<SocketAddr, String> {
     s.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, 53)).map_err(|_| "expected IP or IP:port".into())
 }
 
+/// `[[dns.host]]`: a label each (not the router's, not a reserved address's, once), an IPv4
+/// address outside every LAN (LAN devices get their names from DHCP and reservations).
+fn parse_hosts(raw: &[RawHost], router_name: &str, lans: &[Lan], errs: &mut Vec<String>) -> Vec<LocalHost> {
+    if raw.len() > MAX_HOSTS {
+        errs.push(format!("dns.host: at most {MAX_HOSTS} names"));
+    }
+    let statics: Vec<&str> = lans.iter().flat_map(|l| l.dhcp.statics.iter().filter_map(|s| s.name.as_deref())).collect();
+    let mut out: Vec<LocalHost> = Vec::new();
+    for h in raw {
+        let ctx = format!("dns.host {:?}", h.name);
+        if let Err(e) = check_label(&h.name) {
+            errs.push(format!("{ctx}: {e}"));
+            continue;
+        }
+        if h.name == router_name || statics.contains(&h.name.as_str()) || out.iter().any(|o| o.name == h.name) {
+            errs.push(format!("{ctx}: the name is already used (router, an address reservation or another host)"));
+            continue;
+        }
+        let Ok(ip) = h.ip.parse::<Ipv4Addr>() else {
+            errs.push(format!("{ctx}: ip {:?} is not an IPv4 address", h.ip));
+            continue;
+        };
+        if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() || lans.iter().any(|l| l.net().contains(ip)) {
+            errs.push(format!("{ctx}: ip {ip} must be a host outside the LANs"));
+            continue;
+        }
+        out.push(LocalHost { name: h.name.clone(), ip });
+    }
+    out
+}
+
 /// A DNS label as routerd accepts it for local names: 1-63 of [a-z0-9-], no leading/trailing '-'.
 pub fn check_label(l: &str) -> Result<(), &'static str> {
     if l.is_empty() || l.len() > 63 {
@@ -1440,6 +1495,26 @@ enabled = true
         assert!(c.dns.blocking.applies_to("lan") && c.dns.blocking.applies_to("guest"));
         assert!(c.ipv6.is_some() && c.lans.len() == 2);
         assert!(!c.summary().contains("profile") && !c.summary().contains("static routes"));
+    }
+
+    #[test]
+    fn local_hosts() {
+        let c = Config::parse(&format!("{DEPLOYED}\n[[dns.host]]\nname = \"server\"\nip = \"10.55.0.1\"\n")).unwrap();
+        assert_eq!(c.dns.hosts, vec![LocalHost { name: "server".into(), ip: Ipv4Addr::new(10, 55, 0, 1) }]);
+        for (bad, why) in [
+            ("name = \"Server\"\nip = \"10.55.0.1\"", "only a-z"),
+            ("name = \"router\"\nip = \"10.55.0.1\"", "already used"),
+            ("name = \"server\"\nip = \"10.42.0.5\"", "outside the LANs"),
+            ("name = \"server\"\nip = \"10.43.0.5\"", "outside the LANs"),
+            ("name = \"server\"\nip = \"fd00::1\"", "not an IPv4"),
+            ("name = \"server\"\nip = \"0.0.0.0\"", "outside the LANs"),
+            ("name = \"server\"", "missing field"),
+        ] {
+            let e = Config::parse(&format!("{DEPLOYED}\n[[dns.host]]\n{bad}\n")).unwrap_err();
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        let twice = format!("{DEPLOYED}\n[[dns.host]]\nname = \"server\"\nip = \"10.55.0.1\"\n[[dns.host]]\nname = \"server\"\nip = \"10.55.0.9\"\n");
+        assert!(Config::parse(&twice).unwrap_err().contains("already used"));
     }
 
     const PROFILE: &str = "[[dns.profile]]\nname = \"kids\"\nmacs = [\"AA:bb:cc:dd:ee:02\", \"aa-bb-cc-dd-ee-03\"]\ncategories = [\"adult\", \"gambling\"]\nblock = [\"TikTok.com.\"]\nallow = [\"school.example.org\"]\nsafesearch = true\n";

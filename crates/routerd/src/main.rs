@@ -253,7 +253,26 @@ async fn supervise_dns(shared: Arc<Shared>, idx: usize) {
     }
 }
 
+/// systemd's service watchdog (`WatchdogSec=` in the unit): pinged by a task on this
+/// single-threaded runtime, so anything that blocks the runtime (and with it DNS and DHCP) stops
+/// the pings, and systemd restarts routerd.
+fn spawn_service_watchdog() {
+    let Some(mut w) = sdnotify::Watchdog::from_env() else { return };
+    info!("service watchdog: pinging systemd every {:.0} s", w.every().as_secs_f64());
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(w.every());
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if let Some(e) = w.ping_now() {
+                warn!("service watchdog: cannot reach systemd: {e}");
+            }
+        }
+    });
+}
+
 async fn run(cfg: Config, config_path: PathBuf, started: Instant) -> ExitCode {
+    spawn_service_watchdog();
     // Without SO_BINDTODEVICE the DHCP server would answer on every interface of the machine
     // (e.g. a developer laptop's home network), so the daemon only runs on Linux.
     if !cfg!(target_os = "linux") {

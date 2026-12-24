@@ -135,11 +135,12 @@ pub fn run(cfg: &Config) -> Result<(), String> {
     }
     if cfg.time.enabled {
         println!(
-            "time: SNTP to {:?} (dhcp servers first: {}), every {} s; clock file {}",
+            "time: SNTP to {:?} (dhcp servers first: {}), every {} s; clock file {} (saved every 5 min); boot epoch file {}",
             cfg.time.servers,
             cfg.time.use_dhcp_servers,
             cfg.time.interval.as_secs(),
-            cfg.time.clock_file.display()
+            cfg.time.clock_file.display(),
+            cfg.time.epoch_file.as_ref().map_or("off".into(), |p| p.display().to_string())
         );
     }
     Ok(())

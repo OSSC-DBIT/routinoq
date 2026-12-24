@@ -23,3 +23,5 @@ socket2 = { version = "0.6", features = ["all"] }
 libc = "0.2"
 # SIGTERM/SIGINT/SIGHUP as flags, without writing signal handlers
 signal-hook = "0.3"
+# the service watchdog (WATCHDOG=1 to systemd)
+sdnotify = { path = "../sdnotify" }

@@ -62,6 +62,11 @@ response = "nxdomain"     # or "null": 0.0.0.0 / :: answers
 # blocklists timer; a missing file blocks nothing). IPv4 and IPv6 queries are both matched.
 # [dns]
 # category_dir = "/var/lib/routerd/categories"
+# Fixed names for addresses outside the LANs (answered on every LAN, with PTR): the upstream server.
+# [[dns.host]]
+# name = "server"
+# ip = "10.55.0.1"
+
 # [[dns.profile]]
 # name = "kids"
 # macs = ["aa:bb:cc:dd:ee:01"]

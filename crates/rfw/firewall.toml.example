@@ -190,3 +190,12 @@ limit = "1000/second"
 # [dmz]
 # enabled = true
 # host = "10.42.0.60"
+
+# ---------------------------------------------------------------- server access (off by default)
+# Only the listed LAN devices may reach the upstream server (every address it has: its link, its
+# Docker networks, its other addresses); other devices, guests and VPN peers are rejected
+# (README "Server access"; the web page's Security > Server access edits it).
+# [server]
+# enabled = true
+# hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16"]
+# allow = ["aa:bb:cc:dd:ee:04"]

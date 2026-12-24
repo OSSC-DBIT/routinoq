@@ -29,6 +29,11 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/ipmac/import", post(ipmac_import))
         .route("/dmz", get(dmz_get))
         .route("/dmz/save", post(dmz_save))
+        .route("/server-access", get(server_get))
+        .route("/server-access/mode", post(server_mode))
+        .route("/server-access/add", post(server_add))
+        .route("/server-access/remove", post(server_remove))
+        .route("/server-access/hosts", post(server_hosts))
         .route("/reservations", get(reservations_get))
         .route("/reservations/add", post(reservations_add))
         .route("/reservations/remove", post(reservations_remove))
@@ -125,6 +130,7 @@ page_get!(access_get, "Access control", "/access", QUEUED_FW, |app, c| policypag
 page_get!(parental_get, "Parental controls", "/parental", QUEUED_FW, |app, c| policypages::parental(&c));
 page_get!(ipmac_get, "IP & MAC binding", "/ipmac", QUEUED_FW, |app, c| policypages::ipmac(&c));
 page_get!(dmz_get, "DMZ", "/dmz", QUEUED_FW, |app, c| policypages::dmz(&c));
+page_get!(server_get, "Server access", "/server-access", QUEUED_FW, |app, c| policypages::server_access(&c));
 page_get!(reservations_get, "Address reservation", "/reservations", QUEUED_RD, |app, c| policypages::reservations(&c));
 page_get!(routes_get, "Static routes", "/routes", QUEUED_RD, |app, c| policypages::routes(&c, &policypages::kernel_routes(&app.cfg.status.proc_root)));
 
@@ -152,6 +158,7 @@ fn page_for(app: &App, h: &HeaderMap, csrf: &str, err: &str, peer: SocketAddr, r
         "/parental/profile" => return profile_view(app, h, csrf, Some(err), peer, field(form, "name"), false),
         "/ipmac" => ("IP & MAC binding", "/ipmac", policypages::ipmac(&c)),
         "/dmz" => ("DMZ", "/dmz", policypages::dmz(&c)),
+        "/server-access" => ("Server access", "/server-access", policypages::server_access(&c)),
         "/reservations" => ("Address reservation", "/reservations", policypages::reservations(&c)),
         "/routes" => ("Static routes", "/routes", policypages::routes(&c, &policypages::kernel_routes(&app.cfg.status.proc_root))),
         _ => return clients_view(app, h, csrf, Some(err), peer, false),
@@ -431,6 +438,35 @@ policy_post!(ipmac_import, "/ipmac", |app, form, me| {
 });
 
 // ---- DMZ
+
+// ---- server access
+
+policy_post!(server_mode, "/server-access", |app, form, me| {
+    let _ = me;
+    let enabled = field(form, "enabled") == "1";
+    queue_change(app, Change::ServerMode { enabled }, "/server-access?queued=1")
+});
+
+policy_post!(server_add, "/server-access", |app, form, me| {
+    let _ = me;
+    let mac = device_mac(form)?;
+    queue_change(app, Change::ServerAdd { mac }, "/server-access?queued=1")
+});
+
+policy_post!(server_remove, "/server-access", |app, form, me| {
+    let _ = me;
+    let mac = crate::policy::mac(field(form, "mac"))?;
+    queue_change(app, Change::ServerRemove { mac }, "/server-access?queued=1")
+});
+
+policy_post!(server_hosts, "/server-access", |app, form, me| {
+    let _ = me;
+    let hosts: Vec<String> = field(form, "hosts").split([',', '\n', ' ']).map(str::trim).filter(|h| !h.is_empty()).map(str::to_string).collect();
+    if hosts.len() > crate::policy::MAX_SERVER_HOSTS {
+        return Err(format!("at most {} addresses", crate::policy::MAX_SERVER_HOSTS));
+    }
+    queue_change(app, Change::ServerHosts { hosts }, "/server-access?queued=1")
+});
 
 policy_post!(dmz_save, "/dmz", |app, form, me| {
     let _ = me;

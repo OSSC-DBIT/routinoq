@@ -61,7 +61,10 @@ wancfg() { # wancfg NAME IFACE PROBE RESOLV
   printf '[[wan]]\nname = "%s"\ninterface = "%s"\nmethod = "dhcp"\nmetric = 100\n[failover]\nprobes = ["%s"]\ninterval_s = 2\n[time]\nenabled = false\n[dns]\nresolv_conf = "%s"\n' "$@"; }
 wancfg server usb0 1.1.1.1 "$TMP/router-resolv.conf" > "$TMP/wan.toml"
 mkdir -p "$TMP/w/run" "$TMP/w/state"
-RUNTIME_DIRECTORY=$TMP/w/run STATE_DIRECTORY=$TMP/w/state "$B/wand" --config "$TMP/wan.toml" > "$TMP/wand.log" 2>&1 & PIDS+=("$!")
+# systemd's service watchdog, faked: a datagram socket per daemon as $NOTIFY_SOCKET, 2 s timeout
+for d in wand routerd; do socat -u UNIX-RECV:"$TMP/notify-$d" OPEN:"$TMP/notify-$d.log",creat,append & PIDS+=("$!"); done
+sleep 0.3
+RUNTIME_DIRECTORY=$TMP/w/run STATE_DIRECTORY=$TMP/w/state NOTIFY_SOCKET=$TMP/notify-wand WATCHDOG_USEC=2000000 "$B/wand" --config "$TMP/wan.toml" > "$TMP/wand.log" 2>&1 & PIDS+=("$!")
 
 mkdir -p "$TMP/block" "$TMP/r/run" "$TMP/r/state"
 printf '# test list\n0.0.0.0 blocked.test\n||tracker.test^\n' > "$TMP/block/test.txt"
@@ -82,9 +85,12 @@ upstreams = ["10.55.0.1"]
 enabled = true
 lists = ["$TMP/block/*.txt"]
 deny = ["deny.test"]
+[[dns.host]]
+name = "server"
+ip = "10.55.0.1"
 EOF
 "$B/routerd" --check-config "$TMP/routerd.toml" > "$TMP/check.txt" 2>&1 && pass "routerd --check-config" || fail "routerd --check-config: $(cat "$TMP/check.txt")"
-RUNTIME_DIRECTORY=$TMP/r/run STATE_DIRECTORY=$TMP/r/state "$B/routerd" --config "$TMP/routerd.toml" > "$TMP/routerd.log" 2>&1 & PIDS+=("$!")
+RUNTIME_DIRECTORY=$TMP/r/run STATE_DIRECTORY=$TMP/r/state NOTIFY_SOCKET=$TMP/notify-routerd WATCHDOG_USEC=2000000 "$B/routerd" --config "$TMP/routerd.toml" > "$TMP/routerd.log" 2>&1 & RD_PID=$!; PIDS+=("$RD_PID")
 
 waitfor 15 "router WAN lease via wand (10.55.0.x)" sh -c 'ip -4 addr show usb0 | grep -q "inet 10.55.0."'
 waitfor 10 "router default route via usb0" sh -c 'ip -4 route show default | grep -q "dev usb0"'
@@ -111,6 +117,7 @@ expect "LAN: internet name forwarded upstream"   "NOERROR 203.0.113.80"  q "$NS_
 expect "LAN: router.lan is the LAN address"      "NOERROR 10.42.0.1 "    q "$NS_lanc" 10.42.0.1 router.lan
 expect "LAN: own DHCP name resolves (lan view)"  "NOERROR $LANIP"        q "$NS_lanc" 10.42.0.1 "$HOST.lan"
 expect "guest: router.lan is the guest address"  "NOERROR 10.43.0.1 "    q "$NS_gstc" 10.43.0.1 router.lan
+expect "LAN: server.lan is the upstream server"  "NOERROR 10.55.0.1 "    q "$NS_lanc" 10.42.0.1 server.lan
 expect "guest: same name resolves to guest view" "NOERROR $GSTIP"        q "$NS_gstc" 10.43.0.1 "$HOST.lan"
 out=$(q "$NS_gstc" 10.43.0.1 "$HOST.lan"); echo "$out" | grep -q "$LANIP" && fail "guest sees the LAN client's address [$out]" || pass "guest never sees LAN client addresses"
 expect "blocking: listed domain's subdomain"     "NXDOMAIN"              q "$NS_lanc" 10.42.0.1 ads.blocked.test
@@ -132,6 +139,17 @@ waitfor 8 "routerd status.json lists both LANs' leases" sh -c "grep -q '\"lan\":
 waitfor 8 "status.json counts blocked queries" sh -c "grep -o '\"blocked\":[0-9]*' $TMP/r/run/status.json | grep -q -v '\"blocked\":0'"
 echo "      $(in_ns "$NS_lanc" "$B/netbench" dns-cached 10.42.0.1 example.test 500 | head -1)"
 echo "      routerd RSS: $(grep VmRSS /proc/$(pgrep -n -x routerd)/status | awk '{print $2, $3}')"
+# --- service watchdog ---------------------------------------------------------------------------------
+pings() { grep -o 'WATCHDOG=1' "$TMP/notify-$1.log" 2>/dev/null | wc -l; }
+w0=$(pings wand); r0=$(pings routerd); sleep 4; w1=$(pings wand); r1=$(pings routerd)
+[ $((w1 - w0)) -ge 3 ] && pass "wand pings the service watchdog (every 1 s: $((w1 - w0)) in 4 s)" || fail "wand watchdog pings: $((w1 - w0)) in 4 s"
+[ $((r1 - r0)) -ge 3 ] && pass "routerd pings the service watchdog (every 1 s: $((r1 - r0)) in 4 s)" || fail "routerd watchdog pings: $((r1 - r0)) in 4 s"
+grep -q "service watchdog: pinging systemd every 1 s" "$TMP/routerd.log" && pass "routerd logs its watchdog" || fail "routerd does not log its watchdog"
+# a stopped (hung) routerd stops pinging; it answers again once resumed
+kill -STOP "$RD_PID"; r2=$(pings routerd); sleep 3; r3=$(pings routerd); kill -CONT "$RD_PID"
+[ "$r3" = "$r2" ] && pass "a hung routerd sends no pings (systemd would restart it)" || fail "a stopped routerd still pinged: $r2 -> $r3"
+sleep 2; r4=$(pings routerd); [ "$r4" -gt "$r3" ] && pass "routerd pings again after it resumes" || fail "no pings after resume"
+expect "routerd answers after the pause"        "NOERROR 10.42.0.1 "    q "$NS_lanc" 10.42.0.1 router.lan
 echo "--- routerd log"; head -12 "$TMP/routerd.log"
 echo "== $FAILS failure(s)"
 exit "$FAILS"

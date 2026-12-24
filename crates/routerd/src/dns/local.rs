@@ -1,5 +1,6 @@
 //! Names routerd answers itself, never forwarding them upstream:
 //! - `<router_name>.<domain>` and `<dhcp-hostname>.<domain>` (A), and their reverse (PTR) in the LAN;
+//! - `[[dns.host]]` names (`server.<domain>`: A, and PTR for their addresses);
 //! - single-label A/AAAA/ANY queries (resolved like `<label>.<domain>`, else NXDOMAIN);
 //! - reverse lookups of other private ranges (NXDOMAIN: they must not leak upstream);
 //! - with IPv6: AAAA for the router (its addresses on that LAN), PTR for them, and NXDOMAIN for
@@ -7,7 +8,7 @@
 //! - `localhost` (RFC 6761).
 
 use super::wire::{LocalRr, Question, Soa, encode_name, labels, rtype};
-use crate::config::Net;
+use crate::config::{LocalHost, Net};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 #[derive(Debug, PartialEq)]
@@ -28,6 +29,8 @@ pub struct Zone<'a> {
     pub lan_ip6: &'a [Ipv6Addr],
     pub net: Net,
     pub ttl: u32,
+    /// `[[dns.host]]`: fixed names outside the LANs.
+    pub hosts: &'a [LocalHost],
 }
 
 impl Zone<'_> {
@@ -89,7 +92,10 @@ pub fn resolve(
         return Local::Forward; // the root
     }
     let host_lookup = |host: &str| -> Option<Ipv4Addr> {
-        if host == zone.router_name { Some(zone.lan_ip) } else { name_ip(host) }
+        if host == zone.router_name {
+            return Some(zone.lan_ip);
+        }
+        zone.hosts.iter().find(|h| h.name == host).map(|h| h.ip).or_else(|| name_ip(host))
     };
     let host_answer = |host: &str| -> Local {
         if host == zone.router_name {
@@ -126,6 +132,12 @@ pub fn resolve(
             }
         }
         let ip = Ipv4Addr::from(o);
+        if let Some(h) = zone.hosts.iter().find(|h| h.ip == ip) {
+            return match q.qtype {
+                rtype::PTR | rtype::ANY => Local::Answer(vec![LocalRr { rtype: rtype::PTR, ttl: zone.ttl, rdata: encode_name(&format!("{}.{}", h.name, zone.domain)) }]),
+                _ => Local::NoData,
+            };
+        }
         if zone.net.contains(ip) {
             let name = if ip == zone.lan_ip { Some(zone.router_name.to_string()) } else { ip_name(ip) };
             return match name {
@@ -188,6 +200,7 @@ mod tests {
             lan_ip6: &[],
             net: Net::new(Ipv4Addr::new(10, 42, 0, 1), 24),
             ttl: 60,
+            hosts: &[],
         }
     }
 
@@ -206,6 +219,23 @@ mod tests {
 
     fn a(ip: [u8; 4]) -> Local {
         Local::Answer(vec![LocalRr { rtype: rtype::A, ttl: 60, rdata: ip.to_vec() }])
+    }
+
+    #[test]
+    fn fixed_hosts_outside_the_lan() {
+        let hosts = [LocalHost { name: "server".into(), ip: Ipv4Addr::new(10, 55, 0, 1) }];
+        let z = Zone { hosts: &hosts, ..zone() };
+        let go = |name: &str, t: u16| resolve(&z, &q(name, t), |_| None, |_| None);
+        assert_eq!(go("server.lan", rtype::A), a([10, 55, 0, 1]));
+        assert_eq!(go("SERVER.lan", rtype::A), a([10, 55, 0, 1]));
+        assert_eq!(go("server", rtype::A), a([10, 55, 0, 1]));
+        assert_eq!(go("server.lan", rtype::AAAA), Local::NoData);
+        assert_eq!(
+            go("1.0.55.10.in-addr.arpa", rtype::PTR),
+            Local::Answer(vec![LocalRr { rtype: rtype::PTR, ttl: 60, rdata: encode_name("server.lan") }])
+        );
+        assert_eq!(go("2.0.55.10.in-addr.arpa", rtype::PTR), Local::NxDomain, "other private addresses stay local");
+        assert_eq!(run("server.lan", rtype::A), Local::NxDomain, "no hosts: as before");
     }
 
     #[test]

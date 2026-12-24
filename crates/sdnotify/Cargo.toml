@@ -1,0 +1,9 @@
+[package]
+name = "sdnotify"
+version = "0.1.0"
+description = "systemd service notifications (READY=1, WATCHDOG=1) for the UNO Q router's daemons, std only"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

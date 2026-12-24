@@ -11,8 +11,17 @@ an NTP client:
   and the others stay ready as backups.
 - **Failover:** it pings probe targets through each WAN, and fails over or back with hysteresis.
 - **DNS:** it writes `resolv.conf` from the active WAN. `routerd` and the system resolver follow it.
-- **Time:** it syncs the clock with SNTP. It also restores the last known time at boot, because
-  the board has no RTC.
+- **Time:** it syncs the clock with SNTP. The board has no RTC, so wand saves the time every 5
+  minutes, not just at each hourly sync: power cuts are the usual shutdown here. It also sets the mtime
+  of systemd's epoch file (`epoch_file`, default `/var/lib/systemd/timesync/clock`). PID 1 (systemd
+  257) moves the clock forward to that time first thing at boot, before any unit or timer runs.
+  Before this change the file was frozen, because timesyncd is off, so on 2026-12-16 the board booted
+  with a 2-day-old clock until wand started. Unsynced, wand only moves either file forward.
+  The epoch file must exist and belong to root (`deploy harden`); otherwise wand logs one warning and
+  keeps working.
+- **Service watchdog:** with `WatchdogSec=` in the unit (wand.service: 30 s), wand sends
+  `WATCHDOG=1` to systemd from its main event loop (crate `sdnotify`), so a hung loop gets wand
+  restarted. Without `$WATCHDOG_USEC` it sends nothing.
 
 It never touches an interface that is not configured as a WAN. The config validation refuses
 `wlan*` and `lo`; `wlan0` is apd's.
@@ -63,7 +72,8 @@ With `[ipv6]` in wan.toml (absent: IPv4 only), for every WAN that does not set `
 |---|---|
 | `/run/wand/resolv.conf` | what `/etc/resolv.conf` should link to |
 | `/run/wand/state.json` | what `wand status` reads |
-| `/var/lib/wand/clock` | the last synced time |
+| `/var/lib/wand/clock` | the last known time (every 5 min, and at stop) |
+| `/var/lib/systemd/timesync/clock` | empty; its mtime is where PID 1 starts the clock at boot |
 | `/var/lib/wand/<wan>.lease` | the last address, asked for again at the next start |
 
 **Build:** `cargo zigbuild -p wand --release --target aarch64-unknown-linux-gnu.2.36`

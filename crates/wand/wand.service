@@ -15,6 +15,10 @@ ExecStartPre=/usr/local/bin/wand --check-config /etc/rustino/wan.toml
 ExecStart=/usr/local/bin/wand --config /etc/rustino/wan.toml
 Restart=on-failure
 RestartSec=2
+# The service watchdog: the daemon pings systemd every 15 s from its main loop; a hung (not
+# crashed) daemon is killed after 30 s without a ping and restarted (Restart=on-failure).
+WatchdogSec=30s
+NotifyAccess=main
 TimeoutStopSec=10
 
 # Root, but only with what it needs: netlink address/route changes and set-link-up (NET_ADMIN),
@@ -47,6 +51,9 @@ ProtectKernelTunables=yes
 # the board: `journalctl -u wand | grep "IPv6 sysctls"` must show nothing (else drop
 # ProtectKernelTunables=yes).
 ReadWritePaths=-/proc/sys/net/ipv6/conf
+# The boot epoch file: wand sets its mtime every 5 min, and PID 1 starts the clock there at the next
+# boot (no RTC). `deploy harden` makes the file root's (it belongs to the unused timesyncd).
+ReadWritePaths=-/var/lib/systemd/timesync
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

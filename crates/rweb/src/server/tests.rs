@@ -246,13 +246,14 @@ fn policy_fixture(app: &App) {
     let fw = std::fs::read_to_string(&app.cfg.files.firewall).unwrap();
     std::fs::write(
         &app.cfg.files.firewall,
-        format!("{fw}[access]\nenabled = true\nmode = \"block\"\nblock = [\"02:00:00:00:00:b1\"]\nallow = [\"02:00:00:00:00:99\"]\n[[profile]]\nname = \"kids\"\nmacs = [\"02:00:00:00:00:10\"]\n[[ipmac]]\nip = \"10.42.0.70\"\nmac = \"02:00:00:00:00:70\"\n"),
+        format!("{fw}[access]\nenabled = true\nmode = \"block\"\nblock = [\"02:00:00:00:00:b1\"]\nallow = [\"02:00:00:00:00:99\"]\n[[profile]]\nname = \"kids\"\nmacs = [\"02:00:00:00:00:10\"]\n[[ipmac]]\nip = \"10.42.0.70\"\nmac = \"02:00:00:00:00:70\"\n[server]\nenabled = false\nhosts = [\"10.55.0.0/24\"]\nallow = [\"02:00:00:00:00:e1\"]\n"),
     )
     .unwrap();
     let rd = std::fs::read_to_string(&app.cfg.files.routerd).unwrap();
     std::fs::write(&app.cfg.files.ap, "country = \"IN\"\nssid = \"ardn5\"\n[guest]\nenabled = true\nssid = \"ardn5-guest\"\n[[schedule]]\nnetworks = [\"guest\"]\ndays = [\"sat\"]\noff = \"01:00\"\non = \"07:00\"\n").unwrap();
     std::fs::write(&app.cfg.files.led, "# ledd\nbrightness = 7\nsocket = \"/var/run/arduino-router.sock\"\n").unwrap();
-    std::fs::write(&app.cfg.files.routerd, format!("{rd}[[dhcp.static]]\nmac = \"02:00:00:00:00:d1\"\nip = \"10.42.0.40\"\n[[route]]\ndest = \"192.168.60.0/24\"\ngateway = \"10.42.0.20\"\n")).unwrap();
+    // [[dns.host]] as on the live router since 2026-12-16 (server.lan): page edits keep it
+    std::fs::write(&app.cfg.files.routerd, format!("{rd}[[dhcp.static]]\nmac = \"02:00:00:00:00:d1\"\nip = \"10.42.0.40\"\n[[route]]\ndest = \"192.168.60.0/24\"\ngateway = \"10.42.0.20\"\n[[dns.host]]\nname = \"server\"\nip = \"10.55.0.1\"\n")).unwrap();
     std::fs::write(
         &app.cfg.status.routerd,
         format!(r#"{{"version":1,"updated":{},"leases":[{{"lan":"lan","ip":"10.42.0.9","mac":"02:00:00:00:00:99","hostname":"admin-laptop","expires_in":3000}},{{"lan":"lan","ip":"10.42.0.105","mac":"02:00:00:00:00:a5","hostname":"phone","expires_in":3000}}]}}"#, now_unix()),
@@ -286,6 +287,10 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
             ("/ipmac/remove", "ip=10.42.0.70", "/ipmac?queued=1", "ip=10.42.0.99"),
             ("/ipmac/import", "", "/ipmac?queued=1", ""),
             ("/dmz/save", "enabled=1&host=10.42.0.60", "/dmz?queued=1", "enabled=1&host=10.43.0.60"),
+            ("/server-access/mode", "enabled=1", "/server-access?queued=1", "enabled=0"),
+            ("/server-access/add", "device=02:00:00:00:00:a6", "/server-access?queued=1", "mac=02:00:00:00:00:e1"),
+            ("/server-access/remove", "mac=02:00:00:00:00:e1", "/server-access?queued=1", "mac=02:00:00:00:00:e9"),
+            ("/server-access/hosts", "hosts=10.55.0.0%2F24%2C+128.0.88.26", "/server-access?queued=1", "hosts=10.42.0.0%2F16"),
             ("/reservations/add", "mac=02:00:00:00:00:a5&ip=10.42.0.51&name=tv", "/reservations?queued=1", "mac=02:00:00:00:00:a5&ip=10.42.0.1"),
             ("/reservations/remove", "mac=02:00:00:00:00:d1", "/reservations?queued=1", "mac=02:00:00:00:00:d9"),
             ("/routes/add", "dest=192.168.50.0/24&gateway=10.42.0.20&metric=50", "/routes?queued=1", "dest=0.0.0.0/0&gateway=10.42.0.20"),
@@ -314,6 +319,7 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
             ("/dns/adblock", "lan=1&guest=1", "/changes?queued=1", "lan=1"),
             ("/dns/lists", "allow=good.example.com&deny=ads.example.net", "/changes?queued=1", "deny=%3Cscript%3E"),
             ("/system/reboot", "confirm=yes", "/changes?queued=1", "confirm=no"),
+            ("/system/poweroff", "confirm=shut+down", "/changes?queued=1", "confirm=yes"),
             ("/telegram/allow", "chat_id=7770007", "/telegram?queued=1", "chat_id=5550001"),
             ("/telegram/add", "chat_id=-1001234567890", "/telegram?queued=1", "chat_id=0"),
             ("/telegram/remove", "chat_id=-1009", "/telegram?queued=1", "chat_id=5550001"),

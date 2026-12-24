@@ -1329,7 +1329,16 @@ pub fn run(cfg: Config) -> ExitCode {
     let state_path = state_path_buf.as_path();
     let mut last_write = Instant::now() - Duration::from_secs(60);
     let mut last6 = Instant::now();
+    // systemd's service watchdog (`WatchdogSec=`): pinged from this loop only, so a hung event
+    // loop (the WAN no longer handled) stops the pings and systemd restarts wand
+    let mut dog = sdnotify::Watchdog::from_env();
+    if let Some(w) = &dog {
+        info!("service watchdog: pinging systemd every {:.0} s", w.every().as_secs_f64());
+    }
     while !term.load(Ordering::Relaxed) {
+        if let Some(e) = dog.as_mut().and_then(sdnotify::Watchdog::ping) {
+            warn!("service watchdog: cannot reach systemd: {e}");
+        }
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(ev) => d.handle(ev),
             Err(RecvTimeoutError::Timeout) => {}
@@ -1388,8 +1397,8 @@ pub fn run(cfg: Config) -> ExitCode {
         let held = d.wans.iter().any(|w| w.v6.binding.is_some());
         d.reconcile6_prune(held);
     }
-    if d.cfg.time.enabled && d.time.synced {
-        let _ = super::clock::save(&d.cfg.time.clock_file);
+    if d.cfg.time.enabled {
+        super::workers::keep_clock(&d.cfg.time, d.time.synced);
     }
     let _ = std::fs::remove_file(state_path);
     ExitCode::SUCCESS

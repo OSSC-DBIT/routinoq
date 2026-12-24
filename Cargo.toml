@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rtime", "crates/unoq-proto", "crates/unoq-agent", "crates/routerd", "crates/netbench", "crates/nl80211", "crates/wifictl", "crates/apd", "crates/bootprof", "crates/pkgplan", "crates/rfw", "crates/wand", "crates/rweb", "crates/wgd", "crates/rrouter", "crates/mdnsd", "crates/alertd", "crates/botd", "crates/sqmd", "crates/upnpd", "crates/ledd", "crates/ddnsd"]
+members = ["crates/rtime", "crates/unoq-proto", "crates/unoq-agent", "crates/routerd", "crates/netbench", "crates/nl80211", "crates/wifictl", "crates/apd", "crates/bootprof", "crates/pkgplan", "crates/rfw", "crates/wand", "crates/rweb", "crates/wgd", "crates/rrouter", "crates/mdnsd", "crates/alertd", "crates/botd", "crates/sqmd", "crates/upnpd", "crates/ledd", "crates/ddnsd", "crates/sdnotify"]
 # crates/unoq-fw (Embassy firmware, thumbv8m.main-none-eabihf) will live outside the default
 # members: it builds for a different target with its own .cargo/config.toml and memory.x.
 exclude = ["crates/unoq-fw"]

@@ -1,0 +1,60 @@
+2026-12-16 reliability pass and server access: what was deployed and measured on the board (OSSC, UNO Q)
+Board WAN during all of this: the Mac's Internet Sharing (usb0 192.168.2.24, gw 192.168.2.1).
+
+== Unit tests and lint (Mac)
+cargo test --workspace --no-fail-fast            1030 passed, 0 failed (final, twice in a row)
+cargo clippy --workspace --all-targets -D warnings   clean (Mac and aarch64-unknown-linux-gnu)
+
+== Namespace suites on the board's kernel (unprivileged, ~/bin/rel-20261216 and ~/bin/rel-20261216b)
+wand unit tests (Linux-only included)            82/82
+wand-netns-test.sh                               19/19 (3 new: clock files at stop)
+rfw-netns-test.sh                                20/20
+rfw-devices-netns-test.sh                        79/79 (19 new: server access); 82/82 after the reply fix below
+  server: kid -> server:8080 refused, refused at once (33 ms, TCP reset)
+  server: adult's open connection was cut ("Connection reset by peer") when taken off the list
+router-netns-test.sh                             27/27 (new: server.lan -> 10.55.0.1); 33/33 with the service watchdog checks
+rweb-netns-test.sh                               0 failures (the suite has no Server access check yet)
+
+== deploy harden (22:15 IST, all 6 items), harden-commit 22:18
+watchdog:   RuntimeWatchdogUSec=20s RebootWatchdogUSec=30s; committed (/etc); qcom_wdt active timeout 20 s
+panic:      kernel.panic=10 (file: present)
+restarts:   drop-in on 9 of 9 units; wand StartLimitIntervalUSec=0
+fstab:      defaults,nofail,x-systemd.device-timeout=15s for /home/arduino
+boot clock: root-owned, kept current by wand
+apt-daily.timer, apt-daily-upgrade.timer: disabled
+
+== deploy wand (22:16 IST)
+online via server after 200 ms; time: synced with pool.ntp.org, offset +38.1 ms (2 s after start)
+/var/lib/systemd/timesync/clock and /var/lib/wand/clock: root, 22:16:02
+
+== Reboot test (systemctl reboot at 22:33:31 IST)
+boot epoch file before: 22:31:01 (saved every 5 min) -> wand saved again at stop
+first journal line of the new boot: 2026-12-16T22:33:34+05:30 (previous boots started at 2026-12-14 20:45:27)
+wand: time synced, offset +15476.9 ms, clock stepped (the time the board was down)
+systemd-analyze: 4.483s (firmware) + 1.380s (loader) + 3.765s (kernel) + 12.988s (userspace) = 22.618s
+systemctl --failed: none; NRestarts 0 for wand apd routerd rweb mdnsd ledd sqmd wgd rfw alertd botd
+/home/arduino mounted (rw); no "keeping the saved time" warning; no timer ran at the clock step
+
+== rfw server-access version (22:35 IST, deploy firewall + firewall-commit from a new session)
+ruleset from the live /etc/rustino/firewall.toml, old vs new binary: IDENTICAL (231 lines)
+
+== routerd [[dns.host]] version (22:36 IST, deploy routerd; ActiveEnterTimestamp 22:35:58)
+/etc/routerd.toml + [[dns.host]] name = "server", ip = "10.55.0.1" (previous: /etc/routerd.toml.pre-server-20261216)
+server.lan: NOERROR 10.55.0.1 (0.5 ms); router.lan: NOERROR 10.42.0.1; example.com: NOERROR (81.6 ms)
+
+== Found after the rfw deploy (advisor review), fixed and retested, NOT deployed
+server access first rejected replies from an unlisted device to a connection the server opened (port forward,
+DMZ, UPnP): new check "server -> DMZ adult:8888 (adult unlisted) answers" FAILED with the deployed rule, passes
+with `ct direction original` on the jump (rfw-devices 82/82). The deployed rfw has the old rule, inert while
+firewall.toml has no [server]: redeploy rfw before switching Server access on.
+
+== Service watchdog (sdnotify; not deployed): router suite with a fake $NOTIFY_SOCKET, WATCHDOG_USEC=2 s
+wand pings every 1 s (4 in 4 s); routerd 4 in 4 s; none while routerd is SIGSTOPped; DNS answers after SIGCONT.
+Not yet tested under systemd itself: `deploy wand`/`deploy routerd` now wait one watchdog timeout + 5 s and
+roll back if the process was restarted.
+
+== Measured, read-only (optimisation): AP up 17.0 s after power-on, bounded by wlan0 appearing (11.8 s into
+userspace: Wi-Fi firmware); every Rust daemon starts in < 0.5 s; RAM used 290 MB of 3.6 GB; Rust daemons < 6 MB RSS.
+
+== Not deployed (morning): rweb (Server access page, Shut down card), the server's ufw rule.
+== Not tested yet: a power cut; a real shut down.

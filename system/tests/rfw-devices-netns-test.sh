@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rfw-devices-netns-test: access control, parental-control schedules, DMZ and IP-MAC binding of
+# rfw-devices-netns-test: access control, parental-control schedules, DMZ, IP-MAC binding and server access of
 # rfw against the real kernel, WITHOUT root and without touching the board's network: everything
 # runs in throwaway user + network + pid namespaces (like rfw-netns-test.sh).
 #
@@ -9,7 +9,7 @@
 #   kid   10.42.0.105 02:00:00:00:00:a5 ┐
 #   adult 10.42.0.106 02:00:00:00:00:a6 ┴ bridge "wlan0" 10.42.0.1 ┐
 #   guest 10.43.0.150 02:00:00:00:00:b0 -- wlan0g 10.43.0.1        ├ router (rfw)
-#   wan   10.55.0.1 (+ "internet" 203.0.113.1) -- usb0 10.55.0.23  ┘
+#   wan   10.55.0.1 (+ "internet" 203.0.113.1, + the server's 172.17.0.1) -- usb0 10.55.0.23  ┘
 # The clock cannot be set in a user namespace, so the schedules are built around the real time:
 # a window that contains "now" (local time of the zone in the config) and windows that do not,
 # in a zone whose local weekday differs from the UTC weekday right now.
@@ -55,7 +55,7 @@ ip addr add 10.43.0.1/24 dev wlan0g;  ip link set wlan0g up
 ip addr add 10.55.0.23/24 dev usb0;   ip link set usb0 up
 ip route add default via 10.55.0.1 dev usb0
 in_ns "$NS_gst" sh -c 'ip link set lo up; ip link set gst0 address 02:00:00:00:00:b0; ip addr add 10.43.0.150/24 dev gst0; ip link set gst0 up; ip route add default via 10.43.0.1'
-in_ns "$NS_wan" sh -c 'ip link set lo up; ip addr add 10.55.0.1/24 dev wan0; ip link set wan0 up; ip addr add 203.0.113.1/32 dev lo; ip route add 10.42.0.0/15 via 10.55.0.23'
+in_ns "$NS_wan" sh -c 'ip link set lo up; ip addr add 10.55.0.1/24 dev wan0; ip link set wan0 up; ip addr add 203.0.113.1/32 dev lo; ip addr add 172.17.0.1/32 dev lo; ip route add 10.42.0.0/15 via 10.55.0.23'
 sysctl -q -w net.ipv4.ip_forward=1
 
 # services: the "internet" web server, router services (dns 53/tcp, ssh 22), a DMZ service on adult,
@@ -65,6 +65,8 @@ socat -u TCP-LISTEN:53,bind=0.0.0.0,reuseaddr,fork OPEN:/dev/null & PIDS+=("$!")
 socat -u TCP-LISTEN:22,bind=0.0.0.0,reuseaddr,fork OPEN:/dev/null & PIDS+=("$!")
 in_ns "$NS_adult" socat -u TCP-LISTEN:8888,bind=10.42.0.106,reuseaddr,fork SYSTEM:"echo dmz \$SOCAT_PEERADDR >> $TMP/dmz.log" & PIDS+=("$!")
 socat -u UDP-RECVFROM:9999,bind=10.42.0.1,reuseaddr,fork SYSTEM:"echo \$SOCAT_PEERADDR >> $TMP/udp.log" & PIDS+=("$!")
+# the upstream "server": a service on its link address and on a Docker-bridge-like address
+in_ns "$NS_wan" socat -u TCP-LISTEN:8080,reuseaddr,fork OPEN:/dev/null & PIDS+=("$!")
 in_ns "$NS_wan" socat -u UDP-RECVFROM:9998,bind=203.0.113.1,reuseaddr,fork SYSTEM:"echo got >> $TMP/inet-udp.log" & PIDS+=("$!")
 sleep 0.5
 
@@ -166,8 +168,40 @@ ok_if "binding: spoofed 10.42.0.105 to the internet dropped too" "! grep -q got 
 ok_if "binding: adult's own address to the internet passes" "grep -q got $TMP/inet-udp.log"
 check "binding: kid -> internet"            0 ping1 "$NS_kid" 203.0.113.1
 
+# --- server access ------------------------------------------------------------------------------------
+check "no server access: kid -> server:8080"     0 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080"
+check "no server access: guest -> server:8080"   0 in_ns "$NS_gst" bash -c "$TCPF; tcp 10.55.0.1 8080"
+SRV=$'[server]\nhosts = ["10.55.0.0/24", "172.16.0.0/12"]\nallow = ["02:00:00:00:00:a6"]'
+check "server access (adult only) loads"        0 apply "$SRV"
+check "server: adult -> server:8080"             0 in_ns "$NS_adult" bash -c "$TCPF; tcp 10.55.0.1 8080"
+check "server: adult -> server 172.17.0.1:8080"  0 in_ns "$NS_adult" bash -c "$TCPF; tcp 172.17.0.1 8080"
+check "server: kid -> server:8080"               1 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080"
+check "server: kid -> server 172.17.0.1:8080"    1 in_ns "$NS_kid" bash -c "$TCPF; tcp 172.17.0.1 8080"
+check "server: kid -> server ping"               1 ping1 "$NS_kid" 10.55.0.1
+check "server: guest -> server:8080"             1 in_ns "$NS_gst" bash -c "$TCPF; tcp 10.55.0.1 8080"
+check "server: kid -> internet unaffected"       0 in_ns "$NS_kid" bash -c "$TCPF; tcp 203.0.113.1 80"
+check "server: guest -> internet unaffected"     0 ping1 "$NS_gst" 203.0.113.1
+check "server: kid -> router unaffected"         0 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.42.0.1 53"
+# refused at once (TCP reset), not left to time out
+t0=$(date +%s%N); in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080" >/dev/null 2>&1; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+ok_if "server: kid is refused at once (${ms} ms)" "[ $ms -lt 1000 ]"
+# an open connection ends when the device is taken off the list
+in_ns "$NS_adult" sh -c "while sleep 0.3; do echo x; done | timeout 30 socat -u - TCP:10.55.0.1:8080" & HOLD=$!; PIDS+=("$HOLD"); sleep 1
+ok_if "server: adult holds a connection" "kill -0 $HOLD 2>/dev/null"
+check "server access with nobody allowed loads" 0 apply $'[server]\nhosts = ["10.55.0.0/24", "172.16.0.0/12"]'
+sleep 3
+ok_if "server: adult's open connection was cut" "! kill -0 $HOLD 2>/dev/null"
+check "server: adult -> server:8080 now refused" 1 in_ns "$NS_adult" bash -c "$TCPF; tcp 10.55.0.1 8080"
+# the server may still open connections to an unlisted device through a port forward or the DMZ: its
+# replies must pass (only connections a device opens are limited)
+check "server access (kid only) + DMZ to adult loads" 0 apply $'[server]\nhosts = ["10.55.0.0/24", "172.16.0.0/12"]\nallow = ["02:00:00:00:00:a5"]\n[dmz]\nenabled = true\nhost = "10.42.0.106"'
+check "server -> DMZ adult:8888 (adult unlisted) answers" 0 in_ns "$NS_wan" bash -c "$TCPF; tcp 10.55.0.23 8888"
+check "...but adult -> server:8080 still refused"   1 in_ns "$NS_adult" bash -c "$TCPF; tcp 10.55.0.1 8080"
+check "server access off (list kept) loads"    0 apply $'[server]\nenabled = false\nhosts = ["10.55.0.0/24"]\nallow = ["02:00:00:00:00:a6"]'
+check "server off: kid -> server:8080"          0 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080"
+
 # --- everything at once, loaded by nft as one transaction ---------------------------------------------
-check "all tables together load" 0 apply "$(printf '[access]\nblock = ["02:00:00:00:00:99"]\n%s\n[[ipmac]]\nip = "10.42.0.106"\nmac = "02:00:00:00:00:a6"\n[dmz]\nenabled = true\nhost = "10.42.0.106"\n' "$(prof "[[profile.allow]]
+check "all tables together load" 0 apply "$(printf '[access]\nblock = ["02:00:00:00:00:99"]\n%s\n[[ipmac]]\nip = "10.42.0.106"\nmac = "02:00:00:00:00:a6"\n[dmz]\nenabled = true\nhost = "10.42.0.106"\n[server]\nhosts = ["10.55.0.0/24"]\nallow = ["02:00:00:00:00:a6"]\n' "$(prof "[[profile.allow]]
 $(win Asia/Kolkata -60 60)")")"
 check "together: kid online in its window" 0 ping1 "$NS_kid" 203.0.113.1
 echo "      $(nft list table inet rustino | grep -c .) lines in table inet rustino"

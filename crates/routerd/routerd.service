@@ -19,6 +19,10 @@ ExecStart=/usr/local/bin/routerd --config /etc/routerd.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=2
+# The service watchdog: the daemon pings systemd every 15 s from its main loop; a hung (not
+# crashed) daemon is killed after 30 s without a ping and restarted (Restart=on-failure).
+WatchdogSec=30s
+NotifyAccess=main
 
 # Identity and state: a transient user; leases (and the blocklists a separate timer downloads
 # into /var/lib/routerd/blocklists) live in /var/lib/routerd ($STATE_DIRECTORY).

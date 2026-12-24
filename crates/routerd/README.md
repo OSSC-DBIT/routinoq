@@ -30,6 +30,11 @@ appears, and rebinds when an interface is removed or recreated.
 
 **DNS** (UDP and TCP on each LAN address, port 53; IP_FREEBIND, so a LAN address may appear later):
 - **Local answers:** `router.lan`, `<client>.lan`, PTR records inside the LAN, and `localhost`.
+- **Service watchdog:** with `WatchdogSec=` in the unit (routerd.service: 30 s), a task on routerd's
+  single-threaded runtime sends `WATCHDOG=1` to systemd (crate `sdnotify`); anything that blocks the
+  runtime stops it, and systemd restarts routerd.
+- **Fixed names:** `[[dns.host]]` (`name = "server"`, `ip = "10.55.0.1"`) answers `server.lan` (and
+  `server`) with an address outside the LANs, on every LAN, with its PTR record: the upstream server.
 - **One view per LAN:** a query is answered from the LAN it arrived on. `router.lan` is that LAN's router address, and only that LAN's clients resolve: guest clients never see main-LAN names and vice versa.
 - **Never sent upstream:** single-label A/AAAA names and reverse lookups for private ranges. These get NXDOMAIN, like dnsmasq's `domain-needed` and `bogus-priv`.
 - **Negative answers** carry an SOA for negative caching.

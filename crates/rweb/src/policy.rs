@@ -20,6 +20,11 @@ pub const MAX_IPMAC: usize = 128;
 pub const MAX_STATICS: usize = 128;
 pub const MAX_ROUTES: usize = 32;
 pub const MAX_DNS_LIST: usize = 1000;
+pub const MAX_SERVER_HOSTS: usize = 16;
+/// The server's addresses when the page first writes `[server]`: the USB link (10.55.0.0/24) and
+/// the private ranges Docker uses for its networks. The server's other addresses (its college
+/// address) are added on the page: Docker publishes ports on every address a host has.
+pub const DEFAULT_SERVER_HOSTS: [&str; 3] = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16"];
 /// routerd's fixed content categories (lists downloaded by `deploy blocklists`).
 pub const CATEGORIES: [(&str, &str); 4] = [("adult", "Adult content"), ("gambling", "Gambling"), ("social", "Social networks"), ("fakenews", "Fake news")];
 
@@ -76,7 +81,7 @@ pub fn windows(specs: &[WindowSpec]) -> Result<Vec<rtime::Window>, String> {
 }
 
 /// An IPv4 subnet from a CIDR string.
-fn net_of(cidr: &str) -> Option<(Ipv4Addr, u8)> {
+pub fn net_of(cidr: &str) -> Option<(Ipv4Addr, u8)> {
     let (a, p) = cidr.split_once('/')?;
     let ip: Ipv4Addr = a.parse().ok()?;
     let p: u8 = p.parse().ok().filter(|p| *p <= 32)?;
@@ -290,6 +295,88 @@ pub fn ipmac(fw: &DocumentMut) -> Vec<IpMacConf> {
         .iter()
         .filter_map(|t| Some(IpMacConf { ip: str_of(t, "ip")?.to_string(), mac: str_of(t, "mac")?.to_string(), name: str_of(t, "name").map(str::to_string) }))
         .collect()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServerConf {
+    pub present: bool,
+    pub enabled: bool,
+    pub hosts: Vec<String>,
+    pub allow: Vec<String>,
+}
+
+impl ServerConf {
+    pub fn on(&self) -> bool {
+        self.present && self.enabled
+    }
+}
+
+pub fn server(fw: &DocumentMut) -> ServerConf {
+    let Some(t) = fw.as_table().get("server").and_then(Item::as_table) else { return ServerConf::default() };
+    ServerConf { present: true, enabled: t.get("enabled").and_then(Item::as_bool).unwrap_or(true), hosts: strs(t, "hosts"), allow: strs(t, "allow") }
+}
+
+/// The IPv4 subnets of the router's own zones (not the upstream ones): server addresses must
+/// not overlap them.
+fn inside_nets(fw: &DocumentMut) -> Vec<(String, (Ipv4Addr, u8))> {
+    aot(fw, &["zone"])
+        .iter()
+        .filter(|z| !z.get("masq").and_then(Item::as_bool).unwrap_or(false) && !z.get("masq6").and_then(Item::as_bool).unwrap_or(false))
+        .flat_map(|z| {
+            let name = str_of(z, "name").unwrap_or("?").to_string();
+            strs(z, "subnets").into_iter().filter_map(move |c| net_of(&c).map(|n| (name.clone(), n)))
+        })
+        .collect()
+}
+
+/// The server's addresses as typed (one per line or comma): IPv4 hosts or prefixes behind the
+/// WAN, normalised ("10.55.0.7/24" -> "10.55.0.0/24", "/32" dropped), like rfw checks them.
+pub fn server_hosts(fw: &DocumentMut, list: &[String]) -> Result<Vec<String>, String> {
+    server_hosts_in(&inside_nets(fw), list)
+}
+
+/// `server_hosts` against the given internal networks (zone name, subnet).
+pub fn server_hosts_in(inside: &[(String, (Ipv4Addr, u8))], list: &[String]) -> Result<Vec<String>, String> {
+    // two prefixes overlap when the shorter one contains the other's network address
+    let overlap = |a: (Ipv4Addr, u8), b: (Ipv4Addr, u8)| {
+        let p = a.1.min(b.1);
+        let mask = if p == 0 { 0 } else { u32::MAX << (32 - u32::from(p)) };
+        u32::from(a.0) & mask == u32::from(b.0) & mask
+    };
+    let mut out: Vec<(String, (Ipv4Addr, u8))> = Vec::new();
+    for h in list.iter().map(|h| h.trim()).filter(|h| !h.is_empty()) {
+        let n = if h.contains('/') { net_of(h) } else { h.parse::<Ipv4Addr>().ok().map(|ip| (ip, 32)) }.ok_or_else(|| format!("{h:?} is not an IPv4 address or prefix"))?;
+        if n.1 < 8 {
+            return Err(format!("{h}: too wide (at least a /8)"));
+        }
+        if let Some((z, _)) = inside.iter().find(|(_, z)| overlap(n, *z)) {
+            return Err(format!("{h} overlaps the router's {z} network: only addresses behind the WAN"));
+        }
+        let text = if n.1 == 32 { n.0.to_string() } else { format!("{}/{}", n.0, n.1) };
+        if let Some((o, _)) = out.iter().find(|(_, o)| overlap(n, *o)) {
+            return Err(format!("{text} overlaps {o}"));
+        }
+        out.push((text, n));
+    }
+    if out.is_empty() {
+        return Err("list at least one address of the server".into());
+    }
+    if out.len() > MAX_SERVER_HOSTS {
+        return Err(format!("at most {MAX_SERVER_HOSTS} addresses"));
+    }
+    Ok(out.into_iter().map(|(t, _)| t).collect())
+}
+
+/// `[server]`, created (off, with the default addresses) when absent.
+fn server_table(d: &mut DocumentMut) -> Result<&mut Table, String> {
+    let fresh = !d.as_table().contains_key("server");
+    let t = d.as_table_mut().entry("server").or_insert(Item::Table(Table::new())).as_table_mut().ok_or("server is not a table")?;
+    if fresh {
+        t.insert("enabled", val(false));
+        t.insert("hosts", str_array(&DEFAULT_SERVER_HOSTS.map(String::from)));
+        t.insert("allow", Item::Value(Value::Array(Array::new())));
+    }
+    Ok(t)
 }
 
 /// (enabled, host)
@@ -694,6 +781,46 @@ pub fn plan(fw: Option<&str>, rd: Option<&str>, change: &Change) -> Result<Plan,
             }
             if *enabled { format!("DMZ on: {} gets all unsolicited WAN traffic", h.map(|x| x.to_string()).unwrap_or_default()) } else { "DMZ off".into() }
         }
+        Change::ServerAdd { mac: m } => {
+            let m = mac(m)?;
+            let d = f.as_mut().ok_or("no firewall")?;
+            if server(d).allow.contains(&m) {
+                return Err(format!("{m} may reach the server already"));
+            }
+            let a = list_mut(server_table(d)?, "allow")?;
+            if a.len() >= MAX_ACCESS {
+                return Err(format!("at most {MAX_ACCESS} devices"));
+            }
+            a.push(m.as_str());
+            format!("Server access: {m} may reach the server")
+        }
+        Change::ServerRemove { mac: m } => {
+            let m = mac(m)?;
+            let d = f.as_mut().ok_or("no firewall")?;
+            if !server(d).allow.contains(&m) {
+                return Err(format!("{m} is not on the server list"));
+            }
+            remove_from(list_mut(server_table(d)?, "allow")?, &m);
+            format!("Server access: {m} taken off the server list")
+        }
+        Change::ServerMode { enabled } => {
+            let d = f.as_mut().ok_or("no firewall")?;
+            let cur = server(d);
+            if cur.on() == *enabled {
+                return Err(if *enabled { "server access is already on".into() } else { "server access is already off".into() });
+            }
+            edit::set_value_in(server_table(d)?, "enabled", Value::from(*enabled));
+            if *enabled { format!("Server access on: only the {} listed device(s) reach the server", cur.allow.len()) } else { "Server access off: every device reaches the server".into() }
+        }
+        Change::ServerHosts { hosts } => {
+            let d = f.as_mut().ok_or("no firewall")?;
+            let list = server_hosts(d, hosts)?;
+            if server(d).hosts == list {
+                return Err("those are the server's addresses already".into());
+            }
+            server_table(d)?.insert("hosts", str_array(&list));
+            format!("Server access: the server's addresses are {}", list.join(", "))
+        }
         Change::StaticAdd { mac: m, ip, name } => {
             let m = mac(m)?;
             let d = r.as_mut().ok_or("no routerd")?;
@@ -880,6 +1007,38 @@ mod tests {
 
     fn fw_after(fw: &str, c: Change) -> String {
         p(fw, RD, c).unwrap().firewall.unwrap()
+    }
+
+    #[test]
+    fn server_access() {
+        // the first change writes [server], off, with the default addresses
+        let a = fw_after(FW, Change::ServerAdd { mac: "02:00:00:00:00:E1".into() });
+        assert!(a.contains("[server]\nenabled = false\nhosts = [\"10.55.0.0/24\", \"172.16.0.0/12\", \"192.168.0.0/16\"]\nallow = [\"02:00:00:00:00:e1\"]"), "{a}");
+        assert!(p(&a, RD, Change::ServerAdd { mac: "02:00:00:00:00:e1".into() }).unwrap_err().contains("already"));
+        let on = fw_after(&a, Change::ServerMode { enabled: true });
+        assert!(on.contains("[server]\nenabled = true"), "{on}");
+        assert!(p(&on, RD, Change::ServerMode { enabled: true }).unwrap_err().contains("already on"));
+        assert!(p(FW, RD, Change::ServerMode { enabled: false }).unwrap_err().contains("already off"));
+        // on with nobody listed is allowed: nobody reaches the server then
+        assert!(fw_after(FW, Change::ServerMode { enabled: true }).contains("enabled = true\nhosts = [") );
+        let gone = fw_after(&on, Change::ServerRemove { mac: "02:00:00:00:00:e1".into() });
+        assert!(gone.contains("allow = []"), "{gone}");
+        assert!(p(&gone, RD, Change::ServerRemove { mac: "02:00:00:00:00:e1".into() }).unwrap_err().contains("not on"));
+        // addresses: normalised, behind the WAN only
+        let h = fw_after(&on, Change::ServerHosts { hosts: vec!["10.55.0.9/24".into(), " 128.0.88.26 ".into(), "172.16.0.0/12".into()] });
+        assert!(h.contains("hosts = [\"10.55.0.0/24\", \"128.0.88.26\", \"172.16.0.0/12\"]"), "{h}");
+        for (bad, why) in [
+            (vec!["10.42.0.0/16"], "overlaps the router's lan"),
+            (vec!["10.43.0.9"], "overlaps the router's guest"),
+            (vec!["0.0.0.0/0"], "too wide"),
+            (vec!["172.16.0.0/12", "172.17.0.1"], "overlaps 172.16.0.0/12"),
+            (vec!["server"], "not an IPv4"),
+            (vec![], "at least one"),
+        ] {
+            let e = p(&on, RD, Change::ServerHosts { hosts: bad.iter().map(|s| s.to_string()).collect() }).unwrap_err();
+            assert!(e.contains(why), "{bad:?}: {e}");
+        }
+        assert_eq!(p(FW, RD, Change::ServerAdd { mac: "02:00:00:00:00:05".into() }).unwrap().routerd, None);
     }
 
     #[test]

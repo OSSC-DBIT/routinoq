@@ -228,6 +228,32 @@ How it is enforced:
   forward line `ct status dnat jump accept_to_lan` lets it in. IPv4 only.
 - `flow_offloading` cannot be combined with these (offloaded flows skip the forward chain).
 
+## Server access
+
+The upstream server (the machine on the other end of the WAN link) is reachable through the NAT
+like any internet host. `[server]` limits it to chosen LAN devices:
+
+```toml
+[server]
+enabled = true                # false: kept, not enforced (the web page's "off")
+hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "128.0.88.26"]   # every address of the server
+allow = ["aa:bb:cc:dd:ee:01"] # the LAN devices that may reach it
+```
+
+- `set server_hosts` (IPv4 prefixes, interval set) and `set server_macs`; the forward base chain jumps
+  to `chain server_access` for `ip daddr @server_hosts ct direction original` **before conntrack**, so
+  a device taken off the list also loses the connections it has open. Replies to connections the
+  server opens (a port forward, the DMZ, UPnP) are not limited. Allowed: `iifname <lan interfaces> ether saddr
+  @server_macs`; everything else (other LAN devices, guests, VPN peers) is rejected.
+- List **every** address of the server: Docker publishes ports on all of a host's addresses (its
+  Docker bridges included), so a device could reach them through any of them. Prefixes must be
+  behind the WAN (no overlap with an internal zone), at least a /8, IPv4 only, not overlapping each
+  other; at most 16.
+- The server sees every allowed device as the router's WAN address (NAT). On the server, allow that
+  address on the link (ufw: `ufw allow in on <link> from 10.55.0.2`), so that services run on the
+  server itself are reachable too, not only Docker's published ports.
+- Absent or `enabled = false`: the ruleset is exactly the one without it.
+
 ## Not done (yet)
 
 - **NAT reflection** (reaching a port forward from the LAN by the WAN address).

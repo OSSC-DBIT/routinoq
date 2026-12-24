@@ -555,6 +555,74 @@ pub fn dmz(c: &Ctx) -> String {
     out
 }
 
+// ------------------------------------------------------------------ server access
+
+pub fn server_access(c: &Ctx) -> String {
+    let mut out = String::new();
+    c.head(&mut out);
+    let Some(fw) = c.fw else {
+        out.push_str(&not_installed("server", "The firewall is not installed", "Server access is part of rfw (sudo deploy firewall)."));
+        return out;
+    };
+    let sv = policy::server(fw);
+    let known = c.known();
+    let on = sv.on();
+    let state = if on { format!("On: only the {} device(s) below reach the server", sv.allow.len()) } else { "Off: every device and guest reaches the server's open ports".into() };
+    let inner = format!(
+        "{}{}{}",
+        row_html(Some("server"), "Server access", Some(&state), &if on { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }),
+        ui::switch_row("enabled", "1", "Only the listed devices", Some("Every other device, guests and VPN users get \"connection refused\" from the server"), on),
+        ui::actions(&ui::button("Save", Btn::Primary, Some("save"), false))
+    );
+    out.push_str(&note("The server is the machine this router gets its internet from (server.lan). It sees every device as the router's own address, and it cannot open connections to your devices."));
+    out.push_str(&group("Mode", &form("/server-access/mode", c.csrf, "card", &inner), Some("Every firewall change rolls back by itself unless you confirm it.")));
+    if !on && sv.allow.is_empty() {
+        if let Some(me) = &c.me {
+            out.push_str(&note(&format!("Add this device ({me}) first if you want to keep reaching the server from it.")));
+        }
+    }
+    let mut sheets = String::new();
+    let rows: Vec<(String, Vec<String>)> = sv
+        .allow
+        .iter()
+        .map(|m| {
+            let k = known.iter().find(|k| &k.mac == m);
+            let id = format!("srv-{}", m.replace(':', ""));
+            sheets.push_str(&ui::sheet(
+                &id,
+                &format!("Take {} off the server list?", c.name_of(m, &known)),
+                if on { "It can no longer reach the server; its open connections to it end." } else { "It is kept off the list for when server access is on." },
+                &form("/server-access/remove", c.csrf, "", &format!("{}{}", ui::hidden("mac", m), ui::button("Remove", Btn::Destructive, Some("trash-2"), false))),
+            ));
+            let me = c.me.as_deref() == Some(m.as_str());
+            (
+                String::new(),
+                vec![
+                    format!("<span class=\"dev\">{}<span>{}</span></span>", ui::icon(if k.is_some_and(|k| k.online) { "smartphone" } else { "laptop" }), esc(k.and_then(|k| k.name.as_deref()).unwrap_or("-"))),
+                    esc(m),
+                    esc(k.and_then(|k| k.ip.as_deref()).unwrap_or("-")),
+                    if me { badge("this device", Tone::Plain, false) } else if k.is_some_and(|k| k.online) { badge("online", Tone::Solid, true) } else { badge("offline", Tone::Line, false) },
+                    ui::sheet_link(&id, "Remove", Btn::Ghost, Some("trash-2"), true),
+                ],
+            )
+        })
+        .collect();
+    let table = if rows.is_empty() { card(&empty("server", "No devices yet", Some("With server access on and no devices, nobody reaches the server."))) } else { ui::table_html("", &["Name", "MAC", "IP", "Now", ""], &rows, true) };
+    out.push_str(&group(&format!("Devices that may reach the server ({})", sv.allow.len()), &table, None));
+    out.push_str(&sheets);
+    let lan_known: Vec<Known> = known.into_iter().filter(|k| k.lan.as_deref() != Some("guest")).collect();
+    let add = form("/server-access/add", c.csrf, "card", &format!("{}{}", device_picker(&lan_known, &sv.allow, false), ui::actions(&ui::button("Allow", Btn::Primary, Some("plus"), false))));
+    out.push_str(&group("Allow a device", &add, Some("Devices on the main network only: guests never reach the server.")));
+    let hosts = if sv.present { sv.hosts.clone() } else { policy::DEFAULT_SERVER_HOSTS.map(String::from).to_vec() };
+    let inner = format!(
+        "{}{}",
+        field("Addresses", &ui::input("text", "hosts", &hosts.join(", "), " autocomplete=\"off\" spellcheck=\"false\" autocapitalize=\"off\""), Some("Every address the server has, comma-separated: its link to this router, its Docker networks and any other address (Docker opens published ports on all of them).")),
+        ui::actions(&ui::button("Save", Btn::Secondary, Some("save"), false))
+    );
+    out.push_str(&group("The server's addresses", &form("/server-access/hosts", c.csrf, "card", &inner), None));
+    out
+}
+
 // ------------------------------------------------------------------ address reservation
 
 pub fn reservations(c: &Ctx) -> String {
@@ -792,13 +860,13 @@ mod tests {
         assert!(rt.contains("192.168.50.0/24") && rt.contains("not reported") && rt.contains("10.55.0.1") && rt.contains("action=\"/routes/add\""), "{rt}");
         // nothing installed: calm pages without forms
         let none = Ctx { fw: None, rd: None, ..ctx(&s, &fw, &rd, &tz, "tok", None) };
-        for page in [access(&none), parental(&none), ipmac(&none), dmz(&none), reservations(&none), routes(&none, &[])] {
+        for page in [access(&none), parental(&none), ipmac(&none), dmz(&none), server_access(&none), reservations(&none), routes(&none, &[])] {
             assert!(!page.contains("<form") && page.contains("class=\"empty\""), "{page}");
         }
         for h in HOSTILE {
             let s = snap(h);
             let c = ctx(&s, &fw, &rd, &tz, h, Some(h));
-            for page in [access(&c), parental(&c), profile(&c, "kids"), ipmac(&c), dmz(&c), reservations(&c), routes(&c, &k)] {
+            for page in [access(&c), parental(&c), profile(&c, "kids"), ipmac(&c), dmz(&c), server_access(&c), reservations(&c), routes(&c, &k)] {
                 assert_clean(&page, h);
             }
         }

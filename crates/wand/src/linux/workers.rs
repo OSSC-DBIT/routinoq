@@ -149,11 +149,17 @@ pub fn spawn_time<E: Send + 'static>(
         .name("wand-time".into())
         .spawn(move || {
             let mut backoff = Duration::from_secs(15);
+            let mut ever_synced = false;
+            let mut keep = KeepTimer::new(std::time::Instant::now());
             loop {
-                // wait for an uplink
+                // wait for an uplink; the time is still saved meanwhile (an offline router too
+                // must not boot further in the past after a power cut)
                 while !lock(&shared).online {
                     if !nap(Duration::from_secs(1), &term) {
                         return;
+                    }
+                    if keep.due(std::time::Instant::now()) {
+                        keep_clock(&cfg, ever_synced);
                     }
                 }
                 let mut synced = false;
@@ -168,7 +174,8 @@ pub fn spawn_time<E: Send + 'static>(
                                     break;
                                 }
                             }
-                            let _ = clock::save(&cfg.clock_file);
+                            keep_clock(&cfg, true);
+                            ever_synced = true;
                             synced = true;
                             let ev = WorkerEvent::Time {
                                 server: label,
@@ -195,10 +202,69 @@ pub fn spawn_time<E: Send + 'static>(
                     backoff = (backoff * 2).min(cfg.interval);
                     w
                 };
-                if !nap(wait, &term) {
-                    return;
+                // Save the time every few minutes, not just at each sync: power cuts are this
+                // board's usual shutdown, and the next boot starts from the last saved time.
+                let mut left = wait;
+                while !left.is_zero() {
+                    let s = left.min(Duration::from_secs(1));
+                    if !nap(s, &term) {
+                        return;
+                    }
+                    left -= s;
+                    if keep.due(std::time::Instant::now()) {
+                        keep_clock(&cfg, ever_synced);
+                    }
                 }
             }
         })?;
     Ok(())
+}
+
+/// How often the time worker records the time, online or not.
+const KEEP_EVERY: Duration = Duration::from_secs(300);
+
+/// When the time is next due to be saved (monotonic, so a clock step never skips or doubles one).
+struct KeepTimer(std::time::Instant);
+
+impl KeepTimer {
+    fn new(now: std::time::Instant) -> Self {
+        KeepTimer(now + KEEP_EVERY)
+    }
+    fn due(&mut self, now: std::time::Instant) -> bool {
+        if now < self.0 {
+            return false;
+        }
+        self.0 = now + KEEP_EVERY;
+        true
+    }
+}
+
+
+/// Record the time in the clock file and systemd's epoch file (see `clock::keep`); a failure is
+/// logged once per process, it never stops time sync.
+pub fn keep_clock(cfg: &Time, synced: bool) {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if let Err(e) = clock::keep(&cfg.clock_file, cfg.epoch_file.as_deref(), synced) {
+        if !WARNED.swap(true, Ordering::Relaxed) {
+            crate::warn!("time: keeping the saved time ({} / {}): {e}", cfg.clock_file.display(), cfg.epoch_file.as_ref().map_or("no epoch file".into(), |p| p.display().to_string()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_timer_fires_every_five_minutes_whatever_the_caller_does() {
+        let t0 = std::time::Instant::now();
+        let mut k = KeepTimer::new(t0);
+        assert!(!k.due(t0) && !k.due(t0 + Duration::from_secs(299)));
+        assert!(k.due(t0 + Duration::from_secs(300)));
+        assert!(!k.due(t0 + Duration::from_secs(301)), "not again right away");
+        // a long gap (the caller was blocked) gives one save, not a burst
+        assert!(k.due(t0 + Duration::from_secs(5000)));
+        assert!(!k.due(t0 + Duration::from_secs(5001)));
+        assert!(k.due(t0 + Duration::from_secs(5300)));
+    }
 }
