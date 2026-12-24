@@ -31,4 +31,4 @@ nl80211 = { path = "../nl80211" }
 # /dev/net/tun ioctl (TUNSETIFF) and poll(2); every unsafe block is in src/linux/sys.rs
 libc = "0.2"
 # SIGTERM/SIGINT/SIGHUP -> flags, without signal handlers of our own
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
