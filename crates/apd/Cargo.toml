@@ -11,7 +11,7 @@ rust-version.workspace = true
 nl80211 = { path = "../nl80211" }
 # /etc/rustino/ap.toml (same versions as routerd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/apd/status.json (docs/status-files.md); already in the workspace via rfw/wand/bootprof
 serde_json = "1"
 # Native AP backend (backend = "native"): WPA2-PSK crypto from RustCrypto (one digest/cipher
