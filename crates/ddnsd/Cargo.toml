@@ -21,4 +21,4 @@ ring = "0.17"
 # HTTP Basic auth for dyndns2 (same version as wgd).
 base64 = "0.22"
 # SIGTERM/SIGINT/SIGHUP -> flags (same as wgd).
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }

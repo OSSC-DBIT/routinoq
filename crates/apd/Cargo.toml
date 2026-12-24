@@ -29,4 +29,4 @@ rtime = { path = "../rtime" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # SIGTERM/SIGINT -> an AtomicBool, without unsafe signal handlers of our own
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
