@@ -160,7 +160,7 @@ impl Meter {
             if dt > 0.0 {
                 self.today = self.today.saturating_add(down);
             }
-            self.rate = (dt > 0.0 && dt <= 60.0).then(|| (down as f64 * 8.0 / dt, up as f64 * 8.0 / dt));
+            self.rate = (dt > 0.0 && dt <= 60.0).then_some((down as f64 * 8.0 / dt, up as f64 * 8.0 / dt));
         }
         self.last = Some((*t, now.clone()));
     }

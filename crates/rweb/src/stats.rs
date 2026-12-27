@@ -769,7 +769,7 @@ impl Stats {
                 let w = cur.at - p.at;
                 self.dns_rates = Some(if cur.hits >= p.hits && cur.misses >= p.misses && cur.blocked >= p.blocked {
                     let (h, m, b) = ((cur.hits - p.hits) as f64, (cur.misses - p.misses) as f64, (cur.blocked - p.blocked) as f64);
-                    DnsRates { qps: (h + m + b) / w, hit_pct: (h + m > 0.0).then(|| 100.0 * h / (h + m)), blocked_ps: b / w }
+                    DnsRates { qps: (h + m + b) / w, hit_pct: (h + m > 0.0).then_some(100.0 * h / (h + m)), blocked_ps: b / w }
                 } else {
                     DnsRates { qps: 0.0, hit_pct: None, blocked_ps: 0.0 } // routerd restarted
                 });

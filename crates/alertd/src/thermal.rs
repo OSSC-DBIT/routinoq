@@ -30,7 +30,7 @@ const MAX_MC: i64 = 200_000;
 
 pub fn parse_millicelsius(s: &str) -> Option<f64> {
     let v: i64 = s.trim().parse().ok()?;
-    (MIN_MC..=MAX_MC).contains(&v).then(|| v as f64 / 1000.0)
+    (MIN_MC..=MAX_MC).contains(&v).then_some(v as f64 / 1000.0)
 }
 
 /// All readable zones, in zone-number order (thermal_zone2 before thermal_zone10).
