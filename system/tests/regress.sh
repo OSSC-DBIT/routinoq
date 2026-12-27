@@ -18,5 +18,7 @@ run upnpd        upnpd-netns-test.sh "$D/upnpd" "$D/netbench"
 run deployvpn    deploy-vpn-test.sh "$D/deploy" "$D"
 run wgd-client   wgd-client-netns-test.sh "$D/wgd" "$D/rfw" "$D/firewall.toml.example" "$D/firewall-vpn.toml" "$D/firewall-vpnc.toml"
 run ddnsd        ddnsd-netns-test.sh "$D/ddnsd"
+run rdash        rdash-netns-test.sh "$D/rdash" "$D/rfw" "$D/firewall.toml.example" "$D/firewall-dashboard.toml"
+run deploydash   deploy-dashboard-test.sh "$D/deploy" "$D"
 echo "leftovers: $(pgrep -u "$(id -u)" -f "bin/rc3/|unshare|netbench|dnsmasq" | grep -vc "^$$\$")"
 cat /tmp/suite-*.log | grep -E "^(PASS|FAIL|SKIP)" | awk '{c[$1]++} END {printf "total: %d PASS, %d FAIL, %d SKIP\n", c["PASS"], c["FAIL"], c["SKIP"]}'

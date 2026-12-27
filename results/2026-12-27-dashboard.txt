@@ -1,0 +1,93 @@
+rdash, the dashboard for the server's monitor: tests of the build of 2026-12-27, btop look; deployed on the router the same day (last paragraph)
+
+cargo test: rdash 15 passed, 0 failed, on the final page. The whole workspace (1045 passed, 0 failed) was last run just
+  before the change from the 8-bit look to this one, which touched only crates/rdash. clippy -D warnings: clean, Mac and
+  aarch64.
+Page, simulated router: looked at in headless Chromium at 1852x1010, 1500x900, 1366x768, 1280x720 and 900x1500, with 6
+  and 25 devices, a table, the tooltip, more upload than download, and no internet + hot; and in Firefox 162 (headless,
+  Linux aarch64) through router-screen's profile: tabs and address bar hidden (page 908 of 909 px), no console messages.
+Tux: all 14 acts, the events, the 8 attacks and the training, with each part of the numbers missing in turn, and fights cut
+  short by no internet, no router, pause, new ads or a counter that starts again (468,611 frames): no error, no "null" in
+  what Tux says. One simulated hour with something happening every second: heap 1.05 to 1.39 MB, 0.14 to 0.20 ms a frame.
+  An error thrown in the scene does not stop the numbers (tried). Started with "reduce motion": drawn, standing still.
+  Fights in 4 simulated hours (real and training), each of the 7 normal attacks and the boss:
+    blocked ads          each attack   boss
+    none (all training)     19 to 20     20
+    about 4 a minute        52 to 53     22
+    about 24 a minute     115 to 116     22
+    about 90 a minute     121 to 122     23
+    2 h quiet, 2 h rush     80 to 81     22
+  The same attack never came again with fewer than 4 others in between. The first boss came 5 to 8 minutes after the start,
+  then one every 9 to 14 minutes.
+  The real number at the club is not known yet: no device was connected, and 0 ads were blocked in the 3 h since the boot.
+Eight browsers at once: some page loads are refused. That is max_connections = 24 (a browser takes up to 6), as intended.
+systemd-analyze security --offline: rdash.service 1.2 OK.
+On the board, no root, 14 s on 127.0.0.1 with the real status files: every part present, no MAC or IP address in the answer.
+
+router-screen (opens when the router is plugged in, closes when it is unplugged): system/tests/router-screen-test.sh in the
+  Fedora VM, with a real link going up and down and a stand-in browser, 20 passed, 0 failed; the same cycle with the real
+  Firefox 162 (headless): open 2 to 3 s after plugging in, closed cleanly, opened again.
+
+Not tested yet: rdash.service under systemd, Ubuntu's Firefox snap and a real desktop window.
+
+The first run on the board had 1 failure, in the test itself: it asked its stand-in for the admin port 0.35 s after
+starting it, and python needs about 0.3 s to load there. The test now waits for it.
+
+Netns suites below: the board (kernel 7.2.11-arduino1+). Also passed in the aarch64 Fedora VM.
+
+## system/tests/rdash-netns-test.sh
+PASS  check-config
+PASS  the shipped firewall alone: closed to the server
+PASS  rfw check: shipped firewall + firewall-dashboard.toml
+PASS  with the rule: open to the server
+PASS    the page's script
+PASS    another address on the cable: closed
+PASS    the admin port answers on the router itself
+PASS    the admin port from the server: closed
+PASS    a Wi-Fi device: dropped by rdash itself
+PASS    a POST
+PASS    another host name (DNS rebinding)
+PASS  online, one device
+PASS  no name, MAC or IP address in any response
+PASS  download while 8 Mbit/s arrive, in bit/s (7995676)
+PASS  its own traffic is not shown as the router's (19744912 bits sent, 0 shown)
+PASS  200 silent connections: the page waits its turn
+PASS    rdash holds only its 24 (34)
+PASS    silent connections are closed, the page is back after s (26)
+PASS  memory in kB (3356)
+PASS  threads
+PASS  SIGTERM: clean exit
+PASS    in ms (8)
+== 0 failure(s)
+
+## system/tests/deploy-dashboard-test.sh
+PASS  sandbox: the shipped firewall
+PASS  deploy dashboard exits 0
+PASS    binary, unit and config installed
+PASS    enabled at boot
+PASS    it runs
+PASS    its rule is in the running firewall
+PASS    a rollback is pending until the commit
+PASS    the previous firewall.toml is kept
+PASS  firewall-commit exits 0
+PASS    nothing pending, the rule stays
+PASS  deploy dashboard again exits 0
+PASS    the rule is in the file once
+PASS    the firewall was not loaded again
+PASS  rollback rdash exits 0
+PASS    status lists rdash
+PASS  a rule rfw refuses: deploy stops
+PASS    firewall.toml is unchanged
+PASS  dashboard-off exits 0
+PASS    stopped
+== 0 failure(s)
+
+Deployed 2026-12-27 21:39 IST (`deploy dashboard`, firewall confirmed 21:40): rdash.service active, 0 restarts, 0.5 MB, the
+  other services unchanged, no failed unit. With the router plugged into the Fedora VM (then the VM is 10.55.0.1) the page
+  and /api/live answer there: online, every part present, no MAC or IP address in the answer. Two ad names asked at
+  10.42.0.1 were refused and counted; routerd writes its status every 5 s, so blocked ads reach the page up to 5 s late.
+  Open: the page on the server itself, router-screen on its desktop, access from an address that is not allowed.
+Second build, deployed 21:59 IST: the Tux strip keeps its middle size down to a window height of 681 px (before: 741, so a
+  1430 x 740 window got the small one) and the text is 14 px instead of 13 at 1401 to 1500 px width. Headless browser at
+  1400 x 760, 1430 x 740, 1512 x 830, 1580 x 860 and 1920 x 1010: nothing too full, no page scroll bar. Suites on the
+  board: 22 and 19 passed, 0 failed. Workspace: 1045 tests passed, 0 failed; clippy clean on the host and for aarch64.

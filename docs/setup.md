@@ -57,9 +57,9 @@ Copy the binaries, the unit files and the example configs to `~/bin/stage/` on t
 
 ```sh
 R=target/aarch64-unknown-linux-gnu/release
-scp $R/{rfw,routerd,apd,wand,wgd,rweb,rweb-diag,rweb-log,sqmd,upnpd,mdnsd,ddnsd,alertd,botd,ledd,wifictl,netbench} \
+scp $R/{rfw,routerd,apd,wand,wgd,rweb,rweb-diag,rweb-log,sqmd,upnpd,mdnsd,ddnsd,alertd,botd,ledd,rdash,wifictl,netbench} \
     system/deploy crates/*/*.service crates/*/*.socket crates/*/*.path crates/*/*.example \
-    system/router/firewall-vpn*.toml arduino@<board>:bin/stage/
+    system/router/firewall-{vpn,vpnc,dashboard}.toml arduino@<board>:bin/stage/
 ssh arduino@<board> 'cd ~/bin/stage && sha256sum $(ls | grep -vx SHA256SUMS) > SHA256SUMS'
 ```
 

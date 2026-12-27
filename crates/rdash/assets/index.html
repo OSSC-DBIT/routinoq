@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>OSSC Router</title>
+<link rel="icon" type="image/png" href="/favicon.png?v={{V}}">
+<link rel="stylesheet" href="/style.css?v={{V}}">
+<script src="/scene.js?v={{V}}" defer></script>
+<script src="/app.js?v={{V}}" defer></script>
+</head>
+<body class="wait">
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+<symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.2L14.6 13.8H1.4zM8 6.4v3.4M8 11.6v.6"/></symbol>
+<symbol id="i-wait" viewBox="0 0 16 16"><path d="M3 8h.1M8 8h.1M13 8h.1"/></symbol>
+</svg>
+
+<section class="box world" aria-label="Router">
+  <div class="cap">
+    <h1><img src="/logo.png?v={{V}}" width="20" height="20" alt="">OSSC Router</h1>
+    <span class="state" id="state" role="status"><svg class="i"><use id="state-i" href="#i-wait"/></svg><b id="state-t">Loading...</b></span>
+    <span class="fact">ping <b id="ping">–</b></span>
+    <span class="fact">up <b id="uptime">–</b></span>
+    <i class="gap"></i>
+    <time id="clock"></time>
+    <button type="button" id="pause" aria-pressed="false" title="Stop or start the animation">pause</button>
+  </div>
+  <div class="view">
+    <canvas id="world" role="img" aria-label="Tux between the server, the router and the connected devices"></canvas>
+    <p class="say" id="say" aria-hidden="true" hidden></p>
+  </div>
+</section>
+
+<ul id="alerts" aria-live="polite" hidden></ul>
+<noscript><p class="none">This page needs JavaScript to show live numbers.</p></noscript>
+
+<main>
+  <section class="box net" aria-labelledby="live-h">
+    <div class="cap"><h2 id="live-h">internet</h2><span class="fact">last 10 min</span><i class="gap"></i><button type="button" id="live-b" aria-pressed="false">table</button></div>
+    <div class="plot" id="live-p"></div>
+    <div class="scroll" id="live-t" tabindex="0" hidden></div>
+    <div class="side">
+      <div class="fig"><h3><i class="key down"></i>download</h3><p><b id="down">–</b> <span id="down-u"></span></p><small>top <span id="down-top">–</span></small></div>
+      <div class="fig"><h3><i class="key up"></i>upload</h3><p><b id="up">–</b> <span id="up-u"></span></p><small>top <span id="up-top">–</span></small></div>
+    </div>
+  </section>
+
+  <section class="box dev" aria-labelledby="dev-h">
+    <div class="cap"><h2 id="dev-h">devices</h2><span class="fact"><b id="count">–</b> on the Wi-Fi</span><i class="gap"></i><span class="fact" id="dev-n"></span></div>
+    <div class="scroll" tabindex="0">
+      <table>
+        <thead><tr><th>Device</th><th title="The last 24 seconds">Activity</th><th>Signal</th><th class="n">Download</th><th class="n">Upload</th><th class="n used">Used</th><th class="n">Online for</th></tr></thead>
+        <tbody id="dev"></tbody>
+      </table>
+      <p class="none" id="dev-0" hidden></p>
+    </div>
+  </section>
+
+  <section class="box net" aria-labelledby="day-h">
+    <div class="cap"><h2 id="day-h">24 hours</h2><span class="fact" id="day-c"></span><i class="gap"></i><button type="button" id="day-b" aria-pressed="false">table</button></div>
+    <div class="plot" id="day-p"></div>
+    <div class="scroll" id="day-t" tabindex="0" hidden></div>
+    <div class="side">
+      <div class="fig"><h3><i class="key down"></i>download</h3><p><b id="day-d">–</b></p><small title="The busiest minute">top <span id="hi">–</span></small></div>
+      <div class="fig"><h3><i class="key up"></i>upload</h3><p><b id="day-u">–</b></p></div>
+    </div>
+  </section>
+
+  <div class="pair">
+    <section class="box sys" aria-labelledby="sys-h">
+      <div class="cap"><h2 id="sys-h">router</h2></div>
+      <div class="row"><h3>cpu</h3><b id="cpu">–</b><div class="meter" id="cpu-m" role="meter" aria-label="Processor in use" aria-valuemin="0" aria-valuemax="100"></div></div>
+      <div class="row"><h3>memory</h3><b id="mem">–</b><div class="meter" id="mem-m" role="meter" aria-label="Memory in use" aria-valuemin="0" aria-valuemax="100"></div><small id="mem-s"></small></div>
+      <div class="row"><h3>temperature</h3><b id="temp">–</b><div class="meter" id="temp-m" role="meter" aria-label="Temperature, full at the alert" aria-valuemin="0" aria-valuemax="100"></div><small id="temp-s"></small></div>
+    </section>
+    <section class="box sys" aria-labelledby="svc-h">
+      <div class="cap"><h2 id="svc-h">services</h2></div>
+      <div class="row"><h3>wi-fi</h3><b id="wifi">–</b><small id="wifi-s"></small></div>
+      <div class="row"><h3>ads blocked</h3><b id="ads">–</b><small id="ads-s"></small></div>
+      <div class="row"><h3>dns</h3><b id="dns">–</b><small id="dns-s"></small></div>
+      <div class="row"><h3>vpn</h3><b id="vpn">–</b><small id="vpn-s"></small></div>
+      <div class="row"><h3>speed control</h3><b id="sqm">–</b><small id="sqm-s"></small></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

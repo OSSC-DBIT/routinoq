@@ -1,4 +1,4 @@
-# Runtime status files (shared contract between the daemons and rweb)
+# Runtime status files (shared contract between the daemons, rweb and rdash)
 
 All are JSON, written atomically (temp file + rename), mode 0644, refreshed at least every 5 s while the
 daemon runs and on every state change. Readers must ignore unknown fields. `"version": 1` everywhere.

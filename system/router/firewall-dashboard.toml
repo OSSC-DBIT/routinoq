@@ -1,0 +1,10 @@
+
+# ---------------------------------------------------------------- dashboard (rdash, added by `deploy dashboard`)
+# The read-only dashboard on the monitor of the server that feeds the router. Only the server's end of the USB
+# cable; every program on the server shares that address, so the page shows no names and no addresses.
+[[rule]]
+name = "Allow-Dashboard-Server"
+src = "wan"
+proto = "tcp"
+dest_port = 8088
+src_ip = "10.55.0.1"

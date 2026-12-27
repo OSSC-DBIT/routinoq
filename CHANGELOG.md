@@ -2,6 +2,16 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## 2026-12-27
+- `rdash`: a read-only dashboard for the monitor of the server that feeds the router (http://10.55.0.2:8088/): internet
+  state, download/upload now and over 24 h, devices without names or addresses, Wi-Fi, DNS, temperature, VPN, SQM. Its own
+  unprivileged service; the admin page stays closed to the server. `deploy dashboard` adds one firewall rule (rolls back
+  unless committed). `system/server/router-screen` makes it an app on the server's
+  desktop that opens when the router is plugged in and closes when it is unplugged. Styled after btop, with a
+  strip of pixel art on top: Tux lives between the server and the router, repairs the line when the internet is down and
+  fights the ads the router just blocked: seven attacks in equal shares, a boss about every 10 minutes, and training on
+  dummies when there are none.
+
 ## 2026-12-15
 - First public release in OSSC-DBIT/routinoq (GPL-3.0).
 - LED matrix sketch v4: Tux animations generated from `system/mcu-matrix/anim/tux.anim` (gen.py, browser preview):

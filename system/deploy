@@ -16,6 +16,9 @@
 #   sudo deploy blocklists              download a public DNS blocklist (and the parental-control category
 #                                       lists), turn blocking on, weekly refresh
 #   sudo deploy led                     ledd: LED matrix brightness and night mode (needs the night-mode sketch)
+#   sudo deploy dashboard               rdash: read-only dashboard for the monitor of the server that feeds the router,
+#                                       http://10.55.0.2:8088/ + one firewall rule (120 s rollback, then commit)
+#   sudo deploy dashboard-off           stop and disable rdash
 #   sudo deploy wan                     wand replaces NetworkManager; reverts by itself after 5 min...
 #   sudo deploy wan-commit              ...unless you commit it (from a NEW ssh session)
 #   sudo deploy wan-revert              back to NetworkManager now
@@ -43,7 +46,7 @@
 #   sudo deploy harden-status | harden-undo   show / take them all back
 #   sudo deploy wand                    a new wand over a committed one (rolls back if it is not online in 45 s)
 #   sudo deploy rollback NAME           previous binary + unit of NAME (routerd, apd, rfw, wand, rweb, rweb-diag,
-#                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd)
+#                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd, rdash)
 set -euo pipefail
 
 S=${STAGE:-/home/arduino/bin/stage}
@@ -70,7 +73,7 @@ wait_log() { # wait_log UNIT SINCE REGEX SECONDS
 
 deploy_status() {
   local u
-  for u in rfw rustino-nat routerd apd wand wand-wait-online NetworkManager rweb rweb-apply.path rweb-diag.socket rweb-log.socket rweb-reboot.timer wgd mdnsd avahi-daemon alertd botd sqmd upnpd ledd ddnsd systemd-timesyncd thermald cron; do
+  for u in rfw rustino-nat routerd apd wand wand-wait-online NetworkManager rweb rweb-apply.path rweb-diag.socket rweb-log.socket rweb-reboot.timer wgd mdnsd avahi-daemon alertd botd sqmd upnpd ledd ddnsd rdash systemd-timesyncd thermald cron; do
     # (is-enabled/is-active print their answer AND exit non-zero for "disabled", "inactive", "not-found")
     printf '%-22s boot=%-9s now=%s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null | sed -n 1p)" "$(systemctl is-active "$u" 2>/dev/null | sed -n 1p)"
   done
@@ -678,6 +681,46 @@ deploy_led() {
   [ -s /run/ledd/status.json ] && echo "   status.json: $(cat /run/ledd/status.json)" || echo "   (no status.json yet)"
 }
 
+# The dashboard on the server's monitor (rdash): no login, so it shows no names or addresses and cannot change
+# anything. The admin page stays closed to the server.
+deploy_dashboard() {
+  need_root dashboard; need_stage rdash rdash.service rdash.toml.example firewall-dashboard.toml
+  put_bin rdash; put_unit rdash.service
+  put_conf rdash.toml.example "$ETC/rdash.toml"
+  rdash check-config "$ETC/rdash.toml"
+  restart_checked rdash.service 'listening on' 10
+  systemctl enable rdash.service
+  if [ ! -e "$ETC/firewall.toml" ] || ! command -v rfw >/dev/null; then
+    say "dashboard up (rfw is not deployed: no firewall rule needed; rdash itself answers only its allow list)"
+    return 0
+  fi
+  if grep -q '^name = "Allow-Dashboard-Server"' "$ETC/firewall.toml"; then
+    echo "   firewall.toml already has the dashboard rule"
+  else
+    cp -p "$ETC/firewall.toml" "$ETC/firewall.toml.prev"
+    cat "$S/firewall-dashboard.toml" >> "$ETC/firewall.toml"
+    if ! rfw check "$ETC/firewall.toml"; then
+      cp -p "$ETC/firewall.toml.prev" "$ETC/firewall.toml"; die "the dashboard rule was rejected by rfw check; firewall.toml restored"
+    fi
+    echo "   added Allow-Dashboard-Server to $ETC/firewall.toml (previous: firewall.toml.prev)"
+  fi
+  # the file can have the rule while the running rules do not (a missed confirm window rolled them back)
+  if nft list table inet rustino 2>/dev/null | grep 'Allow-Dashboard-Server' >/dev/null; then
+    say "dashboard up; the running firewall already has its rule"
+  else
+    say "firewall: loading the dashboard rule with a 120 s automatic rollback"
+    rfw apply --confirm 120
+    echo "NOW: from a NEW ssh session run:  sudo deploy firewall-commit   (missed it? run  sudo deploy dashboard  again)"
+  fi
+}
+
+deploy_dashboard_off() {
+  need_root dashboard-off
+  systemctl disable --now rdash.service 2>/dev/null || true
+  say "rdash stopped and disabled (its firewall rule only opens port 8088 to the server, where nothing listens now;"
+  echo "   to remove it too: delete the Allow-Dashboard-Server [[rule]] in $ETC/firewall.toml, then sudo deploy firewall)"
+}
+
 # ---- harden: settings that keep the router running, each asked for separately, all undone by harden-undo -------
 HARD_WD=/etc/systemd/system.conf.d/90-rustino-watchdog.conf
 HARD_WD_TRIAL=/run/systemd/system.conf.d/90-rustino-watchdog.conf
@@ -853,7 +896,7 @@ deploy_wand_update() {
 
 deploy_rollback() {
   need_root rollback; local n=${1:-} u
-  case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd";; esac
+  case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd|rdash) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd rdash";; esac
   [ -e "$BIN/$n.prev" ] || die "no previous $n binary"
   # configs that use new keys would stop the older binary (unknown keys are refused): say so instead
   if [ "$n" = wgd ] && grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && ! "$BIN/wgd.prev" --check-config "$ETC/wireguard.toml" >/dev/null 2>&1; then
@@ -887,6 +930,8 @@ case "${1:-}" in
   apd) deploy_apd ;;
   web) deploy_web ;;
   led) deploy_led ;;
+  dashboard) deploy_dashboard ;;
+  dashboard-off) deploy_dashboard_off ;;
   guest) deploy_guest ;;
   blocklists) deploy_blocklists ;;
   wan) deploy_wan ;;
@@ -918,5 +963,5 @@ case "${1:-}" in
   harden-commit) deploy_harden_commit ;;
   wand) deploy_wand_update ;;
   rollback) shift; deploy_rollback "${1:-}" ;;
-  *) sed -n '2,39p' "$0"; exit 2 ;;
+  *) sed -n '2,49p' "$0"; exit 2 ;;
 esac

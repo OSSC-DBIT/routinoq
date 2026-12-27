@@ -205,3 +205,11 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   - **`deploy harden` item 7: `fsck.repair=yes`** on the boot entry and /etc/kernel/cmdline (a rerun skips items
     1-6, which are done). Stage and install the new `deploy`, `sudo deploy harden` (answers only item 7), reboot,
     then `grep -o fsck.repair=yes /proc/cmdline`. Undo: `sudo deploy harden-undo` (restores the entry).
+- **Dashboard on the server's monitor** (`rdash`, router part deployed 2026-12-27, `router-screen` on the server still open; crates/rdash/README.md):
+  1. Stage `rdash`, `rdash.service`, `rdash.toml.example`, `firewall-dashboard.toml`, and `deploy`. (Both suites passed on the board,
+     2026-12-27.)
+  2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, `sudo deploy dashboard`, then from a NEW session
+     `sudo deploy firewall-commit`. It leaves the pending rfw update (server access, above) alone.
+  3. From the computer on the other end of the cable: http://10.55.0.2:8088/ shows every part.
+  4. On the server, as the desktop user: `./router-screen install`. Undo: `./router-screen remove`,
+     `sudo deploy dashboard-off`.

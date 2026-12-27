@@ -1,0 +1,21 @@
+# /etc/rustino/rdash.toml: rdash, the read-only dashboard for the monitor of the server that feeds the router.
+# Check:  rdash check-config /etc/rustino/rdash.toml
+# It shows no device names, MAC addresses or IP addresses, and it cannot change anything.
+
+listen = "0.0.0.0:8088"          # not the WAN address: that one comes by DHCP and may not be there yet at boot
+# Who may open it (IPv4 addresses or networks); everyone else is disconnected at once. This is the server's end of
+# the USB cable. The firewall rule (Allow-Dashboard-Server) and rdash.service (IPAddressAllow) say the same:
+# another address needs all three.
+allow = ["10.55.0.1"]
+hosts = []                       # names accepted in the address bar; IP addresses always work
+max_connections = 24
+
+[status]
+apd = "/run/apd/status.json"
+routerd = "/run/routerd/status.json"
+wand = "/run/wand/state.json"
+wgd = "/run/wgd/status.json"
+alertd = "/run/alertd/status.json"
+sqmd = "/run/sqmd/status.json"
+proc_root = "/proc"
+sys_root = "/sys"

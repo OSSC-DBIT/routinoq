@@ -1,0 +1,56 @@
+# rdash: the read-only dashboard for the monitor of the server that feeds the router (crates/rdash/README.md).
+# Unprivileged: a transient user, no capabilities, no files of its own; it reads the world-readable status files in
+# /run and a few values in /proc and /sys. The admin page is rweb and stays closed to the server.
+# Deploy: sudo deploy dashboard (binary, this file, /etc/rustino/rdash.toml, one firewall rule)
+
+[Unit]
+Description=rdash: read-only router dashboard for the server's monitor
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/rdash --config /etc/rustino/rdash.toml
+Restart=on-failure
+RestartSec=5
+
+DynamicUser=yes
+UMask=0077
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# other processes are hidden; /proc/stat, meminfo and uptime stay readable
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# Only the server's end of the USB cable (rfw's Allow-Dashboard-Server and rdash.toml's `allow` say the same).
+IPAddressAllow=localhost 10.55.0.1
+IPAddressDeny=any
+
+# a display must never slow the router down
+Nice=10
+CPUQuota=25%
+MemoryMax=32M
+TasksMax=8
+
+[Install]
+WantedBy=multi-user.target

@@ -45,7 +45,8 @@ flowchart LR
 
 - **Input to the router**: the LAN zone accepts everything (DHCP, DNS, the admin page, SSH); guest only DHCP, DNS,
   ICMP and DHCPv6; WAN only what is opened: DHCP renewals, ping, IGMP/MLD and ICMPv6, SSH (`Allow-SSH-WAN`: the
-  upstream host manages the board over the USB link) and, with the VPN, WireGuard (UDP 51820).
+  upstream host manages the board over the USB link), with the VPN, WireGuard (UDP 51820), and, with the dashboard,
+  TCP 8088 from 10.55.0.1 only (`Allow-Dashboard-Server`; read-only, no names or addresses in it).
 - **Device policies** run before the "established connection" accept, so blocking a device also cuts its running
   connections: access control (block/allow list), parental schedules and pause, IP & MAC binding.
 - **Apply with rollback**: `rfw apply --confirm 120` loads a new ruleset and restores the old one after 120 s unless

@@ -12,7 +12,7 @@ flowchart LR
     subgraph UNOQ["Arduino UNO Q"]
         direction LR
         subgraph MPU["Qualcomm QRB2210 (Debian 13, Linux 7.2)"]
-            D["Rust daemons<br/>rfw, routerd, apd, wand, wgd,<br/>rweb, sqmd, upnpd, mdnsd, ddnsd,<br/>alertd, botd, ledd"]
+            D["Rust daemons<br/>rfw, routerd, apd, wand, wgd,<br/>rweb, sqmd, upnpd, mdnsd, ddnsd,<br/>alertd, botd, ledd, rdash"]
             R["arduino-router<br/>(MessagePack-RPC bridge)"]
         end
         subgraph MCU["STM32U585 (Zephyr)"]
@@ -44,6 +44,7 @@ flowchart LR
 | `rweb apply` | (LuCI apply) | root side: checks and applies queued changes | configs, systemd, rfw |
 | `alertd`, `botd` | (none) | temperature alerts; Telegram/Discord bot | status files, HTTPS |
 | `ledd` | (none) | LED brightness and night mode | arduino-router socket |
+| `rdash` | (none) | read-only dashboard for the server's monitor (no names, no addresses) | status files, `/sys` counters |
 
 ```mermaid
 flowchart TB
@@ -66,13 +67,14 @@ flowchart TB
         ALERTD[alertd]
         BOTD[botd]
         LEDD[ledd]
+        RDASH[rdash dashboard]
     end
     ST[("/run/*/status.json")]
     CFG[("/etc/rustino/*.toml<br/>/etc/routerd.toml")]
     Q[("/var/lib/private/rweb/pending")]
 
     ROUTERD & APD & WAND & WGD & SQMD & UPNPD & DDNSD & LEDD -- write --> ST
-    RWEB & ALERTD & BOTD -- read --> ST
+    RWEB & ALERTD & BOTD & RDASH -- read --> ST
     RWEB -- queue a change --> Q
     Q -- path unit wakes --> APPLY
     APPLY -- check, write, restart --> CFG

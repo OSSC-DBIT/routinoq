@@ -15,6 +15,9 @@
 - The board's USB function is ECM (`/etc/rustino/usb-wan.conf` FUNC=ecm), which both macOS and Linux (cdc_ether)
   drive, so it can move between the Mac and the server without changes.
 - Reaching the board through the server once it is plugged in there: `ssh -J tower arduino@10.55.0.2`.
+- The router's dashboard on this server's monitor: copy `router-screen` here and run `./router-screen install` as the
+  desktop user (no root; it only writes to that user's home, `remove` undoes it). The window then opens and closes by
+  itself as the router is plugged in and out. Needs `deploy dashboard` on the board.
 
 sudo.txt also holds `telegram_bot=` (the @OSSCRTBot token, 2026-12-14): used only through pipes (never printed); on the
 board it lives in /etc/rustino/telegram.token (root 0600), installed by `deploy alerts`.

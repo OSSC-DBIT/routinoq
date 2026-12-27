@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# router-screen: the OSSC router's dashboard as an app on this computer's desktop (its own window, icon and
+# entry in the applications menu). For the server that feeds the router; run it as the desktop user, not as root.
+#
+#   ./router-screen install [--manual] [URL]   make the app (default URL http://10.55.0.2:8088/)
+#   ./router-screen remove                     take everything it made away again
+#
+# From then on it runs itself: the window opens when the router is plugged in and closes 15 s after it is unplugged.
+# A window you close yourself stays closed until the router is plugged in again (or you open it from the menu).
+# With --manual only the entry in the applications menu is made.
+#
+# It installs no package and changes no system file. It makes, in your home directory only:
+#   ~/.local/share/router-screen/               the starter, the watcher and, for Firefox, a separate profile
+#     (Firefox as a snap cannot read hidden directories: then ~/snap/firefox/common/router-screen/)
+#   ~/.local/share/applications/router-screen.desktop, ~/.local/share/icons/hicolor/256x256/apps/router-screen.png
+#   ~/.config/autostart/router-screen.desktop   starts the watcher at login (not with --manual)
+# Chrome or Chromium opens it as an app window; otherwise Firefox does, with its tabs and address bar hidden in
+# that separate profile. Your normal browser profile is not touched.
+set -euo pipefail
+NAME=router-screen
+DATA=${XDG_DATA_HOME:-$HOME/.local/share}; CONF=${XDG_CONFIG_HOME:-$HOME/.config}
+DIR=$DATA/$NAME; SNAP=$HOME/snap/firefox/common/$NAME
+APP=$DATA/applications/$NAME.desktop; ICON=$DATA/icons/hicolor/256x256/apps/$NAME.png; AUTO=$CONF/autostart/$NAME.desktop
+die() { echo "$NAME: $*" >&2; exit 1; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ "$(id -u)" -ne 0 ] || die "run it as the desktop user, without sudo"
+
+refresh() { command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/applications" 2>/dev/null || true; }
+
+stop_watcher() { pkill -u "$(id -u)" -f -- "$DIR/watch\$" 2>/dev/null || true; }
+
+remove() {
+  stop_watcher
+  # its window too: Firefox and Chrome write into their profile until they are gone
+  if [ -r "$DIR/router" ]; then ( . "$DIR/router"; close_window ); fi
+  rm -f "$APP" "$ICON" "$AUTO"
+  # only directories this script made (they hold its marker)
+  local d; for d in "$DIR" "$SNAP"; do [ -e "$d/.made-by-router-screen" ] && rm -rf "$d"; done
+  refresh; echo "removed"
+}
+
+fetch() { # fetch URL FILE, with what is there
+  if command -v curl >/dev/null; then curl -fs --noproxy '*' -m 5 -o "$2" "$1"
+  elif command -v wget >/dev/null; then wget -q --no-proxy -T 5 -t 1 -O "$2" "$1"
+  else python3 -c 'import sys, urllib.request as u; open(sys.argv[2], "wb").write(u.build_opener(u.ProxyHandler({})).open(sys.argv[1], timeout=5).read())' "$1" "$2" 2>/dev/null; fi
+}
+
+make_dir() { mkdir -p "$1"; : > "$1/.made-by-router-screen"; }
+
+firefox_profile() { # firefox_profile DIR URL
+  mkdir -p "$1/chrome"
+  cat > "$1/user.js" <<EOF
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("browser.tabs.inTitlebar", 0);
+user_pref("browser.startup.page", 1);
+user_pref("browser.startup.homepage", "$2");
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.warnOnQuit", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("app.normandy.enabled", false);
+user_pref("dom.security.https_first", false);
+user_pref("dom.security.https_only_mode", false);
+user_pref("network.proxy.type", 0);
+EOF
+  cat > "$1/chrome/userChrome.css" <<'EOF'
+/* only the page: no tabs, no address bar (the window keeps its own title bar) */
+#navigator-toolbox { visibility: collapse !important; }
+EOF
+}
+
+install_app() {
+  local url=http://10.55.0.2:8088/ auto=1 b browser= run mine
+  while [ $# -gt 0 ]; do
+    case "$1" in --manual) auto= ;; http://*|https://*) url=$1 ;; *) usage ;; esac; shift
+  done
+  case "$url" in *[!A-Za-z0-9.:/_-]*) die "strange characters in the URL" ;; esac
+  for b in google-chrome google-chrome-stable chromium chromium-browser brave-browser firefox; do
+    command -v "$b" >/dev/null && { browser=$(command -v "$b"); break; }
+  done
+  [ -n "$browser" ] || die "found no Chrome, Chromium, Brave or Firefox"
+  mkdir -p "$(dirname "$APP")" "$(dirname "$ICON")"
+  make_dir "$DIR"
+  if [ "$b" = firefox ]; then
+    local profile=$DIR/firefox
+    if [ -d "$HOME/snap/firefox" ] || [ -e /snap/bin/firefox ]; then make_dir "$SNAP"; profile=$SNAP/firefox; fi
+    firefox_profile "$profile" "$url"
+    run="\"$browser\" --name $NAME --class $NAME --profile \"$profile\" \"$url\""; mine="--profile $profile"
+  else
+    run="\"$browser\" --class=$NAME --user-data-dir=\"$DIR/chrome\" --no-first-run --app=\"$url\""; mine="--user-data-dir=$DIR/chrome"
+  fi
+  local host=${url#*://}; host=${host%%/*}
+  local port=80; case "$url" in https://*) port=443 ;; esac
+  case "$host" in *:*) port=${host##*:}; host=${host%:*} ;; esac
+  # what the starter and the watcher share
+  { printf 'HOST=%q PORT=%q AUTO=%q\n' "$host" "$port" "$auto"
+    printf 'MINE=%q   # in the command line of our window, and of no other\n' "$(printf '%s' "$mine" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+    cat <<'EOF'
+# Plugged in = this computer has the router's network on one of its own interfaces. Without it the address would go out
+# through the default gateway, to somebody else's network.
+plugged() { case "$HOST" in *[!0-9.]*) return 0 ;; esac; local r; r=$(ip -4 route get "$HOST" 2>/dev/null) && [[ $r != *" via "* ]]; }
+answers() { plugged && timeout 2 bash -c "</dev/tcp/$HOST/$PORT" 2>/dev/null; }
+window() { pgrep -u "$(id -u)" -f -- "$MINE" >/dev/null; }
+close_window() {
+  pkill -u "$(id -u)" -f -- "$MINE" || return 0
+  local i; for i in {1..50}; do window || return 0; sleep 0.2; done
+  pkill -KILL -u "$(id -u)" -f -- "$MINE" || true
+}
+EOF
+  } > "$DIR/router"
+  cat > "$DIR/start" <<EOF
+#!/usr/bin/env bash
+# The window, if the router answers; a word about it if not.
+. "$DIR/router"
+answers && exec $run
+[ -n "\$AUTO" ] && then="This window opens by itself when it is ready." || then="Open this again when it is ready."
+notify-send -a "OSSC Router" -i $NAME "The router is not connected" "Plug it in. \$then" 2>/dev/null || echo "The router is not connected. \$then"
+EOF
+  cat > "$DIR/watch" <<EOF
+#!/usr/bin/env bash
+# Opens the window when the router is plugged in, closes it 15 s after it is unplugged. One per user: a new one (after
+# the next login) takes over from the old one.
+. "$DIR/router"
+LOCK=\${XDG_RUNTIME_DIR:-$DIR}/$NAME
+exec 9>>"\$LOCK.lock"
+if ! flock -n 9; then kill "\$(cat "\$LOCK.pid")" 2>/dev/null; flock -w 10 9 || exit 1; fi
+echo \$\$ > "\$LOCK.pid"
+shown= away=; window && shown=1
+while :; do
+  if plugged; then
+    away=
+    # plugged in but silent: the page itself says so, or the router is still starting
+    if [ -z "\$shown" ] && answers 9>&-; then shown=1; window || { "$DIR/start" >/dev/null 2>&1 9>&- & }; fi
+  elif [ -n "\$shown" ]; then
+    : "\${away:=\$SECONDS}"
+    if ! window; then shown=
+    elif [ \$((SECONDS - away)) -ge 15 ]; then shown=; close_window 9>&-; fi
+  fi
+  sleep 3 9>&-
+done
+EOF
+  chmod 0755 "$DIR/start" "$DIR/watch"
+  if fetch "${url%/}/logo.png" "$ICON.new"; then mv "$ICON.new" "$ICON"
+  else rm -f "$ICON.new"; echo "note: could not get the icon from $url (is the router's dashboard on? run this again later)"; fi
+  cat > "$APP" <<EOF
+[Desktop Entry]
+Type=Application
+Name=OSSC Router
+Comment=Live view of the club's router
+Exec="$DIR/start"
+Icon=$NAME
+Terminal=false
+Categories=Network;Monitor;
+StartupWMClass=$NAME
+EOF
+  refresh
+  stop_watcher
+  echo "ready: \"OSSC Router\" is in the applications menu (uses $browser)"
+  if [ -z "$auto" ]; then rm -f "$AUTO"; return; fi
+  mkdir -p "$(dirname "$AUTO")"; sed "s|^Exec=.*|Exec=\"$DIR/watch\"|" "$APP" > "$AUTO"
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    setsid "$DIR/watch" </dev/null >/dev/null 2>&1 &
+    echo "its window opens by itself when the router is plugged in, from now on"
+  else echo "its window opens by itself when the router is plugged in, from the next desktop login on (this is not a desktop session)"; fi
+}
+
+case "${1:-}" in install) shift; install_app "$@" ;; remove) remove ;; *) usage ;; esac
