@@ -285,6 +285,7 @@ impl Sampler {
                 blocked: r.dns.blocked,
                 blocking: r.dns.adblock,
                 listed: r.dns.blocklist_domains,
+                berserk_until: r.dns.strict.map(|s| s.until),
             }),
             temp,
             cpu: self.cpu,
@@ -465,6 +466,8 @@ pub struct DnsOut {
     pub blocked: u64,
     pub blocking: bool,
     pub listed: u64,
+    /// Berserk mode's end (unix time); null: off
+    pub berserk_until: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]

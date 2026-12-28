@@ -329,7 +329,7 @@ function show(v) {
   text("dns", d?.rates ? `${num(d.rates.qps, d.rates.qps < 10 ? 1 : 0)} a second` : dash);
   text("dns-s", d ? `${num(asked)} lookups so far` : "");
   text("ads", !d ? dash : d.blocking ? num(d.blocked) : "Off");
-  text("ads-s", d?.blocking ? `${num(asked ? 100 * d.blocked / asked : 0, 1)}% of lookups, ${num(d.listed)} on the list` : "");
+  text("ads-s", d?.berserk_until ? `Berserk mode until ${clock(d.berserk_until * 1000)}` : d?.blocking ? `${num(asked ? 100 * d.blocked / asked : 0, 1)}% of lookups, ${num(d.listed)} on the list` : "");
 
   text("temp", v.temp.c == null ? dash : `${num(v.temp.c, 1)} °C`);
   if (v.temp.hot) $("temp").append(icon("alert"), "hot");

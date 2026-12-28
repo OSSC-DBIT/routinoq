@@ -8,7 +8,7 @@ const Scene = (() => {
   const C = {
     K: "#11141c", D: "#465066", W: "#f4f6fa", G: "#aeb7c6", O: "#ff9d2e", Y: "#f0c040", R: "#ee5a5f", P: "#ffa3b5",
     B: "#4db5f5", b: "#2a63c9", U: "#ee72b6", T: "#177f86", t: "#0d5257", N: "#a8652f", n: "#6b3d1c", S: "#8d97aa", s: "#475064",
-    L: "#5fd38d", M: "#b57bf2", E: "#ffe9b8",
+    L: "#5fd38d", M: "#b57bf2", E: "#ffe9b8", q: "#8a1f25", e: "#43090f", z: "#5b2f2d", Z: "#87524a",
   };
   const BG = "#0b0d13", TOWN = "#131721", LINE = "#2b3243", LABEL = "#929bae";
 
@@ -90,6 +90,9 @@ const Scene = (() => {
     gold: { hair: ["...Y....YY......", "...YY..YYY..Y...", "..YYY.YYYY.YY...", "..YYYYYYYYYYY..Y", ".YYYOYYYYOYYYYY.", "..YYYYOYYYYYYY..", "...YOYYOYYOYY..."] },
     blind: { hair: [...SNOWY, "...ssssssssss...", "...sSSSSSSSSs...", "...ssssssssss..."] },
     gojo: { hair: SNOWY, eyes: { open: ["BBB", "BWB", "BBB"] } },
+    instinct: { hair: ["...W....WW......", "...WW..WWW..W...", "..WWW.WWWW.WW...", "..WWWWWWWWWWW..W", ".WWWSWWWWSWWWWW.", "..WWWWSWWWWWWW..", "...WSWWSWWSWW..."], eyes: { open: ["SSS", "SWS", "SSS"] } },
+    // before the armour closes: a black shock of hair with one white lock, and no smile
+    guts: { edge: "#b9777a", hair: ["....K....K......", "...KK.K.KK.K....", "...KKKKKKKKK.K..", "..KKKKKKKKKKKK..", "...KKKWWKKKKKK..", "...KKKKWWKKKK..."], eyes: { open: ["KKK", "WWK", "KRW"], shut: ["KKK", "KKK", "WWK"] } },
     monarch: { edge: "#7f6bff", eyes: { open: ["B..", "WBB", "..."] } },
     soldier: { paint: { W: "K", D: "K", Y: "K", O: "K" }, edge: "#5b46c9", eyes: { open: ["B..", "BBB", "..."] } },
   };
@@ -138,6 +141,7 @@ const Scene = (() => {
     heart: [".RR.RR.", "RPRRRRR", "RRRRRRR", ".RRRRR.", "..RRR..", "...R..."],
     note: ["..YYY", "..Y.Y", "..Y..", "YYY..", "YY..."],
     fish: ["..BBBB..b", ".BBBBBBbb", "BKBBBBBbb", ".BBBBBBbb", "..BBBB..b"],
+    bone: [".WW.W.W.W", "WKWWWWWW.", ".WW.W.W.W"],
     boot: [".NNNN.", ".NnnN.", ".NNNN.", "NNNNN.", "NNNNN.", "nnnnn."],
     guitar: ["....................ss", "..................sNNN", ".................NNNNs", "...............nnNN...", ".............nnnn.....", "...........nnnn.......", "........RRnnn.........", "......RRRRKSRR........",
       "...RRRRRRKSWRR........", ".RRRRRRRKSWWRR........", "RRRRRRRSSWWRRR........", "RRRRR...RRRRRR........", "........RRRRR.........", "........RRRRR.........", ".......RRRRR..........", ".......RRRR...........", ".......RRR............"],
@@ -159,6 +163,7 @@ const Scene = (() => {
   };
   const pic = {};
   for (const [k, rows] of Object.entries(THING)) pic[k] = sprite(rows, ["heart", "note", "fish", "guitar", "laptop", "ball", "bug1", "bug2", "fan1", "fan2", "amp", "bolt", "gun", "launcher", "giant", "boss", "berg"].includes(k) ? C.K : null);
+  const DEMON = [THING.bug1, THING.bug2].map(rows => sprite(rows.map(x => x.replace(/R/g, "q").replace(/W/g, "Y")), C.K));
   // Tux's spaceship, without its glass dome: the hull as rows of [width, colour]
   const SHIP = sprite([[19, "s"], [29, "G"], [37, "S"], [41, "S"], [43, "s"], [41, "S"], [33, "S"], [23, "s"], [13, "s"]].map(([n, c]) => c.repeat(n).padStart(21 + (n + 1) / 2, ".")), C.K);
   // the ads get another colour with every level
@@ -170,6 +175,14 @@ const Scene = (() => {
   // wooden ones, for training
   const DUMMY = sprite(["..NNNNN..", ".NWWWWWN.", ".NWRRRWN.", ".NWRYRWN.", ".NWRRRWN.", ".NWWWWWN.", "..NNNNN..", "....n....", "..nnnnn.."], C.K);
   const DUMMY_BOSS = sprite(THING.boss.map(x => x.replace(/R/g, "N").replace(/Y/g, "O")), C.K);
+  // Berserk mode: what is left of them, and the big one
+  const halves = (rows, from, to, more = x => x) => sprite(rows.slice(from, to).map(x => more(x)), C.K), foul = x => x.replace(/R/g, "q").replace(/W/g, "Y"), WOOD = ["..NNNNN..", ".NWWWWWN.", ".NWRRRWN.", ".NWRYRWN.", ".NWRRRWN.", ".NWWWWWN.", "..NNNNN..", "....n....", "..nnnnn.."];
+  Object.assign(pic, { top: halves(THING.bug1, 0, 4, foul), low: halves(THING.bug1, 4, 7, foul), topw: halves(WOOD, 0, 4), loww: halves(WOOD, 4, 9), gore: sprite(["qR", "q."]), chip: sprite(["Nn"]), smoke: sprite([".zz.", "zZzz", ".zz."]), ember: sprite(["O"]), spark: sprite(["E"]), plate: sprite(["sD", "DK", "K."], C.K) });
+  const APOSTLE = (() => {
+    const half = ["..S...................", ".SS...................", ".Ss...................", "SSs..........K........", "SSs.........KqK......K", "SSss.......KqqK.....Kq", ".SSss....KKqqqKKKKKKqq", ".SSSssKKKqqqqqqqqqqqqq", "..SSSssqqqqqqqqqqqqqqq", "...KSSsqqKKKqqqqqqqqqq", "....KKqqKeeeKKKqqqqqqq", "....KqqqKYYeeeeKKKqqqq", "....KqqqqKWYYYeeeeKqqq", "....KqqqqqKeYYYYYeKqqq", "....KRqqqqqKKeeeeKqqqK", "..KKKRRqqqqqqKKKKqqqKe", ".KqqKRRRqKKKKKKKKKKKKK", "KqqqqKRRKKWWKKWWKKWWKK", "KqRqqKRRKeKWWeKWWeKWWe", "KqRRqKRRKeeKWeeKWeeKWe", "KqRRqKRKeeeeeeeeeeeeee", "KqRRqKRKeeeeeeeeeeeeee", "KqqRqKRKeeeeeeeeeeeeee", "KqqRqKRKeeWeeeWeeeWeee", "KqqRqKRRKeWKeeWKeeWKee", "KqqRqKRRKKWWKKWWKKWWKK", "KqqqqKKRRKWWKKWWKKWWKK", "KqqqqKKRRqKKKKKKKKKKKK", "KqqqKqKqRRRRqqqqqqqqqq", ".KqqKqKqqqRRRRRRRRRRRR", "KWKWKWKKqqqqqqqqqqqqqq", "KWKWKWK.KqqqqKKKKKqqqK", ".W.W.W..KWKWKW..KWKWKW"];
+    return sprite(half.map(x => x + [...x].reverse().join("")), C.K);
+  })();
+  const SHADE = sprite(THING.bug1.map(x => x.replace(/[^.]/g, "K")));
   const SHADOW = sprite(THING.bug1.map(x => x.replace(/W/g, "B").replace(/R/g, "K")), "#7f6bff");
 
   const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -182,19 +195,27 @@ const Scene = (() => {
     let W = 400, scale = 4, back = canvas(1, 1), backKey = "", frame = 0, paused = false, lost = false, timer = 0;
     let v = null, blocked = null, seen = null, words = 0, best = 0;
     const T = { x: 90, y: 0, dir: 1, pose: {}, prop: null, fall: false, form: "", sx: 1, sy: 1, hide: true };
+    let suit = false, gloom = 0, stark = 0; // he wears the armour; how much of the black sun is there; frames of black on white
+    const trail = []; // where his eye was
     const todo = [], bits = [], down = [], up = [], bugs = [], balls = [];
     let act = null, shot = false, doing = "", rank = 0;
     // effects of a fight: its numbers, a drawing behind Tux, darkness, a flash of light, a shaking picture
     // and for the big ones: another sky, a drawing in front of everything, a cut through the world, flat bugs
     let fight = null, fx = null, dark = 0, bright = 0, shake = 0, sky = null, over = null, rift = null, flat = false;
     // the sizes of the last real waves, kept in the browser; a coin for equal ones; when the last fight was and the next boss is due
-    let real = [], luck = Math.random(), fought = 0, boss = between(4, 6) * 60 * FPS, bouts = 0;
+    let real = [], luck = Math.random(), fought = 0, bouts = 0;
     try { const kept = JSON.parse(localStorage.getItem("waves")); if (Array.isArray(kept)) real = kept.filter(n => Number.isInteger(n) && n > 0).slice(-60); } catch { /* none yet */ }
+    // what has a clock of its own, in frames: the boss, Gojo's other space, the armour
+    const MIN = 60 * FPS, due = { boss: between(4, 6) * MIN, domain: between(4, 8) * MIN, storm: 0 };
+    const flow = []; // the ads of the last 60 seconds, one number a second
+    let usual = 0; // ads a minute, the average of about the last half hour
+    /** A real flood: 300 blocked ads within a minute, and three times what is usual here. */
+    const flooded = () => { const n = flow.reduce((a, b) => a + b, 0); return frame >= due.storm && n >= Math.max(300, 3 * usual); };
     let coming = true; // the page was just opened: Tux is still on the way, and nothing but a click, "pause" or a lost router stops that
     const drop = () => { if (!coming) act = null; };
     const last = new Map(), coin = new Map(); // the number of the fight in which each attack was last seen; another coin
     const calm = () => {
-      fight = fx = sky = over = rift = null; dark = bright = shake = 0; flat = T.hide = false; T.form = ""; T.sx = T.sy = 1; T.prop = null; T.fall = false; T.y = 0;
+      fight = fx = sky = over = rift = null; dark = bright = shake = 0; flat = T.hide = T.doom = false; T.form = ""; T.knight = null; stark = 0; T.sx = T.sy = 1; T.prop = null; T.fall = false; T.y = 0;
       for (const b of bugs) if (b.hit || b.dummy) b.dead = true;
     };
     const waiting = () => bugs.filter(b => !b.hit && !b.dummy);
@@ -207,7 +228,7 @@ const Scene = (() => {
      * one comes again, never with fewer than four others in between. The size of the wave picks among those that can come.
      */
     const plan = size => {
-      if (frame >= boss && (size >= .5 || frame >= boss + 120 * FPS)) return ultimate;
+      if (frame >= due.boss && (size >= .5 || frame >= due.boss + 2 * MIN)) return ultimate;
       const toss = (a, b) => (coin.get(a) ?? 0) - (coin.get(b) ?? 0), want = 1 + CUTS.filter(c => size >= c).length, off = m => Math.abs(levelOf(m) - want);
       const free = bag.filter(m => bouts - (last.get(m) ?? -9) >= 4);
       return (free.length ? free : bag).toSorted((a, b) => off(a) - off(b) || toss(a, b))[0];
@@ -225,6 +246,10 @@ const Scene = (() => {
     const gap = () => Math.round((stage()[0] + stage()[1]) / 2);
     const middle = () => Math.round(Math.max(stage()[0], Math.min(W / 2, stage()[1])));
 
+    /** Berserk mode on the router: Tux wears the black armour for as long as it is on. */
+    const armed = () => !lost && !!v?.dns?.berserk_until;
+    const big = () => suit || T.form === "berserk";
+
     const mbit = () => (v?.down ?? 0) / 1e6;
     const online = () => v?.net.state === "online";
     const broken = () => v && (v.net.state === "offline" || v.net.state === "no_uplink");
@@ -239,7 +264,7 @@ const Scene = (() => {
       if (sayBox.hidden) return;
       const w = sayBox.offsetWidth, x = Math.min(Math.max(8, T.x * scale - w / 2), W * scale - w - 8);
       sayBox.style.left = Math.round(x) + "px";
-      sayBox.style.bottom = Math.round((H - GROUND + 23 + T.y + (T.form ? 4 : 0)) * scale + 6) + "px";
+      sayBox.style.bottom = Math.round(Math.min((H - GROUND + (big() ? 43 : 23 + (T.form ? 4 : 0)) + T.y) * scale + 6, H * scale - sayBox.offsetHeight - 8)) + "px";
       sayBox.style.setProperty("--tip", Math.round(Math.min(Math.max(14, T.x * scale - x), w - 14)) + "px");
     }
 
@@ -473,9 +498,11 @@ const Scene = (() => {
       * score(rate) { say(`New record: ${rate}!`, 5); yield* jump(14); yield* GAGS.dance(); },
       /** A wave of ads came down the line. The more there are, the higher its level and the stronger the attack. */
       * zap() {
-        const pack = waiting(), n = ads(pack), move = plan(bigness(n));
+        const pack = waiting(), n = ads(pack), dressed = suit;
         real.push(n); if (real.length > 60) real.shift();
         try { localStorage.setItem("waves", JSON.stringify(real)); } catch { /* then it is forgotten with the page */ }
+        if (dressed) return yield* hunt(pack);
+        const move = flooded() ? berserk : plan(bigness(n));
         T.dir = -1;
         yield* attack(pack, move, false);
         yield* pose(8, { eyes: "happy" });
@@ -494,21 +521,38 @@ const Scene = (() => {
     // ---------------------------------------------------------------- the attacks
 
     // by level
-    const MOVES = [[gun], [thunder, launcher], [purple, slash], [arise, gear5], [ultimate]];
+    const MOVES = [[gun], [thunder, launcher], [purple, slash], [arise, gear5], [ultimate], [berserk]];
     const flip = () => { luck = Math.random(); for (const m of MOVES.flat()) coin.set(m, Math.random()); };
     flip();
-    let bag = MOVES.slice(0, 4).flat();
+    const SEVEN = MOVES.slice(0, 4).flat();
+    let bag = SEVEN;
+    // what was dealt stays dealt when the page is loaded again, and the clocks go on
+    const keep = () => {
+      const last7 = [...last].sort((a, b) => a[1] - b[1]).map(([m]) => m.name), at = Object.entries(due).map(([k, f]) => [k, Date.now() + (f - frame) / FPS * 1000]);
+      try { localStorage.setItem("cards", JSON.stringify({ bag: bag.map(m => m.name), last: last7, due: Object.fromEntries(at) })); } catch { /* then it is forgotten with the page */ }
+    };
+    try {
+      const kept = JSON.parse(localStorage.getItem("cards")), find = names => SEVEN.filter(m => names.includes(m.name));
+      if (kept) {
+        for (const n of kept.last) for (const m of find([n])) last.set(m, ++bouts);
+        if (find(kept.bag).length) bag = find(kept.bag);
+        for (const k of Object.keys(due)) { const left = (kept.due[k] - Date.now()) / 1000 * FPS; if (left > 0 && left < 25 * MIN) due[k] = left; }
+      }
+    } catch { /* a new deck */ }
     function* attack(pack, move, training) {
       fight = { lv: levelOf(move), hp: 1, pack, training };
-      if (move === ultimate) boss = frame + between(9, 11) * 60 * FPS;
+      if (move === ultimate) due.boss = frame + between(9, 11) * MIN;
+      else if (move === berserk) due.storm = frame + 20 * MIN;
       else {
         last.set(move, ++bouts);
         bag = bag.filter(m => m !== move);
-        if (!bag.length) bag = MOVES.slice(0, 4).flat();
+        if (!bag.length) bag = SEVEN;
       }
+      keep();
       flip();
       yield* move(pack);
       fight = null;
+      if ([gear5, ultimate, berserk].includes(move)) yield* feast(move);
       fought = frame;
     }
 
@@ -517,7 +561,7 @@ const Scene = (() => {
     function hurt(share, points) {
       if (!fight) return;
       fight.hp = Math.max(0, fight.hp - share);
-      if (points) fly("-" + points, lead(fight.pack) - 1, GROUND - (fight.lv === 5 ? 29 : 21) - (fight.training ? 6 : 0), .2, -1, 10, C.W); // above the bar, not on it
+      if (points) fly("-" + points, lead(fight.pack) - 1, GROUND - (fight.own ? fight.own + 8 : fight.lv === 5 ? 29 : 21) - (fight.training ? 6 : 0), .2, -1, 10, C.W); // above the bar, not on it
     }
     /** The end of a wave: the yellow number is real, it is how many ads were blocked. */
     function finish(pack) {
@@ -541,7 +585,7 @@ const Scene = (() => {
     }
     const disc = (g, x, y, r, c) => { g.fillStyle = c; for (let i = -r; i <= r; i++) { const w = Math.round(Math.sqrt(r * r + r * .8 - i * i)); g.fillRect(Math.round(x - w), Math.round(y + i), 2 * w + 1, 1); } };
 
-    const line = (g, x0, y0, x1, y1, c) => { g.fillStyle = c; const k = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 0; i <= k; i++) g.fillRect(Math.round(x0 + (x1 - x0) * i / k), Math.round(y0 + (y1 - y0) * i / k), 1, 1); };
+    const line = (g, x0, y0, x1, y1, c) => { g.fillStyle = c; const k = Math.max(1, Math.abs(x1 - x0), Math.abs(y1 - y0)); for (let i = 0; i <= k; i++) g.fillRect(Math.round(x0 + (x1 - x0) * i / k), Math.round(y0 + (y1 - y0) * i / k), 1, 1); };
     const sheathed = (g, x, y) => { line(g, x - 3, y - 6, x + 13, y - 2, C.s); line(g, x - 3, y - 5, x + 13, y - 1, C.N); line(g, x - 9, y - 8, x - 4, y - 7, C.Y); line(g, x - 4, y - 9, x - 4, y - 5, C.W); };
     /** Flames around Tux. */
     const aura = (g, c1, c2, high = 1) => { for (let i = 0; i < 16; i++) { const a = i - 8, h = Math.round((15 + ((i * 7 + frame * 3) % 9) + (8 - Math.abs(a))) * high); g.fillStyle = i % 3 ? c1 : c2; g.fillRect(Math.round(T.x + a * 1.5), GROUND + 2 - T.y - h, 1 + i % 2, h); } };
@@ -675,8 +719,11 @@ const Scene = (() => {
       // the blindfold comes off
       for (const b of pack) b.hit = true;
       T.form = "gojo"; T.pose = { l: "down", r: "up", eyes: "open" }; bright = .55; dark = 0; fx = null;
-      say("Domain expansion.", 2.2);
-      sky = g => {
+      // the other space is rare: it has a clock of its own, most of the time there is only purple
+      const open = frame >= due.domain;
+      if (open) { due.domain = frame + between(14, 18) * MIN; keep(); }
+      say(open ? "Domain expansion." : "Red and blue make...", 2.2);
+      if (open) sky = g => {
         const x = Math.round(T.x), y = GROUND - 14;
         g.fillStyle = "#04040c"; g.fillRect(0, 0, W, GROUND);
         for (let i = 0; i < 90; i++) {
@@ -686,8 +733,8 @@ const Scene = (() => {
         disc(g, x, y, 21, C.B); disc(g, x, y, 20, C.W); disc(g, x, y, 18, "#04040c");
         g.fillStyle = BG; g.fillRect(0, GROUND, W, H); g.fillStyle = LINE; g.fillRect(0, GROUND, W, 1);
       };
-      for (let i = 0; i < 28; i++) { if (i % 8 === 4) fly("?", pack[(i >> 3) % pack.length].x - 1, GROUND - 22, 0, -.4, 10, C.B); yield; }
-      hurt(.3, 3000 + Math.floor(Math.random() * 900));
+      for (let i = 0; i < (open ? 28 : 8); i++) { if (open && i % 8 === 4) fly("?", pack[(i >> 3) % pack.length].x - 1, GROUND - 22, 0, -.4, 10, C.B); if (!open) dark = i * .08; yield; }
+      if (open) hurt(.3, 3000 + Math.floor(Math.random() * 900));
       let r = 0, apart = 1, x = null;
       const start = T.x - 20, y = GROUND - 11;
       T.pose = { l: "out", r: "out", eyes: "open" };
@@ -713,7 +760,7 @@ const Scene = (() => {
       }
       for (const b of pack) b.x = Math.max(b.x, SERVER + 40);
       hurt(1, 7000 + Math.floor(Math.random() * 900)); finish(pack);
-      bright = .5; over = null; sky = null; T.form = "blind"; T.pose = { eyes: "none" };
+      bright = .5; over = null; sky = null; dark = 0; T.form = "blind"; T.pose = { eyes: "none" };
       yield* pose(10, { eyes: "none" });
       say(pick(["On this network, I alone am the firewall.", "Nothing gets through. Nothing.", "Was that all of them?"]), 3.4);
       yield* pose(20, { l: "down", r: "hold", eyes: "none" });
@@ -855,13 +902,574 @@ const Scene = (() => {
       finish(pack);
       for (let i = 0; i < 10; i++) yield;
       bright = .4; sky = fx = null; T.form = ""; flat = false;
-      say(pick(["Phew. I need a snack.", "That was fun. Again?", "Free! Like software."]), 3);
-      yield* pose(14, { eyes: "shut" });
+      yield* pose(12, { eyes: "shut" });
+    }
+    /** After the biggest fights Tux is starving: he wants meat and gets fish, a mountain of it. */
+    function* feast(move) {
+      const n = Math.max(1, Math.min(4, Math.floor((router() - stage()[0] - 24) / 10))), heap = [];
+      for (let row = 0; row < n; row++) for (let i = 0; i < n - row; i++) heap.push({ x: 16 + i * 10 + row * 5, y: row * 5, at: heap.length * 2 });
+      const home = Math.max(stage()[0], Math.min(T.x, router() - 26 - n * 10));
+      T.prop = null;
+      yield* pose(8, { eyes: "shut" });
+      say(move === gear5 ? "MEAT! Where is my meat?!" : move === ultimate ? "Saving the internet makes me SO hungry." : "Need... food...", 2.8);
+      yield* pose(10, { l: "up", r: "up", eyes: "open" });
+      yield* go(home + 34, 3.4); fly("?", T.x + 9, GROUND - 21, .2, -.5, 14, C.Y); yield* pose(8, { eyes: "right" });
+      yield* go(home, 3.4); fly("?", T.x - 12, GROUND - 21, -.2, -.5, 14, C.Y); yield* pose(6, { eyes: "left" });
+      // it rains fish
+      const x0 = T.x, food = g => { for (const f of heap) if (f.now != null) g.drawImage(pic.fish, Math.round(x0 + f.x), Math.round(f.now)); };
+      fx = food; T.dir = 1;
+      for (let i = 0; heap.some(f => f.now !== GROUND - 6 - f.y); i++) {
+        for (const f of heap) if (i >= f.at) f.now = Math.min(GROUND - 6 - f.y, -8 + (i - f.at) ** 2 * 1.3);
+        if (i === 5) say(move === gear5 ? "FISH! Even better!" : "FISH!", 2.4);
+        T.pose = i < 5 ? { eyes: "up" } : { eyes: "happy", l: "up", r: "up", feet: i % 4 < 2 ? "left" : "right" };
+        yield;
+      }
+      for (let k = 1; heap.length; k++) {
+        const f = heap.pop(), from = [x0 + f.x, f.now], bite = { now: f.now };
+        for (let i = 1; i <= 2; i++) { fx = g => { food(g); g.drawImage(pic.fish, Math.round(from[0] + (x0 + 2 - from[0]) * i / 2), Math.round(bite.now + (GROUND - 17 - bite.now) * i / 2)); }; T.pose = { l: "down", r: "up", eyes: "open" }; yield; }
+        fx = food;
+        fly("bone", T.x - 6, GROUND - 16, -between(.7, 1.7), -between(.9, 1.5), 16);
+        if (k % 3 === 1) fly("NOM", T.x + pick([-20, 8]), GROUND - 22, between(-.2, .2), -.6, 10, C.E);
+        T.sx = 1 + Math.min(.4, k * .04);
+        for (let i = 0; i < 2; i++) { T.pose = { l: "hold", r: "hold", eyes: i ? "happy" : "shut" }; yield; }
+      }
+      fx = null;
+      say(pick(["Burp. Thanks for the meal!", "So full. Nobody make me run.", "Best. Fish. Ever."]), 3);
+      yield* pose(24, { l: "hold", r: "hold", eyes: "happy" });
+      while (T.sx > 1) { T.sx = Math.max(1, T.sx - .05); yield; }
+    }
+    // ---------------------------------------------------------------- Berserk mode: the one in the black armour
+
+    const REST = { hand: [4, -18], blade: -2.6, two: false, arm: [10, -9], cannon: false, feet: [[-7, 0], [7, 0]], lean: 0, drop: 0, lift: 0, nod: 0, wind: .2, jaw: 0, eye: 1, blood: 0 };
+    const K = Object.fromEntries(Object.entries({
+      rest: {},
+      guard: { hand: [18, -28], blade: Math.PI / 2, two: true, wind: .4 },
+      ready: { hand: [-9, -13], blade: -3.4, arm: [16, -14], feet: [[-11, 0], [9, 0]], lean: 4, drop: 3, wind: .5 },
+      high: { hand: [-6, -30], blade: -2.85, two: true, feet: [[-11, 0], [9, 0]], lean: -2, drop: 2, wind: .5 },
+      cut: { hand: [13, -15], blade: .16, two: true, feet: [[-14, 0], [12, 0]], lean: 6, drop: 4, wind: 1, jaw: 2, blood: 1 },
+      aim: { hand: [-11, -11], blade: -3.5, arm: [23, -23], feet: [[-12, 0], [9, 0]], lean: 1, drop: 2, wind: .4 },
+      leap: { hand: [2, -37], blade: -2.3, two: true, feet: [[-8, -7], [7, -5]], lean: 3, wind: 1, jaw: 3 },
+      dive: { hand: [12, -20], blade: 1.1, two: true, feet: [[-9, -4], [8, -2]], lean: 5, wind: .2, jaw: 3 },
+      down: { hand: [16, -18], blade: .42, two: true, feet: [[-13, 0], [9, 0]], lean: 6, drop: 7, wind: .8, jaw: 1, blood: 1 },
+      block: { hand: [16, -12], blade: -1.45, two: true, feet: [[-13, 0], [9, 0]], lean: 3, drop: 4, wind: .7 },
+      roar: { hand: [-14, -13], blade: -3.7, arm: [18, -26], feet: [[-12, 0], [11, 0]], drop: 1, jaw: 3, nod: -1, wind: 1 },
+      kneel: { hand: [17, -24], blade: Math.PI / 2, two: true, feet: [[-10, 0], [9, 0]], lean: 2, drop: 8, nod: 2, wind: .1, eye: .3 },
+      raise: { hand: [8, -33], blade: -1.35, arm: [9, -8], jaw: 1, wind: .6 },
+      grip: { hand: [-9, -12], blade: -3.45, arm: [17, -6], feet: [[-9, 0], [11, 0]], lean: 5, drop: 8, wind: .4 },
+    }).map(([k, p]) => [k, { ...REST, ...p }]));
+    const blend = (a, b, k) => a == null || b == null ? b : typeof a === "number" ? a + (b - a) * k : Array.isArray(a) ? a.map((x, i) => blend(x, b[i], k)) : typeof a === "object" ? Object.fromEntries(Object.keys(b).map(q => [q, blend(a[q] ?? b[q], b[q], k)])) : b;
+    /** From what he is doing now to another pose, in `n` frames. */
+    function* turn(n, to, each) { const from = T.knight ?? K.rest; for (let i = 1; i <= n; i++) { T.knight = blend(from, to, 1 - (1 - i / n) ** 2); each?.(i); yield; } }
+    /** He stands there and breathes. */
+    function* hold(n, each) { const p = T.knight ?? K.rest; for (let i = 0; i < n; i++) { T.knight = { ...p, lift: frame % 18 < 9 ? 0 : 1 }; each?.(i); yield; } T.knight = p; }
+    /** The point `r` along the blade, in the world. */
+    const along = (r = Knight.REACH, p = T.knight) => [T.x + T.dir * (p.hand[0] + p.lean + Math.cos(p.blade) * r), GROUND + 1 - T.y + p.hand[1] + p.drop + Math.sin(p.blade) * r];
+    /** The heavy walk. */
+    function* stride(x, speed = 1.2, p = K.rest, each) {
+      const [a, b] = stage(), to = Math.min(Math.max(x, a), b);
+      T.dir = to >= T.x ? 1 : -1;
+      for (let way = 0, last = 0; Math.abs(to - T.x) > speed; way += speed) {
+        T.x += T.dir * speed;
+        const f = -way / 30, foot = Math.floor(-f * 2);
+        if (foot !== last) { last = foot; if (speed < 2) shake = 1; for (const q of [-1, 1]) fly("smoke", T.x + q * 6, GROUND - 1, q * .3, -.15, 6); }
+        T.knight = { ...p, feet: Knight.steps(f, 8, 4), lean: p.lean + 2, lift: way % 15 < 7 ? 0 : 1, wind: Math.min(1, .3 + speed * .2) };
+        each?.();
+        yield;
+      }
+      yield* turn(3, p);
+    }
+    /** What the blade leaves in the air, between two angles; thin at its beginning. */
+    function sweep(g, a0, a1, p = T.knight) {
+      const cx = p.hand[0] + p.lean, cy = p.hand[1] + p.drop, n = Math.max(12, Math.round(Math.abs(a1 - a0) * 38));
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + (a1 - a0) * i / n, w = Math.ceil(13 * (i / n) ** 1.6);
+        for (let k = 0; k < w; k += 1.5) { const x = cx + Math.cos(a) * (Knight.REACH + 1 - k), y = cy + Math.sin(a) * (Knight.REACH + 1 - k) - T.y; if (y > 0) continue; g.fillStyle = k < 2 ? C.W : k < 5 ? "#ff8d86" : k < 9 ? C.R : C.q; g.fillRect(Math.round(T.x + T.dir * x), Math.round(GROUND + y), 2, 2); }
+      }
+    }
+    /** One blow: back with the sword, a breath, and through. `hit` is called when it lands. */
+    function* swing(from, to, { wait = 5, n = 3, after = 6, hit } = {}) {
+      yield* turn(wait, from);
+      const a0 = from.blade;
+      for (let i = 1; i <= n; i++) { const p = T.knight = blend(from, to, i / n); over = g => sweep(g, a0, p.blade, p); if (i === n) hit?.(); yield; }
+      for (let i = 1; i <= after; i++) { over = i < 5 ? g => sweep(g, a0 + (to.blade - a0) * i / 5, to.blade, to) : null; yield; }
+      over = null;
+    }
+    /** Sparks where steel meets something. */
+    const sparks = (x, y, n) => { for (let i = 0; i < n; i++) fly(pick(["ember", "ember", "spark"]), x, y, between(-2.4, 2.4), -between(.3, 2.6), 10); };
+    /** The end of a wave under the sword: two halves of everything. The yellow number is real, it is how many ads were blocked. */
+    function fell(pack, cut = true) {
+      for (const b of pack) {
+        if (b.dead) continue;
+        b.hit = b.dead = true;
+        if (cut) { fly(b.dummy ? "topw" : "top", b.x, GROUND - 6, between(-1.8, -.6), -between(1.2, 2.2), 16); fly(b.dummy ? "loww" : "low", b.x, GROUND - 2, between(.1, .8), -.7, 16); }
+        burst(b.dummy ? "chip" : "gore", b.x, cut ? 6 : 10, cut ? 2 : 3.4, 2.6, 14);
+      }
+      if (!fight?.training) fly("+" + ads(pack), lead(pack) - 10, GROUND - 17, 0, -.45, 26, C.Y);
+      if (fight?.pack.every(b => b.dead)) fight.hp = 0;
+    }
+    /** He waits for them, and they come. */
+    function* closer(pack, p = K.ready) {
+      T.dir = -1;
+      if (T.x < stage()[0] + 46) { yield* stride(stage()[0] + 58, 2.4, K.rest); T.dir = -1; }
+      yield* turn(4, p);
+      for (let i = 0; i < 40 && lead(pack) < T.x - 56; i++) yield;
+    }
+    const muzzle = () => { const p = T.knight; return [T.x + T.dir * (Math.min(24, p.arm[0]) + p.lean + 8), GROUND + 1 - T.y + p.arm[1] + p.drop]; };
+
+    /** The bow on his iron arm: bolt after bolt. */
+    function* bolts(pack) {
+      yield* closer(pack, K.aim);
+      for (const b of [...pack].sort((p, q) => q.x - p.x)) {
+        for (let i = 0; i < 3; i++) {
+          const [mx, my] = muzzle(), ty = GROUND - 5 + i;
+          T.knight = { ...K.aim, arm: [20, -23], lean: 0 };
+          fx = g => { line(g, mx, my, b.x, ty, C.R); line(g, mx + T.dir * 7, my + 1, b.x + 5, ty, C.W); disc(g, mx, my, 2, C.Y); };
+          hurt(.33 / pack.length, i % 2 ? 0 : 90 + Math.floor(Math.random() * 60)); burst(b.dummy ? "chip" : "gore", b.x, 2, 1.6, 1.6, 8);
+          yield; fx = null; T.knight = K.aim; yield;
+        }
+        shake = 3; fell([b], false);
+        yield;
+      }
+      yield* hold(6);
+    }
+    /** One step, one cut, and nothing is left standing. */
+    function* cleave(pack) {
+      yield* closer(pack);
+      yield* hold(5);
+      const from = T.x, to = Math.max(stage()[0] - 8, lead(pack) + 34);
+      yield* turn(2, { ...K.ready, drop: 6, lean: 7 });
+      for (let i = 1; i <= 3; i++) { T.x = from + (to - from) * i / 3; fly("smoke", T.x + 12, GROUND - 2, 1, -.2, 8); yield; }
+      yield* swing({ ...K.ready, drop: 5 }, K.cut, { wait: 1, n: 3, after: 5, hit: () => { stark = 2; shake = 14; hurt(1, 1200 + Math.floor(Math.random() * 700)); } });
+      for (const b of pack) b.hit = true;
+      yield* hold(4);
+      fell(pack); shake = 5;
+      yield* hold(12);
+      yield* turn(3, { ...K.cut, blade: .9, hand: [12, -18] }, () => { const [x, y] = along(38); burst("gore", x, 2, 1.5, .8, 8); if (y > GROUND) sparks(x, GROUND - 1, 2); }); // off with the dirt
+      yield* turn(5, K.rest);
+    }
+    /** The hand of his iron arm folds down, and there is a cannon behind it. */
+    function* blast(pack) {
+      yield* closer(pack, { ...K.aim, cannon: true });
+      if (Math.random() < .5) say(pick(["Open wide.", "This hand is loaded.", "Stand still."]), 2);
+      for (let i = 0; i < 12; i++) {
+        const [x, y] = muzzle();
+        fx = g => { for (let k = 0; k < 5; k++) { const a = k * 1.26 + frame, r = 13 - i; g.fillStyle = k % 2 ? C.O : C.R; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 1, 1); } disc(g, x, y, Math.floor(i / 5), i % 2 ? C.W : C.O); };
+        dark = Math.min(.35, i * .04);
+        if (i === 9) shake = 4;
+        yield;
+      }
+      const [x, y] = muzzle(), end = lead(pack), far = Math.min(...pack.map(b => b.x)) - 8;
+      dark = 0; bright = .5; stark = 2; shake = 22;
+      for (const b of pack) b.hit = true;
+      for (let i = 0; i < 11; i++) {
+        T.x = Math.min(stage()[1], T.x + Math.max(0, 5 - i)); T.knight = { ...K.aim, cannon: true, arm: [20, -25 + Math.min(4, i)], lean: -3 + i * .3, wind: 1 };
+        fly("smoke", T.x + 8, GROUND - 2, between(.4, 1.6), -.2, 9);
+        fx = i > 6 ? null : g => {
+          for (const [c, q] of [[C.q, 0], [C.R, 2], [C.O, 4], [C.E, 6]]) for (let k = 0; k <= 14; k++) { const u = k / 14, r = Math.round((2 + u * 12) * (1 - i / 8)) - q; if (r > 0) disc(g, x + (far - x) * u, y + (GROUND - 7 - y) * u, r, c); }
+          if (i < 2) for (let k = -2; k <= 2; k++) line(g, x, y, x + 9, y + k * 6, C.Y);
+        };
+        if (i === 2) { hurt(1, 3000 + Math.floor(Math.random() * 900)); fell(pack, false); for (let k = 0; k < 14; k++) fly(k % 2 ? "ember" : "smoke", end + between(-24, 8), GROUND - between(2, 14), between(-1.4, .8), -between(.3, 1.6), 20); }
+        yield;
+      }
+      for (let i = 0; i < 12; i++) { const q = muzzle(); if (i % 2) fly("smoke", ...q, -.2, -.5, 12); yield; }
+      yield* turn(4, { ...K.aim, arm: [14, -26] }); // the hand snaps back
+      fly("CLACK", T.x - 34, GROUND - 38, -.1, -.3, 9, C.G);
+      yield* turn(5, K.rest);
+    }
+    /** Round and round, right through them. */
+    function* whirl(pack) {
+      yield* closer(pack);
+      const home = T.x, to = Math.max(stage()[0] - 20, Math.min(...pack.map(b => b.x)) + 4), n = 22;
+      for (const b of pack) b.hit = true;
+      for (let i = 0; i <= n; i++) {
+        const k = i / n, a = -3.4 + i * .95;
+        T.x = home + (to - home) * Math.min(1, k * 1.25); T.y = Math.round(5 * Math.sin(k * Math.PI));
+        T.knight = { ...K.cut, blade: a, hand: [8 + 4 * Math.cos(a), -18], feet: i % 4 < 2 ? K.cut.feet : K.ready.feet, jaw: 3 };
+        const p = T.knight; over = g => sweep(g, a - 2.4, a, p);
+        const near = pack.filter(b => !b.dead && Math.abs(b.x - T.x) < 34);
+        if (near.length) { hurt(near.length / pack.length, 700 + Math.floor(Math.random() * 500)); fell(near); shake = 9; }
+        if (i % 3 === 0) fly("smoke", T.x + between(-8, 8), GROUND - 2, between(-1.5, 1.5), -.3, 9);
+        yield;
+      }
+      over = null; T.y = 0; shake = 10;
+      fell(pack.filter(b => !b.dead));
+      yield* turn(3, K.down, () => { const [x] = along(30); sparks(x, GROUND - 1, 3); });
+      yield* hold(14);
+      yield* turn(6, K.rest);
+    }
+    /** Up out of the picture, and down again with all of that iron. */
+    function* slam(pack) {
+      yield* closer(pack, { ...K.high, drop: 6 });
+      yield* hold(4);
+      const from = T.x, to = Math.max(stage()[0] - 6, lead(pack) + 24);
+      for (let i = 1; i <= 7; i++) { T.y = Math.round(74 * Math.sin(i / 7 * Math.PI / 2)); T.x = from + (to - from) * i / 9; T.knight = K.leap; if (i === 1) { shake = 6; burst("smoke", T.x, 8, 2, .8, 9); } yield; }
+      T.hide = true;
+      for (const b of pack) b.hit = true;
+      for (let i = 0; i < 9; i++) { dark = .1 + i * .04; const r = 2 + i * 2; fx = g => { g.fillStyle = "#050205"; g.fillRect(Math.round(to - 16 - r), GROUND - 1, 2 * r, 2); }; yield; }
+      T.hide = false; T.x = to; T.knight = K.dive;
+      for (const y of [40, 14]) { T.y = y; over = g => { for (let k = -2; k < 3; k++) line(g, to + k * 5, 0, to + k * 5, GROUND - y - 30, k ? C.q : C.R); }; yield; }
+      T.y = 0; T.knight = K.down; over = null; dark = 0; bright = .5; stark = 3; shake = 26;
+      hurt(1, 6666); fell(pack, false);
+      const x0 = to - 24;
+      for (let i = 0; i < 16; i++) {
+        // the ground breaks open to the left and to the right
+        fx = g => { for (let k = 0; k < 9; k++) for (const q of [-1, 1]) { const h = Math.round((34 - k * 3 - k % 2 * 6) * Math.sin(Math.min(1, Math.max(0, (i + 2 - k * .5) / 9)) * Math.PI)), x = x0 + q * (4 + k * 8), top = x + q * h * .35; if (h > 2) { Knight.poly(g, [[x - 6, GROUND], [x + 6, GROUND], [top, GROUND - h]], C.R); Knight.poly(g, [[x - 4, GROUND], [x + 5, GROUND], [top, GROUND - h + 3]], "#2a0a10"); line(g, x - q * 2, GROUND - 2, top, GROUND - h + 2, "#87524a"); } } };
+        if (i < 6) for (const q of [-1, 1]) { fly("ember", x0 + q * i * 11, GROUND - 4, q * .8, -between(1, 2.4), 14); fly("smoke", x0 + q * i * 11, GROUND - 3, q * .6, -.5, 12); }
+        yield;
+      }
+      fx = null;
+      yield* hold(8);
+      yield* turn(8, K.rest);
+    }
+    /** The lights go out. What moves in there has one red eye. */
+    function* rush(pack) {
+      yield* closer(pack);
+      for (let i = 0; i < 10; i++) { dark = i * .09; yield; }
+      for (const b of pack) b.hit = true;
+      const home = T.x, left = Math.max(SERVER + 26, Math.min(...pack.map(b => b.x)) - 16), cuts = [];
+      T.hide = true;
+      for (let k = 0; k < 5; k++) {
+        const a = k % 2 ? left : home, b = k % 2 ? home : left, y0 = GROUND - pick([34, 22, 10]), y1 = GROUND - pick([30, 18, 8]);
+        cuts.push([a, y0, b, y1]);
+        for (let i = 1; i <= 3; i++) {
+          const u = i / 3, x = a + (b - a) * u, y = y0 + (y1 - y0) * u;
+          over = g => { for (const c of cuts.slice(0, -1)) line(g, ...c, C.q); line(g, a, y0, x, y, C.R); line(g, a, y0 + 1, x, y + 1, C.R); disc(g, x, y, 2, C.R); disc(g, x, y, 1, C.W); };
+          yield;
+        }
+        hurt(.19, k % 2 ? 0 : 1000 + Math.floor(Math.random() * 999)); shake = 6;
+      }
+      T.x = Math.max(stage()[0], left + 30); T.dir = 1; T.hide = false; T.knight = K.cut;
+      over = g => { for (const c of cuts) line(g, ...c, C.R); };
+      yield* hold(5);
+      over = null;
+      yield* turn(5, { ...K.guard, wind: .8 });
+      yield* hold(5);
+      stark = 2; dark = 0; shake = 14; hurt(1, 9999); fell(pack);
+      yield* hold(8);
+      if (Math.random() < .6) say(pick(["Too slow.", "They never saw me.", "Next."]), 2);
+      yield* hold(16);
+      yield* turn(6, K.rest);
+    }
+    /** The boss's place: something with a mouth as big as its hunger. It is cut from top to bottom. */
+    function* apostle(pack) {
+      yield* closer(pack, K.rest);
+      for (const b of pack) b.hit = true;
+      T.dir = -1;
+      if (T.x < 154) { yield* stride(Math.min(154, stage()[1]), 2, K.rest); T.dir = -1; }
+      const B = { x: Math.max(SERVER + 46, T.x - 80), up: 0, jaw: 0, dx: 0, claw: 0 }, X = () => Math.round(B.x + B.dx);
+      fight.own = 42; for (const [i, b] of pack.entries()) b.x = B.x + 4 - i;
+      const thing = g => {
+        const h = Math.min(APOSTLE.height, Math.round(B.up)), x = X() - 23, y = GROUND + 1 - h, j = Math.round(B.jaw), m = Math.min(h, 21);
+        if (j) { g.fillStyle = C.e; g.fillRect(x + 9, y + 18, 28, j + 5); }
+        g.drawImage(APOSTLE, 0, 0, 46, m, x, y - j, 46, m);
+        if (h > 21) g.drawImage(APOSTLE, 0, 21, 46, h - 21, x, y + 21, 46, h - 21);
+        if (B.claw) for (let k = 0; k < 3; k++) { const x0 = x + 40 + k * 2, y0 = GROUND - 30 + k * 4; for (let i = 0; i < B.claw * 5; i++) { g.fillStyle = i > B.claw * 5 - 5 ? C.W : C.R; g.fillRect(Math.round(x0 + i * 1.3), Math.round(y0 + i * i * .02 + i * .45), 2, 2); } }
+      };
+      fx = thing;
+      yield* turn(5, K.ready);
+      for (let i = 0; i < 20; i++) { B.up = i * 1.6; B.dx = i % 2; dark = Math.min(.25, i * .02); if (i % 4 === 0) shake = 5; for (const q of [-1, 1]) fly(i % 2 ? "gore" : "smoke", B.x + q * between(4, 18), GROUND - 2, q * .8, -between(.6, 2), 12); if (i === 6) say(pick(["There you are.", "Finally. A big one.", "You are the one they are afraid of?"]), 2.4); yield; }
+      B.up = 99; B.dx = 0;
+      for (let i = 0; i < 14; i++) { B.jaw = Math.min(6, i); B.dx = i % 2 ? 1 : -1; shake = 8; T.knight = { ...K.ready, wind: 1 }; if (i % 7 === 0) fly("RAAAH", B.x + 26, GROUND - 38, .9, -.2, 12, C.R); yield; }
+      B.jaw = 1; B.dx = 0;
+      // its claw, on the flat of the sword
+      yield* turn(4, K.block);
+      for (let i = 1; i <= 4; i++) { B.claw = i; yield; }
+      shake = 14; stark = 1; const [sx, sy] = along(24); sparks(sx, sy, 18); fly("CLANG", T.x - 40, GROUND - 46, 0, -.4, 10, C.W);
+      const pushed = T.x;
+      for (let i = 1; i <= 8; i++) { T.x = Math.min(stage()[1], pushed + 24 * (1 - (1 - i / 8) ** 2)); B.claw = i < 3 ? 4 : 0; fly("smoke", T.x - 10, GROUND - 1, -.6, -.3, 8); fly("ember", T.x - 12, GROUND - 1, -1, -.8, 8); yield; }
+      yield* hold(5);
+      // a shot into the open mouth
+      yield* turn(4, { ...K.aim, cannon: true }, i => { B.jaw = 1 + i; });
+      say(pick(["Eat this.", "Say aah."]), 1.4);
+      yield* hold(5);
+      const [x, y] = muzzle();
+      bright = .4; shake = 18; hurt(.45, 4000 + Math.floor(Math.random() * 999));
+      for (let i = 0; i < 8; i++) {
+        T.knight = { ...K.aim, cannon: true, arm: [19, -26], lean: -3, wind: 1 };
+        fx = g => { thing(g); for (const [c, q] of [[C.R, 0], [C.O, 2], [C.E, 4]]) { const r = 9 - i - q; if (r > 0) { for (let k = 0; k < 9; k++) disc(g, x + (B.x + 8 - x) * k / 8, y + (GROUND - 16 - y) * k / 8, Math.max(1, Math.round(r / 2)), c); disc(g, B.x, GROUND - 16, r + 3, c); } } };
+        B.dx = i % 2 ? -2 : -4; if (i < 5) { fly("smoke", B.x + between(-10, 10), GROUND - 18, between(-1, 1), -1, 16); fly("gore", B.x, GROUND - 16, between(-2, 2), -between(.6, 2.4), 14); }
+        yield;
+      }
+      fx = thing; B.jaw = 4; B.dx = -3;
+      yield* turn(4, { ...K.high, drop: 6 });
+      // and now from above
+      const from = T.x, to = B.x + 34;
+      for (let i = 1; i <= 8; i++) { T.y = Math.round(40 * Math.sin(i / 8 * Math.PI * .6)); T.x = from + (to - from) * i / 8; T.knight = K.leap; if (i === 1) shake = 6; yield; }
+      for (let i = 1; i <= 2; i++) { T.y = 40 - i * 20; T.knight = blend(K.leap, K.down, i / 2); const p = T.knight; over = g => sweep(g, -2.3, p.blade, p); yield; }
+      T.y = 0; T.knight = K.down; over = null; stark = 4; shake = 28; hurt(1, 66666);
+      fight.hp = 0;
+      const seam = B.x - 3;
+      for (let i = 0; i < 9; i++) { over = g => { g.fillStyle = C.W; g.fillRect(Math.round(seam), 0, i < 3 ? 2 : 1, GROUND); }; yield; }
+      over = null;
+      for (let i = 0; i < 18; i++) {
+        fx = g => { for (const q of [0, 1]) { const x = Math.round(seam - 23 + q * 23 + (q ? 1 : -1) * i * .8), y = GROUND + 1 - APOSTLE.height + Math.round(i * i * .1); g.drawImage(APOSTLE, q * 23, 0, 23, Math.max(1, GROUND + 1 - y), x, y, 23, Math.max(1, GROUND + 1 - y)); } };
+        if (i < 12) for (let k = 0; k < 3; k++) fly("gore", seam + between(-3, 3), GROUND - between(4, 26), between(-1.8, 1.8), -between(.8, 2.8), 16);
+        if (i === 3) { shake = 12; fell(pack, false); }
+        yield;
+      }
+      fx = null; dark = 0;
+      yield* turn(6, { ...K.guard, blood: 1 });
+      say(pick(["I have met worse. On Tuesdays.", "Big mouth. Nothing behind it.", "Is that all of you?"]), 3);
+      yield* hold(30);
+      yield* turn(6, K.rest);
+    }
+    const HUNT = [[bolts, cleave], [blast, whirl], [slam, rush]], lately = [];
+    /** A wave of ads in Berserk mode. The bigger it is, the worse is what happens to it. */
+    function* hunt(pack, training = false) {
+      const n = ads(pack), size = training ? Math.random() : bigness(n), want = size < 1 / 3 ? 0 : size < 2 / 3 ? 1 : 2;
+      const free = HUNT.flat().filter(m => !lately.includes(m)), off = m => Math.abs(HUNT.findIndex(x => x.includes(m)) - want) + Math.random() * .9;
+      let move = training ? pick(free) : free.map(m => [off(m), m]).sort((a, b) => a[0] - b[0])[0][1];
+      if (!training && flooded()) { move = berserk; due.storm = frame + 20 * MIN; }
+      else if (!training && frame >= due.boss && (size >= .5 || frame >= due.boss + 2 * MIN)) { move = apostle; due.boss = frame + between(9, 11) * MIN; }
+      else { lately.push(move); if (lately.length > 3) lately.shift(); }
+      fight = { lv: move === berserk ? 6 : move === apostle ? 5 : HUNT.findIndex(x => x.includes(move)) + 2, hp: 1, pack, training };
+      keep();
+      yield* move(pack);
+      fight = null; fought = frame;
+      if (move === berserk || move === apostle) yield* DARK.camp(true);
+    }
+
+    /** The armour closes around Tux. */
+    function* don(word) {
+      T.doom = true; T.form = "guts"; T.knight = null; T.fall = false; T.y = 0; T.dir = -1; T.prop = null;
+      // the mark on his neck begins to bleed, and the sun goes out
+      const mark = g => { const x = Math.round(T.x) - 1, y = GROUND - 9; g.fillStyle = frame % 4 < 2 ? C.R : "#ff8d86"; for (const [i, j] of [[0, 0], [2, 0], [1, 1], [1, 2], [0, 3], [1, 3], [2, 3], [1, 4]]) g.fillRect(x + i, y + j, 1, 1); };
+      fx = null; over = mark;
+      for (let i = 0; i < 26; i++) { T.pose = { eyes: i < 9 || i > 20 ? "shut" : "open", l: "down", r: "down" }; dark = Math.min(.45, i * .02); if (i > 5 && i % 3 === 0) { fly("gore", T.x, GROUND - 6, between(-.3, .3), .2, 10); shake = 2; } yield; }
+      // plate by plate, and every plate makes him bigger
+      T.hide = true;
+      for (let i = 0; i < 25; i++) {
+        const size = .5 + .1 * Math.min(5, Math.floor(i / 5)), rage = 6 + i;
+        over = g => {
+          for (let k = 0; k < 14; k++) { const a = k - 6.5, h = Math.round((10 + (k * 7 + frame * 5) % 11) * (1 + i / 22)); g.fillStyle = k % 4 ? "#050205" : C.q; g.fillRect(Math.round(T.x + a * (1.6 + i * .06) + Math.sin(frame + k) * 1.5), GROUND + 1 - h, 2, h); }
+          Knight.draw(g, T.x, GROUND + 1, { ...K.kneel, drop: 5 - i * .2, two: false, hand: [-9, -12], blade: null, dir: -1, t: frame, wind: Math.min(1, rage / 30), ink: "#050205", size });
+        };
+        if (i % 5 === 0) { fly("CLANG", T.x + (i % 10 ? 14 : -36), GROUND - between(14, 34), 0, -.5, 9, C.G); shake = 7; sparks(T.x + between(-9, 9), GROUND - between(8, 24), 5); }
+        dark = .45 + i * .015;
+        yield;
+      }
+      // a moment of nothing. Then an eye.
+      for (let i = 0; i < 13; i++) {
+        dark = .95;
+        over = i < 5 ? null : g => { const x = Math.round(T.x) - 7, y = GROUND - 28; g.fillStyle = C.R; g.fillRect(x, y, 5, 1); g.fillRect(x + 3, y - 1, 3, 1); if (i > 6) { g.fillRect(x - 1, y + 1, 3, 1); g.fillStyle = C.W; g.fillRect(x + 1, y, 2, 1); } if (i > 8) { g.fillStyle = C.q; g.fillRect(x + 6, y - 1, (i - 8) * 5, 1); } };
+        yield;
+      }
+      T.hide = false; T.form = "berserk"; T.knight = K.roar; dark = 0; stark = 3; bright = .5; gloom = 1;
+      say(word, 3);
+      yield* DARK.howl(20);
+      yield* turn(3, K.high);
+      yield* swing(K.high, K.cut, { wait: 1, after: 7, hit: () => { shake = 12; const [x] = along(); sparks(x, GROUND - 1, 14); } });
+      yield* turn(7, K.rest);
+      T.doom = false;
+    }
+    /** Berserk mode was switched on on the admin page, or its hour is over. */
+    function* armour(on) {
+      if (on) { yield* pose(3, {}); yield* don("BERSERK."); suit = true; T.form = ""; yield* hold(14); return; }
+      yield* turn(8, K.guard);
+      say("The hour is over.", 3);
+      yield* hold(16);
+      yield* turn(10, K.kneel);
+      yield* hold(10, i => { if (i % 3 === 0) { shake = 2; sparks(T.x + between(-8, 8), GROUND - between(8, 24), 3); } });
+      bright = .6; shake = 10; suit = false; T.knight = null; T.form = "guts";
+      for (let i = 0; i < 16; i++) fly(i % 2 ? "plate" : "smoke", T.x + between(-9, 9), GROUND - between(4, 26), between(-2.6, 2.6), -between(.6, 2.6), 18);
+      yield* pose(16, { eyes: "shut" }, planted(16));
+      say(pick(["That thing is heavy.", "I need a fish. And a nap.", "Did we win? We won."]), 3.4);
+      yield* pose(26, { eyes: "open", l: "hold", r: "hold" }, planted(16));
+      T.form = "";
+      yield* pose(14, { eyes: "happy" }, planted(16));
+      burst("smoke", T.x - 16, 8, 1, 1.4, 12);
+      yield* pose(6, { eyes: "happy" });
+    }
+    // the sword in the ground, without him
+    const SWORD = canvas(16, 36); Knight.sword(SWORD.getContext("2d"), 8, 9, Math.PI / 2);
+    const planted = x => (g, at, y) => g.drawImage(SWORD, Math.round(at - x) - 8, y - 36);
+
+    /** What he does while the armour is on. The names are those of the ordinary acts where there is one. */
+    const DARK = {
+      /** Hands on the sword, eyes on the road. */
+      * guard() {
+        T.dir = -1;
+        yield* turn(7, K.guard, i => { if (i === 6) { shake = 4; sparks(T.x - 18, GROUND - 1, 6); } });
+        if (Math.random() < .5) say(growl(), 3);
+        for (let i = 0; i < 4; i++) { yield* hold(18); T.knight = { ...K.guard, nod: i % 2 }; }
+        yield* turn(6, K.rest);
+      },
+      /** Up and down, and the ground feels every step. */
+      * walk() { yield* stride(T.x > W * .33 ? stage()[0] + 6 : stage()[1] - 6, 1.2); yield* hold(20); if (Math.random() < .4) say(growl(), 3); yield* hold(16); },
+      /** The sword drags behind him and draws a line of sparks. */
+      * drag() {
+        const p = { ...K.rest, hand: [-12, -13], blade: -3.55, arm: [11, -10], lean: 2 };
+        yield* turn(5, p);
+        yield* stride(T.x > W * .33 ? stage()[0] + 10 : stage()[1] - 10, 1, p, () => { const x = T.x - T.dir * 50; if (frame % 2) { fly("ember", x, GROUND - 1, -T.dir * between(0, 1), -between(.4, 1.6), 9); fly("spark", x, GROUND - 1, T.dir * .3, -.9, 5); } });
+        yield* hold(10);
+        yield* turn(6, K.rest);
+      },
+      /** Three blows at nobody. The air does not enjoy it. */
+      * kata() {
+        T.dir = T.x > W * .3 ? -1 : 1;
+        yield* swing(K.high, K.cut, { wait: 7, hit: () => { shake = 6; } });
+        yield* swing({ ...K.cut, blade: .16 }, { ...K.high, blade: -2.95, jaw: 1 }, { wait: 2, n: 4, after: 5 });
+        for (let i = 0; i < 14; i++) { const a = -2.95 + i * .9, p = T.knight = { ...K.cut, blood: 0, blade: a, hand: [8 + 4 * Math.cos(a), -18] }; over = g => sweep(g, a - 2.2, a, p); if (i % 3 === 0) fly("smoke", T.x + between(-9, 9), GROUND - 2, between(-1.6, 1.6), -.3, 9); yield; }
+        over = null;
+        yield* turn(3, K.down); shake = 14; { const [x] = along(30); sparks(x, GROUND - 1, 14); }
+        yield* hold(16);
+        yield* turn(8, K.rest);
+      },
+      * howl(n = 26) {
+        const at = T.x, rings = g => { const y = GROUND - 26; for (let k = 0; k < 3; k++) { const r = (frame * 5 + k * 17) % 52 + 14; g.fillStyle = k ? C.q : C.R; for (let i = 0; i < 46; i++) { const a = i / 46 * 2 * Math.PI, y1 = y + Math.sin(a) * r * .6; if (y1 < GROUND) g.fillRect(Math.round(at + Math.cos(a) * r), Math.round(y1), 2, 1); } } };
+        yield* turn(3, K.roar);
+        for (let i = 0; i < n; i++) { shake = 5; fx = rings; T.knight = { ...K.roar, nod: -(i % 2), jaw: i % 4 < 3 ? 3 : 2 }; if (i % 2) fly("smoke", at + between(-26, 26), GROUND - 1, between(-1.6, 1.6), -.3, 9); yield; }
+        fx = null;
+      },
+      * roar() { T.dir = -1; yield* turn(6, { ...K.ready, drop: 5 }); yield* hold(6); yield* DARK.howl(); yield* turn(7, K.rest); },
+      /** Something else lives in this armour. It would like to come out. */
+      * beast() {
+        if (T.x > router() - 90) yield* stride(router() - 96, 1.4);
+        T.dir = -1;
+        yield* turn(6, { ...K.guard, nod: 1, eye: .3 });
+        let open = 0, seen = 0;
+        // it stands behind him, three times his size, with its jaws around his head
+        const shadow = g => {
+          const x = T.x + 46 + (frame % 8 < 4 ? 1 : 0), y = GROUND - 12 - 2 * Math.round(open);
+          g.globalAlpha = seen;
+          for (let k = 0; k < 22; k++) { const h = 12 + (k * 11 + frame * 2) % 17 + Math.min(k, 21 - k); g.fillStyle = "#050205"; g.fillRect(Math.round(x - 16 + k * 3 + Math.sin(frame * .3 + k) * 2), GROUND - h, 4, h); }
+          Knight.beast(g, x, y, 3, Math.round(open), -1);
+          g.globalAlpha = 1;
+        };
+        fx = shadow;
+        for (let i = 0; i < 26; i++) { seen = Math.min(.95, i * .05); if (i === 14) say("...", 1.6); yield; }
+        for (let i = 0; i < 10; i++) { open = Math.min(4, i); shake = i > 3 ? 9 : 2; if (i === 4) fly("GRRR", T.x + 66, GROUND - 40, .3, -.2, 16, C.R); yield; }
+        for (let i = 0; i < 12; i++) { shake = 5; yield; }
+        yield* turn(2, { ...K.guard, eye: 1 }); shake = 12; sparks(T.x - 18, GROUND - 1, 10);
+        say(pick(["Down. This is MY fight.", "Not yet.", "Stay on your chain."]), 2.6);
+        for (let i = 0; i < 9; i++) { seen = Math.max(0, .95 - i * .11); open = 0; yield; }
+        fx = null;
+        yield* hold(18);
+        yield* turn(6, K.rest);
+      },
+      /** A fire, a fish and the sword within reach. */
+      * camp(hungry = false) {
+        T.dir = -1;
+        yield* turn(8, { ...K.kneel, eye: .5 });
+        const p = { ...K.kneel, two: false, blade: null, hand: [12, -9], arm: [14, -10], eye: .35 };
+        let fish = true;
+        T.prop = (g, x, y) => {
+          planted(-20)(g, x, y);
+          const fx0 = Math.round(x) - 28;
+          g.fillStyle = C.n; g.fillRect(fx0 - 5, y - 2, 11, 2); g.fillStyle = C.N; g.fillRect(fx0 - 3, y - 3, 7, 1);
+          for (let i = -4; i <= 4; i++) { const h = Math.max(1, 9 - Math.abs(i) * 2 + (frame * 3 + i * 5 & 3)); g.fillStyle = C.R; g.fillRect(fx0 + i, y - 2 - h, 1, h); g.fillStyle = C.O; g.fillRect(fx0 + i, y - 2 - Math.floor(h * .7), 1, Math.floor(h * .7)); g.fillStyle = C.E; g.fillRect(fx0 + i, y - 2 - Math.floor(h * .3), 1, Math.floor(h * .3)); }
+          if (fish) { line(g, x - 15, y - 9, fx0 + 1, y - 14, C.N); g.drawImage(pic.fish, fx0 - 5, y - 18); }
+        };
+        yield* turn(4, p);
+        say(hungry ? "Meat." : pick(["Quiet. I do not trust quiet.", "They come back. They always come back.", "Sleep. I am on watch."]), 3);
+        yield* hold(hungry ? 40 : 60, i => { if (i % 3 === 0) fly("ember", T.x - 28 + between(-3, 3), GROUND - 10, between(-.2, .2), -.9, 14); });
+        if (hungry) { fish = false; for (let i = 0; i < 12; i++) { T.knight = { ...p, jaw: i % 4 < 2 ? 2 : 0, arm: [15, -21] }; if (i % 4 === 0) { fly("bone", T.x - 14, GROUND - 22, -.8, -1, 12); fly("CRUNCH", T.x - 42, GROUND - 40, -.1, -.3, 8, C.E); } yield; } yield* hold(10); }
+        T.prop = null; T.knight = K.kneel; burst("smoke", T.x - 28, 5, .6, 1, 9);
+        yield* turn(8, K.rest);
+      },
+      * train() {
+        yield* stride(Math.max(150, stage()[0] + 58), 2, K.rest);
+        T.dir = -1;
+        const pack = [0, 1, 2, 3].map(i => ({ x: T.x - 48 - i * 11, i, n: 0, hit: false, dummy: true, lv: 1 }));
+        bugs.push(...pack);
+        for (const b of pack) burst("smoke", b.x, 2, 1, 1, 8);
+        say(pick(["Wood. It will have to do.", "Nobody left to fight. Again.", "The sword gets bored."]), 2.4);
+        for (let i = 0; i < 26; i++) { if (waiting().length) { for (const b of pack) b.dead = true; return; } T.knight = { ...K.rest, lift: frame % 18 < 9 ? 0 : 1 }; yield; }
+        yield* hunt(pack, true);
+      },
+      /** For the tests: one fight by its name, against ads that do not count. */
+      * show(name) {
+        const move = [...HUNT.flat(), apostle, berserk].find(m => m.name === name), pack = [0, 1, 2, 3, 4].map(i => ({ x: T.x - 84 - i * 9, i, n: 1, hit: false }));
+        bugs.push(...pack);
+        fight = { lv: move === berserk ? 6 : move === apostle ? 5 : HUNT.findIndex(x => x.includes(move)) + 2, hp: 1, pack };
+        yield* move(pack);
+        fight = null; fought = frame;
+      },
+      // things that happen on the router
+      * hello(n) { T.dir = 1; yield* turn(5, K.rest); say(n.length > 1 ? `${n.length} new devices. Stay behind me.` : `Device ${n[0]}. Stay behind me.`, 3.4); yield* turn(5, K.raise); yield* hold(16); yield* turn(6, K.rest); },
+      * bye(n) { T.dir = 1; say(n.length > 1 ? `${n.length} devices left. Alive.` : `Device ${n[0]} left. Alive.`, 3); yield* hold(26); },
+      * score(rate) { say(`${rate}. Faster than ever.`, 4); yield* DARK.kata(); },
+      * levelup(n) { say(`Level ${n}. The sword feels lighter.`, 4); yield* turn(5, K.raise); for (let i = 0; i < 8; i++) { const [x, y] = along(); fly("spark", x + between(-2, 2), Math.max(3, y), between(-1, 1), -.3, 9); yield* hold(3); } yield* turn(6, K.rest); },
+      * back() { say("The line lives.", 4); yield* turn(4, K.raise); yield* DARK.howl(14); yield* turn(6, K.rest); },
+      * puzzled() { say("No word from the internet. I do not like it.", 5); T.dir = 1; yield* turn(7, K.guard); for (let i = 0; v?.net.state === "unknown"; i++) { yield* hold(20); if (i % 5 === 4) T.dir = -T.dir; } },
+      * repair() {
+        say(v.net.state === "no_uplink" ? "Somebody pulled the plug. Bad idea." : "Something cut the line. I will find it.", 5);
+        yield* stride(gap() - 22, 2.4, K.rest);
+        T.dir = 1;
+        yield* turn(6, K.grip);
+        for (let n = 0; broken(); n++) {
+          yield* hold(24, i => { if (i % 3 === 0) sparks(gap() + between(-3, 3), GROUND - 4, 2); if (i % 8 === 0) shake = 3; });
+          if (n % 5 === 3) say(pick(["Hold. HOLD.", "Not like this.", "I have held worse things together."]), 3);
+        }
+      },
+    };
+    const growl = () => {
+      const q = ["Come.", "Next.", "Bring more.", "Step into my range.", "This sword was made for bigger things.", "I am still standing. Are you?", "No ad gets out of here alive.", "Behind me is a router. You will not touch it."];
+      if (v?.dns?.blocked) q.push(`${v.dns.blocked.toLocaleString("en")} of them. I remember none.`);
+      return pick(q);
+    };
+    let hours = []; // what he does next
+    function brood() {
+      if (!hours.length) { const rest = ["walk", "kata", "drag", "roar", "camp"].sort(() => Math.random() - .5); hours = ["guard", ...rest.slice(0, 2), "beast", ...rest.slice(2, 4), "guard", ...rest.slice(4)]; }
+      return play(hours.shift());
+    }
+
+    /** Level 6, only in a real flood of ads: a hundred of them, and one of him. */
+    function* berserk(pack) {
+      const own = suit;
+      if (own) yield* closer(pack); else yield* far();
+      T.doom = true;
+      const home = Math.max(T.x, stage()[0] + 58), left = SERVER + 40;
+      const horde = Array.from({ length: 40 }, (_, i) => ({ x: SERVER + 24 + (i * 37 % 40) / 40 * Math.max(20, home - SERVER - 74), y: [0, 5, 0, 9, 3, 14][i % 6], at: i * .6, i, dead: false }));
+      let since = 0;
+      sky = g => { for (const h of horde) if (!h.dead && since > h.at) g.drawImage(DEMON[(frame + h.i * 2) % 6 < 3 ? 0 : 1], Math.round(h.x) - 5, GROUND - 8 - h.y - ((frame + h.i) % 9 < 2 ? 1 : 0)); };
+      if (own) T.knight = K.ready; else T.pose = { view: "side", l: "mid", feet: "a", eyes: "open" };
+      say(own ? "A hundred. Good." : "That is not a wave. That is a FLOOD.", 2.6);
+      for (; since < 28; since++) { if (since % 5 === 0) shake = 3; yield; }
+      if (!own) { yield* knocked(pack); fx = null; dark = 0; yield* don("BERSERK."); T.doom = true; }
+      for (const b of pack) b.hit = true;
+      const kill = (from, to, group) => { let n = 0; for (const h of horde) if (!h.dead && h.i % 5 <= group && h.x >= Math.min(from, to) - 26 && h.x <= Math.max(from, to) + 26) { h.dead = true; n++; fly(h.i % 2 ? "top" : "low", h.x, GROUND - 5 - h.y, between(-2.2, 2.2), -between(.8, 2.8), 14); if (n < 9) fly("gore", h.x, GROUND - 5 - h.y, between(-2, 2), -between(.6, 2.4), 12); } };
+      // through them, and back, and again
+      for (let k = 0; k < 4; k++) {
+        const a = T.x, b = k % 2 ? home : left;
+        T.dir = b < a ? -1 : 1;
+        yield* turn(2, { ...K.ready, drop: 6, lean: 7 });
+        for (let i = 1; i <= 5; i++) {
+          T.x = a + (b - a) * i / 5; T.y = Math.round(Math.sin(i / 5 * Math.PI) * (2 + k * 3));
+          const p = T.knight = { ...blend(K.high, K.cut, Math.min(1, i / 3)), wind: 1, jaw: 3, feet: i % 2 ? K.cut.feet : K.ready.feet };
+          over = g => sweep(g, K.high.blade, p.blade, p);
+          kill(a, T.x, k);
+          yield;
+        }
+        T.y = 0; hurt(.15, 66000 + Math.floor(Math.random() * 6000)); shake = 11; if (k % 2) stark = 1;
+        yield* hold(2); over = null;
+      }
+      T.dir = -1;
+      // the last one comes from above
+      yield* turn(3, { ...K.high, drop: 6 });
+      const x1 = Math.max(left + 14, Math.min(home, lead(pack) + 26)), x2 = T.x;
+      for (let i = 1; i <= 7; i++) { T.y = Math.round(72 * Math.sin(i / 7 * Math.PI / 2)); T.x = x2 + (x1 - x2) * i / 7; T.knight = K.leap; yield; }
+      for (let i = 0; i < 7; i++) { dark = i * .06; yield; }
+      for (const y of [38, 12]) { T.y = y; T.knight = K.dive; yield; }
+      T.y = 0; T.knight = K.down; dark = 0; bright = .5; stark = 4; shake = 28; kill(0, W, 9); hurt(1, 666666); fell(pack, false);
+      for (let i = 0; i < 12; i++) { over = g => { for (let k = 0; k < 4; k++) { const r = i * 16 - k * 9; if (r > 0) for (const q of [-1, 1]) { g.fillStyle = [C.W, "#ff8d86", C.R, C.q][k]; g.fillRect(Math.round(x1 - 24 + q * r), GROUND - 24 + i, 3, 25 - i); } } }; if (i < 7) for (const q of [-1, 1]) fly(i % 2 ? "smoke" : "ember", x1 - 24 + q * i * 14, GROUND - 3, q * .7, -between(.6, 2), 14); yield; }
+      over = null; sky = null;
+      yield* hold(10);
+      yield* turn(7, { ...K.guard, blood: 1 });
+      say(pick(["Too big to be called an ad blocker.", "The flood is over.", "Still standing."]), 3.2);
+      yield* hold(32);
+      T.doom = false;
+      if (own) { yield* turn(6, K.rest); return; }
+      yield* turn(6, K.kneel);
+      bright = .5; T.form = "guts"; T.knight = null; for (let i = 0; i < 14; i++) fly(i % 2 ? "plate" : "smoke", T.x + between(-9, 9), GROUND - between(4, 26), between(-2.6, 2.6), -between(.6, 2.6), 16);
+      yield* pose(24, { eyes: "shut" }, planted(16));
+      T.form = "";
     }
     /** Level 5: the boss. The snow gun only tickles it, so Tux goes over 9000. */
     function* ultimate(pack) {
       yield* far();
-      const x = () => lead(pack) - 5, gold = g => aura(g, C.Y, C.O, power);
+      const x = () => lead(pack) - 5, gold = g => aura(g, ...glow, power);
+      let glow = [C.Y, C.O];
       let power = .3, berg = null, r = 0, on = false;
       const held = (g, tx, y) => g.drawImage(pic.gun, tx - 20 + frame % 2, y - 10);
       T.pose = AIM; T.prop = held;
@@ -886,6 +1494,26 @@ const Scene = (() => {
         for (let i = 0; i < 5; i++) yield;
         fx = gold; for (let i = 0; i < 4; i++) yield;
       }
+      // it strikes back, but now nothing hits any more
+      const spot = T.x, shot = lead(pack) + 8;
+      T.form = "instinct"; glow = [C.W, C.B]; bright = .55; shake = 8; power = .9;
+      say("Ultra instinct.", 2.6);
+      T.pose = { l: "down", r: "down", eyes: "open", feet: "tuck" };
+      for (let i = 0; i < 12; i++) { fx = gold; if (i % 2) fly("snow", T.x + between(-20, 20), GROUND, 0, -1.4, 12); yield; }
+      for (const side of [12, -10, 13, 0]) {
+        const was = T.x;
+        for (let i = 1; i <= 6; i++) {
+          T.x = was + (spot + side - was) * Math.min(1, i / 2); T.pose = { view: "side", l: side > 0 ? "back" : "mid", feet: i < 3 ? "b" : "a", eyes: "open" };
+          fx = g => {
+            gold(g);
+            const p = tux({ ...T.pose, form: "instinct" }), y = GROUND - T.y - 9, at = shot + (spot + 70 - shot) * i / 6;
+            for (const [k, a] of [[.35, .5], [.7, .25]]) { g.save(); g.globalAlpha = i < 5 ? a : 0; g.translate(Math.round(T.x + (was - T.x) * k), GROUND + 1 - T.y); g.scale(-1, 1); g.drawImage(p, -14, -23); g.restore(); }
+            disc(g, at, y, 3, C.R); disc(g, at, y, 1, C.Y);
+          };
+          yield;
+        }
+      }
+      T.x = spot; fx = gold;
       // back on the ground for the beam
       say("Ka... me... ha... me... BRRR!", 3.4);
       T.dir = -1; T.pose = AIM;
@@ -940,18 +1568,21 @@ const Scene = (() => {
       return pick(q);
     }
 
-    const play = (name, x) => { doing = name; return GAGS[name](x); };
+    const play = (name, x) => { doing = name; return (suit && DARK[name] ? DARK : GAGS)[name](x); };
 
     /** What comes next: trouble first, then news, then whatever Tux feels like. */
     function next() {
       calm();
       if (coming) return GAGS.arrive();
-      if (broken()) return repair();
-      if (v?.net.state === "unknown") return EVENTS.puzzled();
-      if (todo.length) { const [name, x] = todo.shift(); return EVENTS[name](x); }
+      if (armed() !== suit) return armour(armed());
+      const mine = suit ? { ...EVENTS, ...DARK } : EVENTS;
+      if (broken()) return suit ? DARK.repair() : repair();
+      if (v?.net.state === "unknown") return mine.puzzled();
+      if (todo.length) { const [name, x] = todo.shift(); return mine[name](x); }
       if (!shot && waiting().length) { shot = true; return EVENTS.zap(); }
       shot = false;
       if (online() && frame - fought > 75 * FPS) return play("train");
+      if (suit) return brood();
       if (v?.temp.hot && Math.random() < .4) return GAGS.cool();
       if (mbit() > 40 && Math.random() < .35) return GAGS.surf();
       if (doing !== "sleep" && (mbit() < .2 || new Date().getHours() < 6) && Math.random() < .2) return play("sleep");
@@ -967,11 +1598,42 @@ const Scene = (() => {
 
     const night = () => { const h = new Date().getHours(); return h < 6 || h >= 18; };
 
+    /** The same town under a black sun. Only while Berserk mode is on. */
+    let under = canvas(1, 1);
+    const sunX = () => Math.round(W * .45);
+    function eclipse() {
+      under = canvas(W, H);
+      const g = under.getContext("2d"), bands = ["#0f0309", "#18050a", "#25070c", "#340a10", "#470d13", "#5c1218", "#73181c"], ends = [0, 8, 16, 24, 32, 39, 46, GROUND];
+      bands.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, ends[i], W, H); if (i) for (let y = 0; y < 3; y++) for (let x = (y + i) % 2; x < W; x += 2 + (2 - y) * 2) g.fillRect(x, ends[i] - 1 - y, 1, 1); });
+      let r = 11;
+      const rnd = n => (r = r * 16807 % 2147483647) % n;
+      // what is left of the town: broken roofs, and here and there a fire
+      for (const [c, high] of [["#2a0a10", 26], ["#12050a", 15]]) for (let x = -6; x < W;) {
+        const w = 12 + rnd(16), h = 6 + rnd(high);
+        g.fillStyle = c;
+        for (let i = 0, cut = rnd(5); i < w; i++) { if (i % 3 === 0) cut = Math.max(0, cut + rnd(5) - 2); g.fillRect(x + i, GROUND - h + cut, 1, h - cut); }
+        g.fillStyle = "#c2411d"; for (let i = 0; i < 4; i++) if (!rnd(3)) g.fillRect(x + 3 + rnd(Math.max(1, w - 6)), GROUND - 3 - rnd(Math.max(1, h - 5)), 1, 2);
+        x += w + rnd(9);
+      }
+      const cx = Math.round(W * .32);
+      sign(g, "OSSC", cx - 7, GROUND - 35, "#d0392f");
+      g.fillStyle = BG; g.fillRect(0, GROUND, W, H); g.fillStyle = "#5c1218"; g.fillRect(0, GROUND, W, 1);
+    }
+    /** What moves in that sky: the ring of the sun, clouds and embers. */
+    function burning(g) {
+      const x = sunX(), y = 20, beat = Math.floor(frame / 4) % 3;
+      for (let i = 0; i < 24; i++) { const a = i / 24 * 2 * Math.PI, r = 17 + (i * 5 + beat * 3) % 7; line(g, x + Math.cos(a) * 14, y + Math.sin(a) * 14, x + Math.cos(a) * r, y + Math.sin(a) * r, i % 2 ? "#8f2524" : C.R); }
+      disc(g, x, y, 15, "#a82a26"); disc(g, x, y, 14, C.O); disc(g, x, y, 13, C.E); disc(g, x, y, 12, "#050106");
+      g.fillStyle = "rgba(10,2,6,.55)"; for (let i = 0; i < 9; i++) g.fillRect(Math.round((i * 97 + frame * (.35 + i % 3 * .2)) % (W + 90)) - 90, 4 + i * 13 % 34, 40 + i % 4 * 14, 1 + i % 3);
+      for (let i = 0; i < 34; i++) { const up = (frame * (.35 + i % 5 * .16) + i * 37) % GROUND; g.fillStyle = up < 18 ? C.O : up < 34 ? C.R : C.q; g.fillRect(Math.round((i * 53 + frame * (i % 3 - 1) * .25 + Math.sin(frame * .1 + i) * 3 + W) % W), Math.round(GROUND - up), 1, 1); }
+    }
+
     /** A quiet town at the back and the ground line: drawn once, kept until the size or the time of day changes. */
     function backdrop() {
       const key = night() + "," + W;
       if (key === backKey) return;
       backKey = key;
+      eclipse();
       back = canvas(W, H);
       const g = back.getContext("2d");
       g.fillStyle = BG; g.fillRect(0, 0, W, H);
@@ -1026,6 +1688,7 @@ const Scene = (() => {
       const g = view, R = router();
       g.imageSmoothingEnabled = false;
       g.drawImage(back, 0, 0);
+      if (gloom > 0) { g.globalAlpha = gloom; g.drawImage(under, 0, 0); g.globalAlpha = 1; if (gloom > .5) burning(g); }
       if (sky) sky(g);
       if (shake) g.setTransform(1, 0, 0, 1, frame % 2 ? 1 : -1, shake > 6 && frame % 4 < 2 ? 1 : 0);
 
@@ -1080,8 +1743,9 @@ const Scene = (() => {
 
       if (dark) { g.fillStyle = `rgba(5,6,12,${dark})`; g.fillRect(0, 0, W, H); }
       if (fx) fx(g);
-      const wild = levelOf(plan(bigness(ads(waiting()))));
+      const wild = suit ? 0 : levelOf(plan(bigness(ads(waiting()))));
       for (const pack of [waiting(), bugs.filter(b => b.dummy && !b.hit), fight?.pack.filter(b => b.hit && !b.dead) ?? []]) {
+        if (fight?.own && fight.pack.includes(pack[0])) continue; // drawn by its own fight
         const lv = pack[0]?.dummy ? pack[0].lv : pack.length && fight?.pack.includes(pack[0]) ? fight.lv : wild;
         // a level 5 wave has grown together into one boss
         if (flat && fight?.pack.includes(pack[0])) for (const b of pack) {
@@ -1089,22 +1753,30 @@ const Scene = (() => {
           g.fillStyle = C.K; g.fillRect(x - 6, GROUND - 4, 12, 5); g.fillStyle = b.dummy ? C.N : C.L; g.fillRect(x - 5, GROUND - 3, 10, 3);
           g.fillStyle = C.K; for (const k of [-3, 2]) g.fillRect(x + k, GROUND - 2, 1, 1);
         }
-        else if (lv === 5) { const x = Math.round(lead(pack)); if (x > SERVER + 24) g.drawImage(pack[0].dummy ? DUMMY_BOSS : pic.boss, x - 15, GROUND - 16 - (frame % 8 < 4 ? 1 : 0)); }
+        else if (lv === 5 && !suit) { const x = Math.round(lead(pack)); if (x > SERVER + 24) g.drawImage(pack[0].dummy ? DUMMY_BOSS : pic.boss, x - 15, GROUND - 16 - (frame % 8 < 4 ? 1 : 0)); }
         else if (pack[0]?.dummy) for (const b of pack) g.drawImage(DUMMY, Math.round(b.x) - 5, GROUND - 10);
-        else for (const b of pack) if (b.x > SERVER + 20) g.drawImage(BUGS[lv - 1][frame % 6 < 3 ? 0 : 1], Math.round(b.x) - 5, GROUND - 8);
+        else for (const b of pack) if (b.x > SERVER + 20) g.drawImage((big() ? DEMON : BUGS[lv - 1] ?? BUGS[0])[frame % 6 < 3 ? 0 : 1], Math.round(b.x) - 5, GROUND - 8);
       }
       if (fight && fight.hp > 0) {
-        const x = Math.round(lead(fight.pack)) - 16, y = GROUND - (fight.lv === 5 ? 21 : 13);
+        const x = Math.round(lead(fight.pack)) - 16, y = GROUND - (fight.own ?? (fight.lv === 5 ? 21 : 13));
         g.fillStyle = C.s; g.fillRect(x, y, 24, 3); g.fillStyle = C.K; g.fillRect(x + 1, y + 1, 22, 1);
         g.fillStyle = fight.hp > .5 ? C.L : fight.hp > .25 ? C.Y : C.R; g.fillRect(x + 1, y + 1, Math.ceil(22 * fight.hp), 1);
-        sign(g, fight.training ? "TRAINING" : "LV" + fight.lv, x, y - 7, fight.training ? C.O : fight.lv > 3 ? C.R : LABEL);
+        sign(g, fight.training ? "TRAINING" : fight.lv === 6 ? "FLOOD" : "LV" + fight.lv, x, y - 7, fight.training ? C.O : fight.lv > 3 ? C.R : LABEL);
       }
       if (rift) tear(g);
       for (const b of balls) { const k = Math.min(1, b.n / b.t), c = b.big ? pic.giant : pic.pellet; g.drawImage(c, Math.round(b.x0 + (b.b.x - b.x0) * k - c.width / 2), Math.round(GROUND - 6 + 2 * k - (b.big ? 14 * k * (1 - k) : 0) - c.height / 2)); }
 
       // Tux
-      const x = Math.round(T.x), y = GROUND + 1 - T.y, p = tux(T.form ? { ...T.pose, form: T.form } : T.pose);
-      if (!T.hide) {
+      const x = Math.round(T.x), y = GROUND + 1 - T.y, heavy = big();
+      if (heavy && !T.hide) {
+        const p = { ...(T.knight ?? K.rest), dir: T.dir, t: frame, floor: T.y }, eye = Knight.draw(g, x, y, p);
+        // the eye leaves a line of light behind it
+        trail.push(eye); if (trail.length > 6) trail.shift();
+        for (let i = 1; i < trail.length; i++) if (Math.abs(trail[i][0] - trail[i - 1][0]) < 60) { line(g, ...trail[i - 1], ...trail[i], i > 3 ? C.R : C.q); if (i > 4) line(g, trail[i - 1][0], trail[i - 1][1] + 1, trail[i][0], trail[i][1] + 1, C.R); }
+        if (T.prop) T.prop(g, x, y);
+      } else trail.length = 0;
+      if (!heavy && !T.hide) {
+      const p = tux(T.form ? { ...T.pose, form: T.form } : T.pose);
       g.save();
       g.translate(x, y);
       g.scale(T.sx, T.sy);
@@ -1114,15 +1786,24 @@ const Scene = (() => {
       if (T.prop) T.prop(g, x, y);
       }
       if (over) over(g);
-      if (v?.temp.hot && !lost && !T.hide && frame % 12 < 8) { g.fillStyle = C.B; g.fillRect(x + 8, y - 19 + frame % 12, 1, 2); g.fillRect(x - 9, y - 16 + frame % 12, 1, 2); }
+      if (v?.temp.hot && !lost && !T.hide && !heavy && frame % 12 < 8) { g.fillStyle = C.B; g.fillRect(x + 8, y - 19 + frame % 12, 1, 2); g.fillRect(x - 9, y - 16 + frame % 12, 1, 2); }
 
       for (const b of bits) if (pic[b.what]) g.drawImage(pic[b.what], Math.round(b.x) - 4, Math.round(b.y) - 4); else {
         for (const [i, k] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) sign(g, b.what, Math.round(b.x) + i, Math.round(b.y) + k, C.K);
         sign(g, b.what, b.x, b.y, b.colour);
       }
+      if (stark > 0) {
+        // one blow, black on white
+        g.fillStyle = "#f3e9df"; g.fillRect(0, 0, W, GROUND);
+        g.fillStyle = "#14060a"; for (let i = 0; i < 26; i++) { const a = i / 26 * 2 * Math.PI + frame, c = Math.cos(a), q = Math.sin(a) * .6; line(g, x + c * (52 + i % 3 * 9), GROUND - 20 + q * 52, x + c * 260, GROUND - 20 + q * 260, "#14060a"); }
+        g.fillStyle = BG; g.fillRect(0, GROUND, W, H);
+        for (const b of fight?.pack ?? []) if (!b.dead && !fight.own) g.drawImage(SHADE, Math.round(b.x) - 5, GROUND - 8);
+        if (heavy && !T.hide) Knight.draw(g, x, y, { ...(T.knight ?? K.rest), dir: T.dir, t: frame, floor: T.y, ink: "#14060a" });
+        if (over) over(g);
+      }
       // Tux's level and the way to the next one
       const [own, part] = xp() ?? [];
-      if (own && !lost) { sign(g, "TUX LV" + own, 6, 7, LABEL); g.fillStyle = LINE; g.fillRect(6, 14, 31, 2); g.fillStyle = C.Y; g.fillRect(6, 14, Math.round(31 * part), 2); }
+      if (own && !lost) { sign(g, "TUX LV" + own, 6, 7, heavy ? "#d9b3b0" : LABEL); g.fillStyle = LINE; g.fillRect(6, 14, 31, 2); g.fillStyle = C.Y; g.fillRect(6, 14, Math.round(31 * part), 2); }
       if (bright > 0) { g.fillStyle = `rgba(255,250,225,${bright})`; g.fillRect(0, 0, W, H); }
       g.setTransform(1, 0, 0, 1, 0, 0);
     }
@@ -1145,11 +1826,13 @@ const Scene = (() => {
       for (const p of down) { p.x += 4; p.gone = p.x > b - 4; }
       for (const p of up) { p.x -= 4; p.gone = p.x < a; }
       for (const u of bugs) {
-        if (!u.hit && !u.dummy && !fight?.training) u.x += Math.min(Math.max(Math.max(SERVER + 21, T.x - 42 - u.i * 11) - u.x, -1.6), .8); // they keep their distance
+        if (!u.hit && !u.dummy && !fight?.training) u.x += Math.min(Math.max(Math.max(SERVER + 21, T.x - (suit ? 50 + u.i * 9 : 42 + u.i * 11)) - u.x, -1.6), suit ? 1.9 : .8); // they keep their distance
         u.gone = u.dead;
       }
       for (const s of balls) if (++s.n >= s.t) { s.gone = true; s.land(); }
       if (shake) shake--;
+      if (stark) stark--;
+      gloom = big() || T.doom ? Math.min(1, gloom + .04) : Math.max(0, gloom - .05);
       bright = Math.max(0, bright - .14);
       for (const q of bits) { q.x += q.dx; q.y += q.dy; if (q.what !== "Z" && q.what !== "note" && pic[q.what] && q.what !== "heart") q.dy += .08; q.gone = --q.life < 0; }
       [down, up, bugs, balls, bits].forEach(age);
@@ -1180,7 +1863,7 @@ const Scene = (() => {
     }
     new ResizeObserver(size).observe(box.parentElement);
     size();
-    box.addEventListener("click", () => { if (paused || lost || broken()) return; calm(); coming = false; act = play(doing === "rock" ? pick(["dance", "spin", "hop", "wave"]) : "rock"); });
+    box.addEventListener("click", () => { if (paused || lost || broken()) return; calm(); coming = false; act = suit ? play(pick(["kata", "roar", "beast"].filter(n => n !== doing))) : play(doing === "rock" ? pick(["dance", "spin", "hop", "wave"]) : "rock"); });
 
     return {
       /** The numbers of /api/live, once a second. */
@@ -1195,15 +1878,19 @@ const Scene = (() => {
         }
         seen = now;
         const b = live.dns?.blocking ? live.dns.blocked : null;
+        if (!document.hidden) { flow.push(0); if (flow.length > 60) flow.shift(); }
         if (b != null && blocked != null && b > blocked && !lost) {
-          // up to three bugs at a time; more ads make them stronger
+          // up to three bugs at a time (seven in Berserk mode); more ads make them stronger
           let n = b - blocked;
-          for (let i = waiting().length; i < 3 && n > 0; i++, n--) bugs.push({ x: SERVER + 20 - i * 12, i, n: 1, hit: false });
+          if (!document.hidden) flow[flow.length - 1] = n;
+          for (let i = waiting().length, most = suit ? 7 : 3; i < most && n > 0; i++, n--) bugs.push({ x: SERVER + 20 - i * 12, i, n: 1, hit: false });
           for (let i = 0, all = waiting(); n > 0 && all.length; n--) all[i++ % all.length].n++;
         }
+        if (!document.hidden) usual += (flow.reduce((x, y) => x + y, 0) - usual) / 1800;
         const own = xp()?.[0] ?? 0;
         if (rank && own > rank) todo.push(["levelup", own]);
         rank = own;
+        if (was?.dns && live.dns && !was.dns.berserk_until !== !live.dns.berserk_until) if (!fight) drop(); // next() sees to it
         blocked = b;
         if (was && live.net.state === "unknown" && was.net.state !== "unknown") drop();
         if (was && broken() && !["offline", "no_uplink"].includes(was.net.state)) { drop(); todo.length = 0; }
@@ -1217,7 +1904,7 @@ const Scene = (() => {
         if (on === lost) return;
         lost = on;
         [down, up, bugs, balls, bits].forEach(l => { l.length = 0; });
-        calm(); coming = false; act = null; seen = blocked = null; words = 0; rank = 0; sayBox.hidden = true;
+        calm(); coming = suit = false; gloom = 0; act = null; seen = blocked = null; words = 0; rank = 0; sayBox.hidden = true;
         T.prop = null; T.fall = false; T.y = 0; T.pose = on ? { view: "back", eyes: "none" } : {};
         if (on) say("Router? Hello? ...", 1e6);
         draw(); place();
@@ -1229,9 +1916,9 @@ const Scene = (() => {
         else { calm(); coming = false; act = null; T.pose = lost ? T.pose : {}; if (!lost) sayBox.hidden = true; draw(); }
       },
       /** While paused: only the still picture follows the numbers. */
-      still() { if (paused) { [down, up, bugs, balls, bits].forEach(l => { l.length = 0; }); backdrop(); draw(); } },
+      still() { if (paused) { suit = armed(); gloom = +suit; [down, up, bugs, balls, bits].forEach(l => { l.length = 0; }); backdrop(); draw(); } },
       /** For the tests: play one gag now. */
-      play(name, x) { calm(); coming = false; act = play(name, x); },
+      play(name, x) { calm(); coming = false; act = suit && name === "fight" ? DARK.show(x) : play(name, x); },
     };
   };
 })();

@@ -6,11 +6,17 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
 - Berserk mode (admin page, Security): for one hour every device and guest gets much stricter blocking (283,000 more
   names, HaGeZi's lists) and no way around the router's DNS: other DNS servers, Private DNS and the well-known
   DNS-over-HTTPS services are refused. It ends by itself, also after a restart.
+- `rdash`: Berserk mode on the dashboard, drawn anew: the sun goes black, the armour closes around Tux, and for as long as it
+  lasts he is the Black Swordsman: twice his size, wolf's helm, torn cape, cannon arm and a sword longer than he is tall, with
+  six attacks, a demon boss, a flood fight and a life of his own between them.
 - Admin page: three dots next to every device: let it reach the server, take it off that list, block or unblock it. The
   first device allowed there closes the server to all others; until then the page warns that it is open. The server's
   VPN address (NetBird, Tailscale) is covered by default. `system/server/access-check` checks it from the server and from a phone.
 - `rdash`: whenever the page is opened or loaded again, Tux arrives by spaceship from the left and lands in the middle of
   the strip.
+- `rdash`: the domain expansion has a clock of its own (it came every 2 minutes on a busy network); no attack comes again
+  right after the page was loaded again; the boss fight goes on to ultra instinct; a feast of fish after the hardest
+  fights; and a sixth level, only when ads really flood in.
 
 ## 2026-12-27
 - `rdash`: a read-only dashboard for the monitor of the server that feeds the router (http://10.55.0.2:8088/): internet

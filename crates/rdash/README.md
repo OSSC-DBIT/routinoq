@@ -66,14 +66,41 @@ counted.
 |---|---|
 | 1 | the snowball submachine gun |
 | 2 | the lightning flash with the sword, asleep; the rocket launcher |
-| 3 | hollow purple (shots stop in the air before Tux, then blue and red become one purple ball); the dimension slash that cuts the whole picture in two |
+| 3 | hollow purple (shots stop in the air before Tux, then blue and red become one purple ball; the domain expansion, another space over the whole strip, comes before it only every 14 to 18 minutes at most); the dimension slash that cuts the whole picture in two |
 | 4 | "Arise." and an army of shadow penguins, which the beaten ads have to join; the drums, after which Tux gets up all in white |
-| 5 | one boss: golden hair, lightning, the ice beam and an iceberg |
+| 5 | one boss: golden hair and lightning, silver hair and nothing hits any more, the ice beam and an iceberg |
+| 6 | only in a real flood (at least 300 blocked ads in a minute and three times what is usual here), at most every 20 minutes: Tux is knocked down, the black armour closes around him, and he goes through a hundred of them |
+
+### Berserk mode
+
+While Berserk mode is on (the admin page), "ads blocked" says until when, and the strip is another world: a black sun over a
+burning town, and the Black Swordsman. When it is switched on, the mark on Tux's neck bleeds, the sun goes out and the armour
+closes around him, plate by plate. In it he is twice his size: a horned wolf's helm with his beak behind the teeth, a torn
+cape, an iron arm and a sword that is longer than he is tall. When the hour is over the armour breaks and he is Tux again.
+
+Up to seven ads at a time come for him then, and he has his own answers to them. The size of the wave has a say in which; none
+comes again before three others had their turn:
+
+| Level | Attack |
+|---|---|
+| 2 | the bow on his iron arm; one step and one cut |
+| 3 | the cannon behind his iron hand; round and round, right through them |
+| 4 | a leap out of the picture and down again, so that the ground breaks open; the lights go out, and only his red eye moves |
+| 5 | the boss, about every 10 minutes: a horned demon, cut in two from top to bottom |
+| 6 | the flood, as above, without the knock-down |
+
+The heaviest blows are shown for a moment black on white, like a page of a manga. Between the fights he keeps watch with his hands
+on the sword, walks, drags the sword through sparks, trains, roars, grills a fish at a fire with the sword within reach, and holds
+the beast in the armour on its chain. New devices are told to stay behind him. The numbers, the devices and the yellow "+18" are
+as real as always.
+
+After the drums, the boss and the flood Tux is hungry: he looks for meat and gets a mountain of fish. The deck and the
+clocks are kept in the browser, so loading the page again does not start them over.
 
 The rest (electric guitar, fishing, juggling, naps, ...) is for fun; a click starts another act. Every state is also said in words
 in the top line or the alert strip, never by Tux alone. "pause" stops the animation; it starts paused when the desktop
 asks for less motion. `assets/scene.js` draws all of it on one canvas at 12 frames a second (`Scene`; the art is text in
-that file), `assets/app.js` does the numbers, and an error in the scene cannot stop them.
+that file), `assets/knight.js` the one in the armour (built from joints for every frame, so he can swing the sword), `assets/app.js` does the numbers, and an error in the scene cannot stop them.
 
 The device list is live: every device on the Wi-Fi, up to 64 at a time, once a second (`apd` reports every few seconds
 who is connected).

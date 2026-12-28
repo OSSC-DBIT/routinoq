@@ -78,7 +78,7 @@ is "  another host name (DNS rebinding)" "$(code 10.55.0.1 -H 'Host: evil.exampl
 # --- what it says ---------------------------------------------------------------------------------------------
 sleep 2; J=$(api)
 is "online, one device" "$(echo "$J" | js '"%s %d %d" % (j["net"]["state"], len(j["devices"]), j["devices"][0]["n"])')" "online 1 1"
-echo "$J" "$(in_ns "$NS_srv" curl -s --interface 10.55.0.1 $U/ $U/app.js $U/scene.js $U/api/day)" > "$T/all"
+echo "$J" "$(in_ns "$NS_srv" curl -s --interface 10.55.0.1 $U/ $U/app.js $U/scene.js $U/knight.js $U/api/day)" > "$T/all"
 grep -qiE 'private-phone|([0-9a-f]{2}:){5}[0-9a-f]{2}|[0-9]{1,3}(\.[0-9]{1,3}){3}' "$T/all" && fail "a name, MAC or IP address in a response" || pass "no name, MAC or IP address in any response"
 
 # --- real traffic: 8 s at a steady 1 MB/s towards the router; then only the page's own ------------------------------

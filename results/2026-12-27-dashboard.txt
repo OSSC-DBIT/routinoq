@@ -99,3 +99,11 @@ Third build, deployed 2026-12-28 08:46 IST (79dcdd85b328a715; active, 0 restarts
   passed, 0 failed; clippy clean.
 router-screen, 2026-12-28: installed on the server over SSH by its owner (found Brave). The icon could not be fetched (the
   router was not plugged into the server). Its window has not been seen there yet.
+Fourth build, deployed 2026-12-28 18:02 IST (efec4316bc7651ec): the domain expansion on its own clock, the deck and the
+  clocks kept over a reload, ultra instinct, the feast, level 6. Simulated 2 h each: before, the domain expansion came every
+  2.0 min on a busy network (closest 1.0) and an attack could come twice in a row after a reload; now every 17 to 24 min
+  (closest 15.4), always 4 other attacks in between, also over reloads; boss closest 9.1 min; level 6 closest 20.0 min and
+  only with the flood pattern. 663,949 stress frames without an error (each fight interrupted at 10 moments), 270
+  interrupted landings, 0.14 ms a frame over a simulated hour. Suites: 22 and 19 passed, 0 failed, on the board and in the VM.
+Seen on the router the same day: one news site on one phone made about 2,100 blocked lookups in 5 minutes, up to 28 a
+  second (repeats count); routerd used 0.1 % CPU. A phone with Private DNS set asked the router nothing until it was off.

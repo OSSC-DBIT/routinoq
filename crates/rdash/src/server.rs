@@ -21,13 +21,14 @@ const HTML: &str = include_str!("../assets/index.html");
 const CSS: &str = include_str!("../assets/style.css");
 const JS: &str = include_str!("../assets/app.js");
 const SCENE: &str = include_str!("../assets/scene.js");
+const KNIGHT: &str = include_str!("../assets/knight.js");
 // the admin page's font, one copy in the repository (its licence is next to it)
 const FONT: &[u8] = include_bytes!("../../rweb/assets/fonts/GeistMono-latin.woff2");
 const LOGO: &[u8] = include_bytes!("../../rweb/assets/ossc-logo-256.png");
 const FAVICON: &[u8] = include_bytes!("../../rweb/assets/ossc-logo-64.png");
 
 /// Changes with the page's files. An open page reloads itself when the router's version differs.
-const BUILD: u32 = fnv(fnv(fnv(fnv(0x811c_9dc5, HTML.as_bytes()), CSS.as_bytes()), JS.as_bytes()), SCENE.as_bytes());
+const BUILD: u32 = fnv(fnv(fnv(fnv(fnv(0x811c_9dc5, HTML.as_bytes()), CSS.as_bytes()), JS.as_bytes()), SCENE.as_bytes()), KNIGHT.as_bytes());
 
 const fn fnv(mut h: u32, b: &[u8]) -> u32 {
     let mut i = 0;
@@ -65,6 +66,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/style.css", get(|| async { asset("text/css; charset=utf-8", CSS.as_bytes()) }))
         .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", JS.as_bytes()) }))
         .route("/scene.js", get(|| async { asset("text/javascript; charset=utf-8", SCENE.as_bytes()) }))
+        .route("/knight.js", get(|| async { asset("text/javascript; charset=utf-8", KNIGHT.as_bytes()) }))
         .route("/geist-mono.woff2", get(|| async { asset("font/woff2", FONT) }))
         .route("/logo.png", get(|| async { asset("image/png", LOGO) }))
         .route("/favicon.png", get(|| async { asset("image/png", FAVICON) }))

@@ -151,7 +151,7 @@ async fn nothing_private_leaves() {
     f.apd_at(&[(MAC_A, 2_000, 90_000, 55), (MAC_B, 500, 500, 15)], 5.0);
     f.dns_at(5100, 310, 60, 5.0);
     tick(&mut app.sampler(), 6.0);
-    for path in ["/", "/app.js", "/scene.js", "/style.css", "/api/live", "/api/day"] {
+    for path in ["/", "/app.js", "/scene.js", "/knight.js", "/style.css", "/api/live", "/api/day"] {
         let (st, _, body) = get(&app, path).await;
         assert_eq!(st, StatusCode::OK, "{path}");
         assert_eq!(addresses(&body), Vec::<String>::new(), "{path}");
@@ -263,6 +263,9 @@ fn numbers_from_the_daemons() {
     assert_eq!(v["temp"], serde_json::json!({"c":43.4,"limit_c":45.0,"hot":false}));
     assert_eq!(v["dns"]["rates"], serde_json::json!({"qps":10.0,"blocked_ps":1.0}));
     assert_eq!((v["dns"]["queries"].as_u64(), v["dns"]["blocked"].as_u64()), (Some(5392), Some(47)));
+    assert!(v["dns"]["berserk_until"].is_null(), "Berserk mode is off");
+    let r: crate::status::Routerd = serde_json::from_str(r#"{"dns":{"adblock":true,"strict":{"until":2000,"domains":283000}}}"#).unwrap();
+    assert_eq!(r.dns.strict.map(|s| s.until), Some(2000));
     assert_eq!(v["vpn"], serde_json::json!({"peers":3,"online":1,"client":"up","blocking":false}));
     assert_eq!(v["sqm"], serde_json::json!({"on":true,"down_kbit":79000,"up_kbit":216000}));
     assert_eq!(v["wifi"][0], serde_json::json!({"net":"main","ssid":"ossc router","band":"5","channel":36,"width":80,"devices":2}));
@@ -359,7 +362,8 @@ async fn the_page_fits_its_policy() {
     }
     let (_, _, js) = get(&app, "/app.js").await;
     let (_, _, scene) = get(&app, "/scene.js").await;
-    for part in [&js, &scene] {
+    let (_, _, knight) = get(&app, "/knight.js").await;
+    for part in [&js, &scene, &knight] {
         assert!(!part.contains("innerHTML") && !part.contains("eval("), "names of networks are text, never markup");
     }
     // every element the script fills exists in the page
