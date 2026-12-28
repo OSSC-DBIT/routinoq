@@ -2,6 +2,10 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## 2026-12-28
+- `rdash`: whenever the page is opened or loaded again, Tux arrives by spaceship from the left and lands in the middle of
+  the strip.
+
 ## 2026-12-27
 - `rdash`: a read-only dashboard for the monitor of the server that feeds the router (http://10.55.0.2:8088/): internet
   state, download/upload now and over 24 h, devices without names or addresses, Wi-Fi, DNS, temperature, VPN, SQM. Its own

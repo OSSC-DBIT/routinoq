@@ -159,6 +159,8 @@ const Scene = (() => {
   };
   const pic = {};
   for (const [k, rows] of Object.entries(THING)) pic[k] = sprite(rows, ["heart", "note", "fish", "guitar", "laptop", "ball", "bug1", "bug2", "fan1", "fan2", "amp", "bolt", "gun", "launcher", "giant", "boss", "berg"].includes(k) ? C.K : null);
+  // Tux's spaceship, without its glass dome: the hull as rows of [width, colour]
+  const SHIP = sprite([[19, "s"], [29, "G"], [37, "S"], [41, "S"], [43, "s"], [41, "S"], [33, "S"], [23, "s"], [13, "s"]].map(([n, c]) => c.repeat(n).padStart(21 + (n + 1) / 2, ".")), C.K);
   // the ads get another colour with every level
   // The size of a wave is relative: it is compared with the last 60 waves on this network. Until enough real ones are known
   // these stand in. The cuts give every attack the same share: one on level 1, two each on level 2, 3 and 4.
@@ -179,7 +181,7 @@ const Scene = (() => {
     const view = box.getContext("2d");
     let W = 400, scale = 4, back = canvas(1, 1), backKey = "", frame = 0, paused = false, lost = false, timer = 0;
     let v = null, blocked = null, seen = null, words = 0, best = 0;
-    const T = { x: 90, y: 0, dir: 1, pose: {}, prop: null, fall: false, form: "", sx: 1, sy: 1 };
+    const T = { x: 90, y: 0, dir: 1, pose: {}, prop: null, fall: false, form: "", sx: 1, sy: 1, hide: true };
     const todo = [], bits = [], down = [], up = [], bugs = [], balls = [];
     let act = null, shot = false, doing = "", rank = 0;
     // effects of a fight: its numbers, a drawing behind Tux, darkness, a flash of light, a shaking picture
@@ -188,6 +190,8 @@ const Scene = (() => {
     // the sizes of the last real waves, kept in the browser; a coin for equal ones; when the last fight was and the next boss is due
     let real = [], luck = Math.random(), fought = 0, boss = between(4, 6) * 60 * FPS, bouts = 0;
     try { const kept = JSON.parse(localStorage.getItem("waves")); if (Array.isArray(kept)) real = kept.filter(n => Number.isInteger(n) && n > 0).slice(-60); } catch { /* none yet */ }
+    let coming = true; // the page was just opened: Tux is still on the way, and nothing but a click, "pause" or a lost router stops that
+    const drop = () => { if (!coming) act = null; };
     const last = new Map(), coin = new Map(); // the number of the fight in which each attack was last seen; another coin
     const calm = () => {
       fight = fx = sky = over = rift = null; dark = bright = shake = 0; flat = T.hide = false; T.form = ""; T.sx = T.sy = 1; T.prop = null; T.fall = false; T.y = 0;
@@ -219,6 +223,7 @@ const Scene = (() => {
     const phoneX = i => router() + 38 + i * 13;
     const room = () => Math.max(1, Math.floor((W - router() - 42) / 13));
     const gap = () => Math.round((stage()[0] + stage()[1]) / 2);
+    const middle = () => Math.round(Math.max(stage()[0], Math.min(W / 2, stage()[1])));
 
     const mbit = () => (v?.down ?? 0) / 1e6;
     const online = () => v?.net.state === "online";
@@ -271,7 +276,83 @@ const Scene = (() => {
     }
     const somewhere = () => between(...stage());
 
+    const ship = canvas(48, 48);
+    /**
+     * The spaceship with its feet, if they are out, on (x, y). `tilt` leans it, `size` is for the way back into space,
+     * `up` is how far the passenger has climbed out of the open dome; without `up` the dome is shut.
+     */
+    function saucer(g, x, y, { legs = 0, tilt = 0, size = 1, up = null, empty = false, eyes = "open" }) {
+      const s = ship.getContext("2d"), hull = 34;
+      s.clearRect(0, 0, 48, 48);
+      s.fillStyle = C.S;
+      for (let i = 0; i < legs; i++) { s.fillRect(12 - i, hull + 8 + i, 2, 1); s.fillRect(34 + i, hull + 8 + i, 2, 1); }
+      if (legs > 3) { s.fillRect(7, hull + 12, 6, 1); s.fillRect(35, hull + 12, 6, 1); }
+      const glass = [4, 6, 8, 9, 10, 10, 11, 11, 11, 11, 11, 11];
+      if (up == null) { s.fillStyle = "#16324a"; glass.forEach((w, i) => s.fillRect(24 - w, hull - 11 + i, 2 * w, 1)); }
+      if (!empty) { const h = Math.min(24, 10 + (up ?? 0)); s.drawImage(tux({ eyes, l: up ? "up" : "down", r: up ? "up" : "down" }), 0, 4, 28, h, 10, hull + 1 - h, 28, h); }
+      if (up == null) {
+        s.fillStyle = C.B;
+        s.fillRect(20, hull - 12, 8, 1);
+        glass.forEach((w, i) => { const wide = i ? w - glass[i - 1] || 1 : 1; s.fillRect(24 - w, hull - 11 + i, wide, 1); s.fillRect(24 + w - wide, hull - 11 + i, wide, 1); });
+        s.fillStyle = C.W; s.fillRect(16, hull - 7, 1, 4); s.fillRect(17, hull - 8, 1, 1);
+      }
+      s.drawImage(SHIP, 1, hull - 1);
+      for (let i = 0; i < 7; i++) { s.fillStyle = [C.Y, C.O, C.n][(i + Math.floor(frame / 2)) % 3]; s.fillRect(5 + i * 6, hull + 3, 2, 2); }
+      // leaning: every column a little higher or lower, so the pixels stay square
+      const n = Math.max(1, Math.round(48 * size)), top = Math.round(y - 46 * size);
+      for (let i = 0; i < n; i++) g.drawImage(ship, Math.floor(i / size), 0, 1, 48, Math.round(x - n / 2) + i, top + Math.round((i - n / 2) * tilt), 1, n);
+    }
+
     const GAGS = {
+      /** The page was opened: Tux comes from space, from the left, and lands in the middle. */
+      * arrive() {
+        const S = { x: -26, y: 0, legs: 0, tilt: 0 }, paint = g => saucer(g, S.x, S.y, S);
+        T.hide = true; over = paint;
+        const air = GROUND - 11; // the height of the flight
+        for (let i = 0, n = 26; i <= n; i++) {
+          const k = i / n, soft = 1 - (1 - k) ** 2;
+          T.x = middle(); // where he will stand: the ads and the words go there
+          S.x = Math.round(-26 + (T.x + 26) * soft); S.y = air + Math.round(7 * Math.sin(k * Math.PI * 2));
+          S.tilt = k < .8 ? .16 * Math.cos(k * Math.PI * 2) : -.12 * (1 - k) * 5;
+          S.eyes = i % 13 === 12 ? "shut" : "right";
+          if (i % 2) fly("snow", S.x - 20, S.y - 9 + between(-3, 3), -.6, between(-.3, .1), 9);
+          yield;
+        }
+        S.tilt = 0;
+        for (let i = 0; i < 6; i++) { S.x = T.x = middle(); S.y = air + (i % 4 < 2 ? 0 : 1); S.legs = Math.min(4, i); S.eyes = "open"; yield; }
+        const glow = g => { const h = GROUND - S.y; for (let i = 0; i < h; i++) { g.fillStyle = `rgba(255,233,184,${.3 * (1 - i / 14)})`; g.fillRect(S.x - 7 - Math.floor(i / 2), S.y - 2 + i, 14 + 2 * Math.floor(i / 2), 1); } };
+        over = g => { glow(g); paint(g); };
+        while (S.y < GROUND + 1) { S.x = T.x = middle(); S.y = Math.min(GROUND + 1, S.y + (GROUND - S.y > 5 ? 2 : 1)); yield; }
+        over = paint; shake = 3;
+        for (let i = 0; i < 12; i++) fly("snow", S.x + (i % 2 ? 16 : -16), GROUND - 2, (i % 2 ? 1 : -1) * between(.5, 2), between(-.9, -.2), 11);
+        for (let i = 0; i < 4; i++) { S.y = GROUND + 1 + (i === 1 ? 1 : 0); S.eyes = i < 2 ? "shut" : "happy"; yield; }
+        // the dome opens and he climbs out, then he jumps down in front of the ship
+        for (const h of [2, 5, 9, 13]) { S.up = h; yield; }
+        S.empty = true; S.up = 0; over = null; fx = paint; T.hide = false;
+        for (const y of [21, 24, 25, 24, 21, 16, 9]) { T.y = y; T.pose = { l: "up", r: "up", feet: "tuck", eyes: "happy" }; yield; }
+        T.y = 0;
+        for (const x of [-9, 9]) fly("snow", T.x + x, GROUND - 1, x / 9, -.5, 8);
+        yield* pose(3, { l: "out", r: "out", eyes: "shut" });
+        const greet = () => {
+          const trouble = broken() || v?.net.state === "unknown";
+          say(trouble ? "Houston, we have a problem." : pick(["The penguin has landed.", "One small hop for a penguin.", "Take me to your router.", "I come in peace. And for fish.", "Best parking spot in the galaxy.",
+            ...(online() ? ["Houston, we have internet."] : [])]), 4);
+        };
+        // the empty ship flies home on its own: up, then away past the moon, smaller and smaller
+        S.up = null;
+        for (let i = 0; i < 8; i++) { S.y = GROUND + 1 - Math.round(i * i / 5); S.legs = Math.max(0, 5 - i); T.pose = { r: i % 4 < 2 ? "up" : "out", eyes: "up" }; yield; }
+        const x0 = S.x, y0 = S.y, x1 = Math.round(W * .88) - 12;
+        for (let i = 1, n = 16; i <= n; i++) {
+          const k = (i / n) ** 2;
+          S.x = Math.round(x0 + (x1 - x0) * k); S.y = Math.round(y0 + (12 - y0) * k ** .6); S.size = 1 - .9 * k ** .7; S.tilt = -.14;
+          T.pose = { r: i % 4 < 2 ? "up" : "out", eyes: i < 12 ? "right" : "happy" };
+          if (i === 9) greet(); // not before: the words would cover the ship
+          yield;
+        }
+        fx = null; coming = false;
+        fly("star", x1 + 2, 12, 0, -.3, 6);
+        yield* pose(20, { eyes: "happy" });
+      },
       * walk() { yield* go(somewhere()); yield* pose(18, {}); yield* pose(2, { eyes: "shut" }); yield* pose(18, { eyes: pick(["left", "right", "up"]) }); },
       * wave() {
         say(quip());
@@ -864,6 +945,7 @@ const Scene = (() => {
     /** What comes next: trouble first, then news, then whatever Tux feels like. */
     function next() {
       calm();
+      if (coming) return GAGS.arrive();
       if (broken()) return repair();
       if (v?.net.state === "unknown") return EVENTS.puzzled();
       if (todo.length) { const [name, x] = todo.shift(); return EVENTS[name](x); }
@@ -1032,7 +1114,7 @@ const Scene = (() => {
       if (T.prop) T.prop(g, x, y);
       }
       if (over) over(g);
-      if (v?.temp.hot && !lost && frame % 12 < 8) { g.fillStyle = C.B; g.fillRect(x + 8, y - 19 + frame % 12, 1, 2); g.fillRect(x - 9, y - 16 + frame % 12, 1, 2); }
+      if (v?.temp.hot && !lost && !T.hide && frame % 12 < 8) { g.fillStyle = C.B; g.fillRect(x + 8, y - 19 + frame % 12, 1, 2); g.fillRect(x - 9, y - 16 + frame % 12, 1, 2); }
 
       for (const b of bits) if (pic[b.what]) g.drawImage(pic[b.what], Math.round(b.x) - 4, Math.round(b.y) - 4); else {
         for (const [i, k] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) sign(g, b.what, Math.round(b.x) + i, Math.round(b.y) + k, C.K);
@@ -1093,12 +1175,12 @@ const Scene = (() => {
       box.width = W; box.height = H;
       box.style.width = W * scale + "px"; box.style.height = H * scale + "px";
       T.x = Math.min(Math.max(T.x, stage()[0]), stage()[1]);
-      act = null;
+      drop();
       backdrop(); draw();
     }
     new ResizeObserver(size).observe(box.parentElement);
     size();
-    box.addEventListener("click", () => { if (paused || lost || broken()) return; calm(); act = play(doing === "rock" ? pick(["dance", "spin", "hop", "wave"]) : "rock"); });
+    box.addEventListener("click", () => { if (paused || lost || broken()) return; calm(); coming = false; act = play(doing === "rock" ? pick(["dance", "spin", "hop", "wave"]) : "rock"); });
 
     return {
       /** The numbers of /api/live, once a second. */
@@ -1123,9 +1205,9 @@ const Scene = (() => {
         if (rank && own > rank) todo.push(["levelup", own]);
         rank = own;
         blocked = b;
-        if (was && live.net.state === "unknown" && was.net.state !== "unknown") act = null;
-        if (was && broken() && !["offline", "no_uplink"].includes(was.net.state)) { act = null; todo.length = 0; }
-        if (was && online() && was.net.state !== "online") { act = null; todo.unshift(["back"]); }
+        if (was && live.net.state === "unknown" && was.net.state !== "unknown") drop();
+        if (was && broken() && !["offline", "no_uplink"].includes(was.net.state)) { drop(); todo.length = 0; }
+        if (was && online() && was.net.state !== "online") { drop(); todo.unshift(["back"]); }
         while (todo.length > 4) todo.shift();
       },
       /** The busiest minute so far (bit/s) and how to say it. */
@@ -1135,7 +1217,7 @@ const Scene = (() => {
         if (on === lost) return;
         lost = on;
         [down, up, bugs, balls, bits].forEach(l => { l.length = 0; });
-        calm(); act = null; seen = blocked = null; words = 0; rank = 0; sayBox.hidden = true;
+        calm(); coming = false; act = null; seen = blocked = null; words = 0; rank = 0; sayBox.hidden = true;
         T.prop = null; T.fall = false; T.y = 0; T.pose = on ? { view: "back", eyes: "none" } : {};
         if (on) say("Router? Hello? ...", 1e6);
         draw(); place();
@@ -1144,12 +1226,12 @@ const Scene = (() => {
         paused = on;
         clearInterval(timer);
         if (!on) timer = setInterval(tick, 1000 / FPS);
-        else { calm(); act = null; T.pose = lost ? T.pose : {}; if (!lost) sayBox.hidden = true; draw(); }
+        else { calm(); coming = false; act = null; T.pose = lost ? T.pose : {}; if (!lost) sayBox.hidden = true; draw(); }
       },
       /** While paused: only the still picture follows the numbers. */
       still() { if (paused) { [down, up, bugs, balls, bits].forEach(l => { l.length = 0; }); backdrop(); draw(); } },
       /** For the tests: play one gag now. */
-      play(name, x) { calm(); act = play(name, x); },
+      play(name, x) { calm(); coming = false; act = play(name, x); },
     };
   };
 })();

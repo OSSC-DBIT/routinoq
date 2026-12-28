@@ -91,3 +91,11 @@ Second build, deployed 21:59 IST: the Tux strip keeps its middle size down to a 
   1430 x 740 window got the small one) and the text is 14 px instead of 13 at 1401 to 1500 px width. Headless browser at
   1400 x 760, 1430 x 740, 1512 x 830, 1580 x 860 and 1920 x 1010: nothing too full, no page scroll bar. Suites on the
   board: 22 and 19 passed, 0 failed. Workspace: 1045 tests passed, 0 failed; clippy clean on the host and for aarch64.
+Third build, deployed 2026-12-28 08:46 IST (79dcdd85b328a715; active, 0 restarts, no failed unit): Tux lands by spaceship when the page is opened. Headless
+  browser: 270 landings, each interrupted at one of 18 moments (pause, click, router lost, internet lost, unknown state,
+  resize, ads, devices, no data at all): Tux always ends on the ground, no ship left behind, 85 frames when nothing
+  interrupts. Paused or "less motion": no landing. 473,551 stress frames without an error; 0.09 ms a frame over a simulated
+  hour, no growth. Suites with this build: 22 and 19 passed, 0 failed, on the board and in the VM. Workspace: 1045 tests
+  passed, 0 failed; clippy clean.
+router-screen, 2026-12-28: installed on the server over SSH by its owner (found Brave). The icon could not be fetched (the
+  router was not plugged into the server). Its window has not been seen there yet.

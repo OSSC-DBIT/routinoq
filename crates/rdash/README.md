@@ -50,6 +50,7 @@ there is partly real:
 | blue squares to the router, pink squares to the server | download and upload; the faster, the closer together |
 | small screens 1, 2, ... | the connected devices; a lit one is busy, a yellow one is a guest, "+16" are those that do not fit |
 | bugs coming down the line, "+18" when they fall | blocked ads and trackers, and how many (see below) |
+| a spaceship from the left | the page was just opened or loaded again: Tux lands in the middle, and the ship flies home without him (7 s; a click skips it) |
 | "TUX LV11" and its bar | all ads blocked since the router started: level n starts at 20 (n - 1)² |
 | broken line with a red sign | no internet; Tux works on it |
 | Tux with a fan | the router is hot |
