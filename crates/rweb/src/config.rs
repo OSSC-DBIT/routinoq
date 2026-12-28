@@ -29,6 +29,8 @@ pub struct Config {
     pub session_max_s: u64,
     /// Seconds a firewall change waits for "Confirm" before rfw rolls it back.
     pub firewall_confirm_s: u64,
+    /// How long Berserk mode lasts (seconds); it ends by itself.
+    pub berserk_s: u64,
     pub status: StatusPaths,
     pub files: Files,
     pub keys: Keys,
@@ -116,6 +118,8 @@ pub struct StatusPaths {
 pub struct Files {
     pub ap: PathBuf,
     pub routerd: PathBuf,
+    /// Berserk mode's lists (`deploy blocklists`): without them it does not start.
+    pub strict_lists: PathBuf,
     pub wand: PathBuf,
     pub firewall: PathBuf,
     /// botd's config: `[telegram] allowed_chat_ids` (Telegram access page; 0644, read by rweb).
@@ -229,6 +233,7 @@ impl Default for Config {
             session_idle_s: 1800,
             session_max_s: 12 * 3600,
             firewall_confirm_s: 120,
+            berserk_s: 3600,
             status: StatusPaths::default(),
             files: Files::default(),
             keys: Keys::default(),
@@ -266,6 +271,7 @@ impl Default for Files {
         Files {
             ap: PathBuf::from("/etc/rustino/ap.toml"),
             routerd: PathBuf::from("/etc/routerd.toml"),
+            strict_lists: PathBuf::from("/var/lib/routerd/strict"),
             wand: PathBuf::from("/etc/rustino/wan.toml"),
             firewall: PathBuf::from("/etc/rustino/firewall.toml"),
             botd: PathBuf::from("/etc/rustino/botd.toml"),
@@ -366,6 +372,9 @@ impl Config {
         }
         if !(10..=3600).contains(&self.firewall_confirm_s) {
             return Err("firewall_confirm_s must be 10..3600 (what rfw accepts)".into());
+        }
+        if !(10..=86_400).contains(&self.berserk_s) {
+            return Err("berserk_s must be 10..86400 (at most a day)".into());
         }
         let keys = [
             &self.keys.ap_ssid,
@@ -469,6 +478,7 @@ mod tests {
     fn rejects_bad_values() {
         assert!(Config::parse("session_idle_s = 5").is_err());
         assert!(Config::parse("firewall_confirm_s = 5").is_err());
+        assert!(Config::parse("berserk_s = 5").is_err() && Config::parse("berserk_s = 90000").is_err());
         assert!(Config::parse("[keys]\nap_ssid = \"a..b\"").is_err());
         assert!(Config::parse("[keys]\nap_ssid = \"\"").is_err());
         assert!(Config::parse("allowed_hosts = [\"evil.com/<x>\"]").is_err());

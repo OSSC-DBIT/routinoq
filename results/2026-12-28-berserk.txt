@@ -1,0 +1,37 @@
+Berserk mode, 2026-12-28 (installed 20:20 IST: all services up, no restarts, the server list unchanged; switched on from the panel 20:22, confirmed; checked at 20:25 on
+the router: 283,559 strict names, app-measurement.com, dns.google and mask.icloud.com refused, YouTube, WhatsApp and PhonePe answered;
+other DNS servers and Private DNS were not tried from a phone yet)
+
+What it is: for one hour, for every device and guest: other DNS servers (port 53), Private DNS (853) and the well-known
+DNS-over-HTTPS services (443 to 34 address ranges) are refused, and the strict lists block 283,560 more names. The end is in the
+firewall rules themselves and checked on every DNS query, so nothing has to run to end it.
+
+Host: 1054 tests, 0 failed (before the last panel change; rweb again after it: 189 + 12 + 2). clippy clean on 1.100.1, 1.101.0
+and for aarch64.
+
+On the board's real kernel, in throwaway namespaces (system/tests/berserk-netns-test.sh, its "hour" is 25 s):
+50 of 50. From the click on the page to the packets and the DNS answers, for the main network and a guest: refused without its
+lists; the firewall half at once, an open Private DNS connection cut; not confirmed: all as before; confirmed: both halves, ordinary
+sites open; still on after a restart in the middle; over by itself with nothing restarted; cleared and stopped: both files
+byte for byte as before. With the real lists: routerd's peak is 10 MB (its cap is 64 MB).
+All the other suites with the same files: rfw 20, rfw-devices 85, server-access 28, rdash 22, rweb 66, routerd-profiles 32, ipv6 55,
+wgd 39, wgd-client 81, sqmd 43, upnpd 70, mdnsd 39, ddnsd 40, wand 19, deploy-vpn 57 (1 skipped: no older wgd there), deploy-dashboard
+19, no failure. router: 32 and 1 failure (wand's watchdog pings): the installed wand is older than that feature; 33 of 33 with the newer one.
+rfw 604d2ebdfb14f345, routerd ee774297b9113780, rweb dcd2f1c9b646bf8a, rdash 359dff57162bcb98, deploy 158b50b99665adfe
+
+Found by the tests and the review, fixed before any install:
+- the dashboard's armour was rejected by the user ("written off"): a recoloured Tux with a red outline. Drawn anew the same evening
+  (crates/rdash/assets/knight.js, scene.js), rdash a9c06dde329313f8: 15 host tests, clippy 1.100.1 and 1.101.0 clean, board rdash 22/22,
+  deploy-dashboard 19/19, 2.8 hours of made-up router life in five page widths without an error, a frame under 2 ms (median, busy Mac).
+  Accepted by the user after a film of all 58 scenes; installed 22:35 IST, the service up, no restarts.
+- the page had no way to clear an end that was over, and an older rfw or routerd (deploy rollback) refuses the leftover line.
+- two checks of the suite were wrong: one read a blocked name as a failed query (netbench ends with an error code for NXDOMAIN),
+  one looked for a word that is also in the example file's comments.
+- rweb-diag's deadline test failed about half the time on the Mac: macOS checks a new script for about 0.3 s before it runs. 2 s now.
+
+Strict lists against 131 everyday names (Google, WhatsApp, YouTube, Instagram, payments, banks, GitHub, package mirrors,
+Apple, Microsoft, streaming, phone makers, VPNs): blocked are only graph.instagram.com, crashlytics.com,
+firebase-settings.crashlytics.com, app-measurement.com (all analytics) and one.one.one.one (a DNS service).
+
+Known limits: phones with Private DNS set to a provider and devices with another DNS server typed in have no internet until it is over;
+a device's own VPN is not filtered; DNS over HTTPS to an address nobody knows is not seen.

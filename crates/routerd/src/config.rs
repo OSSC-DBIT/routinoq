@@ -202,6 +202,9 @@ struct RawBlocking {
     response: String,
     /// LAN names the blocking applies to; absent = every LAN.
     lans: Option<Vec<String>>,
+    /// Berserk mode: until this unix time the strict lists apply too, on every LAN.
+    strict_until: Option<u64>,
+    strict_lists: Vec<String>,
 }
 
 impl Default for RawBlocking {
@@ -213,12 +216,19 @@ impl Default for RawBlocking {
             deny: vec![],
             response: "nxdomain".into(),
             lans: None,
+            strict_until: None,
+            strict_lists: vec![DEFAULT_STRICT_LISTS.to_string()],
         }
     }
 }
 
 /// Where downloaded blocklists go (a separate timer fetches them; routerd only reads).
 pub const DEFAULT_BLOCKLISTS: &str = "/var/lib/routerd/blocklists/*.txt";
+/// The much stricter lists Berserk mode adds (same timer; loaded only while it is on).
+pub const DEFAULT_STRICT_LISTS: &str = "/var/lib/routerd/strict/*.txt";
+/// Always part of the strict lists: how browsers and phones look for a way around the router's DNS
+/// (Firefox's canary name, Apple's relay, discovery of encrypted resolvers: RFC 9462).
+pub const STRICT_NAMES: [&str; 4] = ["use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com", "resolver.arpa"];
 /// Name of the LAN defined by the original top-level keys.
 pub const PRIMARY_LAN: &str = "lan";
 
@@ -269,11 +279,18 @@ pub struct BlockingConfig {
     pub response: BlockResponse,
     /// LANs it applies to; None = all.
     pub lans: Option<Vec<String>>,
+    pub strict_until: Option<u64>,
+    pub strict_lists: Vec<PathBuf>,
 }
 
 impl BlockingConfig {
     pub fn applies_to(&self, lan: &str) -> bool {
         self.enabled && self.lans.as_ref().is_none_or(|l| l.iter().any(|n| n == lan))
+    }
+
+    /// Berserk mode at `now` (unix). Asked for every query, so its end needs nobody to act.
+    pub fn strict_at(&self, now: u64) -> bool {
+        self.strict_until.is_some_and(|t| now < t)
     }
 }
 
@@ -839,16 +856,21 @@ fn parse_blocking(r: &RawBlocking, lans: &[Lan], errs: &mut Vec<String>) -> Bloc
             BlockResponse::NxDomain
         }
     };
-    let mut lists = Vec::new();
-    for l in &r.lists {
-        let p = PathBuf::from(l);
-        let dir_has_glob = p.parent().is_some_and(|d| d.to_string_lossy().contains(['*', '?']));
-        if !p.is_absolute() || dir_has_glob || p.file_name().is_none() {
-            errs.push(format!("dns.blocking.lists {l:?}: must be an absolute path; * and ? only in the file name"));
-        } else {
-            lists.push(p);
+    let mut paths = |list: &[String], field: &str| -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for l in list {
+            let p = PathBuf::from(l);
+            let dir_has_glob = p.parent().is_some_and(|d| d.to_string_lossy().contains(['*', '?']));
+            if !p.is_absolute() || dir_has_glob || p.file_name().is_none() {
+                errs.push(format!("dns.blocking.{field} {l:?}: must be an absolute path; * and ? only in the file name"));
+            } else {
+                out.push(p);
+            }
         }
-    }
+        out
+    };
+    let lists = paths(&r.lists, "lists");
+    let strict_lists = paths(&r.strict_lists, "strict_lists");
     let mut names = |list: &[String], field: &str| -> Vec<String> {
         let mut out = Vec::new();
         for n in list {
@@ -868,7 +890,7 @@ fn parse_blocking(r: &RawBlocking, lans: &[Lan], errs: &mut Vec<String>) -> Bloc
             }
         }
     }
-    BlockingConfig { enabled: r.enabled, lists, allow, deny, response, lans: r.lans.clone() }
+    BlockingConfig { enabled: r.enabled, lists, allow, deny, response, lans: r.lans.clone(), strict_until: r.strict_until, strict_lists }
 }
 
 fn parse_profiles(raw: &[RawProfile], errs: &mut Vec<String>) -> Vec<ProfileConfig> {
@@ -1389,6 +1411,8 @@ upstreams = ["1.1.1.1", "9.9.9.9:5353", "2606:4700::1111"]
             ("[dns.blocking]\ndeny = [\"not a name\"]\n", "dns.blocking.deny"),
             ("[dns.blocking]\nlists = [\"relative/*.txt\"]\n", "absolute path"),
             ("[dns.blocking]\nlists = [\"/var/*/x.txt\"]\n", "only in the file name"),
+            ("[dns.blocking]\nstrict_lists = [\"x.txt\"]\n", "dns.blocking.strict_lists"),
+            ("[dns.blocking]\nstrict_until = -5\n", "strict_until"),
         ];
         for (extra, want) in cases {
             let t = format!("{GOOD}\n{extra}");
@@ -1414,6 +1438,9 @@ upstreams = ["1.1.1.1", "9.9.9.9:5353", "2606:4700::1111"]
         assert_eq!(b.lists, vec![PathBuf::from(DEFAULT_BLOCKLISTS)]);
         assert!(b.applies_to("guest") && !b.applies_to("lan"));
         assert!(!Config::parse(GOOD).unwrap().dns.blocking.applies_to("lan"), "off by default");
+        assert!(!b.strict_at(0), "Berserk mode off by default");
+        let z = Config::parse(&format!("{GOOD}\n[dns.blocking]\nstrict_until = 1000\n")).unwrap().dns.blocking;
+        assert!(z.strict_at(999) && !z.strict_at(1000) && !z.enabled, "until its end, also with the ordinary blocking off");
     }
 
     #[test]

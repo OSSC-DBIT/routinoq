@@ -43,6 +43,8 @@ pub struct Shared {
     cache: Mutex<Cache>,
     upstreams: Mutex<UpstreamSet>,
     blocklist: RwLock<Arc<Blocklist>>,
+    /// Berserk mode's lists; None while it is off.
+    strict: RwLock<Option<Arc<Blocklist>>>,
     pub dns_slots: Arc<Semaphore>,
     pub tcp_slots: Arc<Semaphore>,
     pub started: Instant,
@@ -96,6 +98,7 @@ impl Shared {
             cache: Mutex::new(cache),
             upstreams: Mutex::new(upstreams),
             blocklist: RwLock::new(Arc::new(Blocklist::empty())),
+            strict: RwLock::new(None),
             dns_slots: Arc::new(Semaphore::new(MAX_INFLIGHT)),
             tcp_slots: Arc::new(Semaphore::new(MAX_TCP)),
             started: Instant::now(),
@@ -137,6 +140,14 @@ impl Shared {
 
     pub fn set_blocklist(&self, b: Blocklist) {
         *self.blocklist.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(b);
+    }
+
+    pub fn strict(&self) -> Option<Arc<Blocklist>> {
+        self.strict.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set_strict(&self, b: Option<Blocklist>) {
+        *self.strict.write().unwrap_or_else(|e| e.into_inner()) = b.map(Arc::new);
     }
 
     pub fn profiles(&self) -> Arc<Profiles> {

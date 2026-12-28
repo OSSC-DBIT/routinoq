@@ -597,7 +597,8 @@ pub(crate) mod tests {
         let p = Ping { path: script };
         let mut lines = Vec::new();
         let t0 = Instant::now();
-        let ok = p.run(&s(&["-n", "--", "192.0.2.1"]), Duration::from_millis(600), &mut |l| lines.push(l.to_string()));
+        // 2 s: macOS checks a new script for about 0.3 s before its first run, more under load
+        let ok = p.run(&s(&["-n", "--", "192.0.2.1"]), Duration::from_secs(2), &mut |l| lines.push(l.to_string()));
         assert!(!ok && t0.elapsed() < Duration::from_secs(4), "killed at the deadline");
         assert!(lines.contains(&"args: -n -- 192.0.2.1".to_string()) && lines.contains(&"oops".to_string()) , "{lines:?}");
         assert!(lines.last().unwrap().starts_with("(stopped after"));

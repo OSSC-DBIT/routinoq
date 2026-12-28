@@ -623,6 +623,70 @@ pub fn server_access(c: &Ctx) -> String {
     out
 }
 
+// ------------------------------------------------------------------ Berserk mode
+
+/// "1 hour", "90 min", "20 s": how long Berserk mode lasts (rweb.toml `berserk_s`).
+fn lasts(s: u64) -> String {
+    match s {
+        3600 => "1 hour".into(),
+        s if s % 3600 == 0 => format!("{} hours", s / 3600),
+        s if s >= 60 => format!("{} min", s / 60),
+        s => format!("{s} s"),
+    }
+}
+
+/// On is what routerd reports: its part follows the firewall's only after the Confirm.
+pub fn berserk(c: &Ctx, secs: u64) -> String {
+    let mut out = String::new();
+    c.head(&mut out);
+    let Some(fw) = c.fw else {
+        out.push_str(&not_installed("zap", "The firewall is not installed", "Berserk mode is part of rfw (sudo deploy firewall)."));
+        return out;
+    };
+    let live = c.s.routerd.ok().and_then(|r| r.dns.strict.clone()).filter(|s| s.until > c.now);
+    let saved = policy::berserk(fw).filter(|t| *t > c.now);
+    let state = match (&live, saved) {
+        (Some(s), _) => format!("On until {} ({} min left), then it ends by itself. {} names blocked on top of the usual list.", policy::local_when(c.tz, s.until, c.now), (s.until - c.now + 59) / 60, s.domains),
+        (None, Some(_)) if c.pending.is_some() => "Waiting for your Confirm above".into(),
+        (None, Some(_)) if c.lapsed.is_some() => "Off: it was not confirmed in time. Stop now drops it for good; otherwise it comes back with the next firewall change you confirm.".into(),
+        (None, Some(_)) => "Starting: the router's DNS is loading its lists. Reload this page in a few seconds.".into(),
+        (None, None) => match policy::berserk(fw) {
+            Some(t) => format!("Off: the last one ended {}. It lasts {} and ends by itself.", policy::local_when(c.tz, t, c.now), lasts(secs)),
+            None => format!("Off. It lasts {} and ends by itself.", lasts(secs)),
+        },
+    };
+    let on = live.is_some();
+    let mut buttons = String::new();
+    if !on {
+        buttons.push_str(&form("/berserk/start", c.csrf, "", &ui::button(&format!("Go Berserk for {}", lasts(secs)), Btn::Primary, Some("zap"), false)));
+    }
+    if saved.is_some() {
+        buttons.push_str(&form("/berserk/stop", c.csrf, "", &ui::button("Stop now", if on { Btn::Destructive } else { Btn::Secondary }, Some("circle-x"), false)));
+    } else if !on && policy::berserk(fw).is_some() {
+        // only its old end is still in the files; an older rfw or routerd (deploy rollback) refuses it
+        buttons.push_str(&form("/berserk/stop", c.csrf, "", &ui::button("Clear the old end", Btn::Ghost, Some("trash-2"), false)));
+    }
+    let inner = format!("{}{}", row_html(Some("zap"), "Berserk mode", Some(&state), &if on { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }), ui::actions(&buttons));
+    out.push_str(&group("Everyone on the Wi-Fi", &card(&inner), Some("Starting and stopping are firewall changes: confirm them within two minutes, or they roll back.")));
+    if !on {
+        out.push_str(&warn("Phones with Private DNS set to a provider, and devices with another DNS server typed in, lose the internet until it is over. Fix on the phone: Settings, Private DNS, Automatic or Off. Some sites and apps may break too: allow a name on the DNS blocking page."));
+    }
+    let what = [
+        ("shield-ban", "Blocks far more", "Hundreds of thousands of extra ad, tracker, scam and malware names, for every device and guest"),
+        ("lock", "No way around the router's DNS", "Other DNS servers, Private DNS and the well-known DNS-over-HTTPS services are refused"),
+        ("globe-lock", "VPN apps still work", "What a device sends through its own VPN is not filtered"),
+    ];
+    out.push_str(&group("What it does", &card(&what.iter().map(|(i, l, d)| ui::row(Some(i), l, Some(d), None)).collect::<String>()), None));
+    let sv = policy::server(fw);
+    let (text, right) = if sv.on() {
+        (format!("Closed to everyone but the {} device(s) you listed, with or without Berserk mode", sv.allow.len()), badge("Locked", Tone::Solid, true))
+    } else {
+        ("Open to every device: Berserk mode does not change that. Switch Server access on.".into(), ui::link_button("/server-access", "Server access", Btn::Secondary, Some("server"), true))
+    };
+    out.push_str(&group("The server", &card(&row_html(Some("server"), "Server access", Some(&text), &right)), None));
+    out
+}
+
 // ------------------------------------------------------------------ address reservation
 
 pub fn reservations(c: &Ctx) -> String {

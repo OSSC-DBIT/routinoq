@@ -312,6 +312,11 @@ impl ServerConf {
     }
 }
 
+/// The end of Berserk mode in firewall.toml (it may be over already).
+pub fn berserk(fw: &DocumentMut) -> Option<i64> {
+    fw.as_table().get("berserk").and_then(Item::as_table).and_then(|t| t.get("until")).and_then(Item::as_integer)
+}
+
 pub fn server(fw: &DocumentMut) -> ServerConf {
     let Some(t) = fw.as_table().get("server").and_then(Item::as_table) else { return ServerConf::default() };
     ServerConf { present: true, enabled: t.get("enabled").and_then(Item::as_bool).unwrap_or(true), hosts: strs(t, "hosts"), allow: strs(t, "allow") }
@@ -830,6 +835,20 @@ pub fn plan(fw: Option<&str>, rd: Option<&str>, change: &Change) -> Result<Plan,
             server_table(d)?.insert("hosts", str_array(&list));
             format!("Server access: the server's addresses are {}", list.join(", "))
         }
+        Change::Berserk { until } => {
+            let d = f.as_mut().ok_or("no firewall")?;
+            match until {
+                Some(t) if berserk(d).is_some_and(|c| c >= *t) => return Err("Berserk mode is on already".into()),
+                Some(t) => {
+                    edit::set_value(d, "berserk.until", Value::from(*t))?;
+                    "Berserk mode on".into()
+                }
+                None => {
+                    d.as_table_mut().remove("berserk").ok_or("Berserk mode is off already")?;
+                    "Berserk mode off".into()
+                }
+            }
+        }
         Change::StaticAdd { mac: m, ip, name } => {
             let m = mac(m)?;
             let d = r.as_mut().ok_or("no routerd")?;
@@ -1060,6 +1079,19 @@ mod tests {
             assert!(e.contains(why), "{bad:?}: {e}");
         }
         assert_eq!(p(FW, RD, Change::ServerAdd { mac: "02:00:00:00:00:05".into(), enforce: false }).unwrap().routerd, None);
+    }
+
+    #[test]
+    fn berserk_on_and_off() {
+        let on = fw_after(FW, Change::Berserk { until: Some(2000) });
+        assert!(on.contains("[berserk]\nuntil = 2000"), "{on}");
+        assert_eq!(berserk(&edit::parse_doc(&on).unwrap()), Some(2000));
+        assert!(p(&on, RD, Change::Berserk { until: Some(2000) }).unwrap_err().contains("on already"));
+        assert!(fw_after(&on, Change::Berserk { until: Some(5600) }).contains("until = 5600"), "a later end replaces it");
+        assert!(!fw_after(&on, Change::Berserk { until: None }).contains("berserk"));
+        assert!(p(FW, RD, Change::Berserk { until: None }).unwrap_err().contains("off already"));
+        // routerd's part waits for the Confirm (rweb apply)
+        assert_eq!(p(FW, RD, Change::Berserk { until: Some(2000) }).unwrap().routerd, None);
     }
 
     #[test]

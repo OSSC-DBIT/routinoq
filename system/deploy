@@ -278,6 +278,15 @@ deploy_blocklists() {
     curl -fsSL --max-time 120 -o "$cd/$cat.txt.new" "$base/$src-only/hosts" && mv "$cd/$cat.txt.new" "$cd/$cat.txt" \
       && echo "   category $cat: $(grep -c '^0\.0\.0\.0 ' "$cd/$cat.txt") domains" || echo "   category $cat: download failed (kept the old list, if any)"
   done
+  # Berserk mode's much stricter lists (routerd strict_lists; loaded only while it is on): HaGeZi's
+  # DNS blocklists (GPL-3.0), "pro plus" and the names of DNS-over-HTTPS services
+  local sd=/var/lib/routerd/strict hz=https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard
+  mkdir -p "$sd"; chmod 0755 "$sd"
+  say "downloading Berserk mode's strict lists"
+  for cat in pro.plus doh; do
+    curl -fsSL --max-time 120 -o "$sd/$cat.txt.new" "$hz/$cat-onlydomains.txt" && mv "$sd/$cat.txt.new" "$sd/$cat.txt" \
+      && echo "   strict $cat: $(grep -vc '^#' "$sd/$cat.txt") domains" || echo "   strict $cat: download failed (kept the old list, if any)"
+  done
   if ! grep -q '^\[dns.blocking\]' /etc/routerd.toml; then
     cp -p /etc/routerd.toml /etc/routerd.toml.prev
     printf '\n[dns.blocking]\nenabled = true\nlists = ["/var/lib/routerd/blocklists/*.txt"]\n' >> /etc/routerd.toml
@@ -293,6 +302,8 @@ ExecStart=/usr/bin/curl -fsSL --max-time 120 -o $d/stevenblack.txt.new $url
 ExecStart=/bin/mv $d/stevenblack.txt.new $d/stevenblack.txt
 # the content categories of parental controls ('-': one failed list does not stop the others)
 ExecStart=-/bin/sh -c 'for c in adult:porn gambling:gambling social:social fakenews:fakenews; do s=\$\${c#*:}; n=\$\${c%%%%:*}; /usr/bin/curl -fsSL --max-time 120 -o $cd/\$\$n.txt.new $base/\$\$s-only/hosts && /bin/mv $cd/\$\$n.txt.new $cd/\$\$n.txt; done'
+# Berserk mode's strict lists
+ExecStart=-/bin/sh -c 'for n in pro.plus doh; do /usr/bin/curl -fsSL --max-time 120 -o $sd/\$\$n.txt.new $hz/\$\$n-onlydomains.txt && /bin/mv $sd/\$\$n.txt.new $sd/\$\$n.txt; done'
 EOF
   printf '[Unit]\nDescription=Weekly routerd blocklist refresh\n[Timer]\nOnCalendar=weekly\nRandomizedDelaySec=6h\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > "$UNITS/routerd-blocklists.timer"
   systemctl daemon-reload; systemctl enable --now routerd-blocklists.timer
@@ -907,6 +918,12 @@ deploy_rollback() {
   fi
   if [ "$n" = rfw ] && grep -q '^\[server\]' "$ETC/firewall.toml" 2>/dev/null && ! "$BIN/rfw.prev" check "$ETC/firewall.toml" >/dev/null 2>&1; then
     die "the previous rfw does not know [server] in $ETC/firewall.toml: switch server access off and delete [server] (Security > Server access) first"
+  fi
+  if [ "$n" = rfw ] && grep -q '^\[berserk\]' "$ETC/firewall.toml" 2>/dev/null && ! "$BIN/rfw.prev" check "$ETC/firewall.toml" >/dev/null 2>&1; then
+    die "the previous rfw does not know [berserk] in $ETC/firewall.toml: stop or clear it on the admin page (Security > Berserk mode) and confirm first"
+  fi
+  if [ "$n" = routerd ] && grep -q '^strict_' /etc/routerd.toml 2>/dev/null && ! "$BIN/routerd.prev" --check-config /etc/routerd.toml >/dev/null 2>&1; then
+    die "the previous routerd does not know strict_until in /etc/routerd.toml: stop or clear Berserk mode on the admin page (Security > Berserk mode) and confirm first"
   fi
   if [ "$n" = routerd ] && grep -q '^\[\[dns.host\]\]' /etc/routerd.toml 2>/dev/null && ! "$BIN/routerd.prev" --check-config /etc/routerd.toml >/dev/null 2>&1; then
     die "the previous routerd does not know [[dns.host]] in /etc/routerd.toml: remove those lines first"

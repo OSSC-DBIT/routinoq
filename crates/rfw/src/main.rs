@@ -212,6 +212,9 @@ fn device_summary(cfg: &Config, clock: &ruleset::Clock) -> Vec<String> {
             a.zones.join(", ")
         ));
     }
+    if let Some(t) = cfg.berserk {
+        v.push(if t > clock.now { format!("Berserk mode for {} more min: no other DNS server, no Private DNS, no DNS over HTTPS", (t - clock.now + 59) / 60) } else { "Berserk mode: over".into() });
+    }
     let restricting: Vec<&config::Profile> = cfg.profiles.iter().filter(|p| p.restricts()).collect();
     if !restricting.is_empty() {
         let (off, dst, abbr) = clock.tz.at(clock.now);

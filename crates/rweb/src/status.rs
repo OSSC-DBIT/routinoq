@@ -158,6 +158,15 @@ pub struct DnsStats {
     pub blocked: u64,
     pub blocklist_domains: u64,
     pub adblock: bool,
+    /// Berserk mode, only while it is in force.
+    pub strict: Option<StrictDns>,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(default)]
+pub struct StrictDns {
+    pub until: i64,
+    pub domains: u64,
 }
 
 // ------------------------------------------------------------------ apd

@@ -9,6 +9,8 @@ daemon runs and on every state change. Readers must ignore unknown fields. `"ver
  "leases":[{"lan":"lan","ip":"10.42.0.105","mac":"aa:bb:..","hostname":"mac","expires_in":3511,"static":false}],
  "dns":{"upstreams":["192.168.2.1:53"],"cache_entries":120,"hits":5000,"misses":300,
         "blocked":42,"blocklist_domains":120000,"adblock":true}}
+ "dns" also has "strict":{"until":<unix s>,"domains":283560} while Berserk mode is in force (added later;
+ its lists loaded and its end ahead), absent otherwise.
 
 IPv6 (added later; only with `[ipv6]` in routerd.toml, absent otherwise): each LAN that has IPv6
 gets an `ipv6` object, and the document a top-level `ipv6`:

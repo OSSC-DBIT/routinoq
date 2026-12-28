@@ -114,12 +114,17 @@ pub fn render(shared: &Shared, now: u64) -> String {
     };
     let _ = write!(
         o,
-        "],\"dns\":{{\"upstreams\":[{}],\"cache_entries\":{entries},\"hits\":{hits},\"misses\":{misses},\"blocked\":{},\"blocklist_domains\":{},\"adblock\":{}}}",
+        "],\"dns\":{{\"upstreams\":[{}],\"cache_entries\":{entries},\"hits\":{hits},\"misses\":{misses},\"blocked\":{},\"blocklist_domains\":{},\"adblock\":{}",
         ups.join(","),
         shared.blocked.load(Ordering::Relaxed),
         shared.blocklist().len(),
         cfg.dns.blocking.enabled
     );
+    // Berserk mode, only while it is really in force (its lists loaded, its end ahead)
+    if let (Some(t), Some(s)) = (cfg.dns.blocking.strict_until.filter(|t| now < *t), shared.strict()) {
+        let _ = write!(o, ",\"strict\":{{\"until\":{t},\"domains\":{}}}", s.len());
+    }
+    o.push('}');
     let profiles = shared.profiles();
     if !profiles.is_empty() {
         let cats = shared.categories();
@@ -312,6 +317,22 @@ mod tests {
                     \"dns\":{\"upstreams\":[\"192.168.2.1:53\"],\"cache_entries\":0,\"hits\":0,\"misses\":0,\"blocked\":0,\
                     \"blocklist_domains\":0,\"adblock\":true}}\n";
         assert_eq!(doc, want);
+    }
+
+    #[test]
+    fn berserk_shows_only_while_in_force() {
+        let s = Shared::new(
+            Config::parse(
+                "lan_interface = \"wlan0\"\nlan_address = \"10.42.0.1/24\"\n[dhcp]\npool_start = \"10.42.0.100\"\npool_end = \"10.42.0.199\"\n\
+                 [dns]\nupstreams = [\"192.168.2.1\"]\n[dns.blocking]\nstrict_until = 2000\n",
+            )
+            .unwrap(),
+            "/nonexistent/leases".into(),
+        );
+        assert!(!render(&s, 1100).contains("strict"), "lists not loaded: not claimed");
+        s.set_strict(Some(crate::dns::block::Blocklist::build(&[], &["ads.example".into()], &[]).0));
+        assert!(render(&s, 1100).contains("\"adblock\":false,\"strict\":{\"until\":2000,\"domains\":1}}"), "{}", render(&s, 1100));
+        assert!(!render(&s, 2000).contains("strict"), "over");
     }
 
     #[test]

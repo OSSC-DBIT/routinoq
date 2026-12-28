@@ -36,6 +36,9 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/server-access/add", post(server_add))
         .route("/server-access/remove", post(server_remove))
         .route("/server-access/hosts", post(server_hosts))
+        .route("/berserk", get(berserk_get))
+        .route("/berserk/start", post(berserk_start))
+        .route("/berserk/stop", post(berserk_stop))
         .route("/reservations", get(reservations_get))
         .route("/reservations/add", post(reservations_add))
         .route("/reservations/remove", post(reservations_remove))
@@ -134,6 +137,7 @@ page_get!(parental_get, "Parental controls", "/parental", QUEUED_FW, |app, c| po
 page_get!(ipmac_get, "IP & MAC binding", "/ipmac", QUEUED_FW, |app, c| policypages::ipmac(&c));
 page_get!(dmz_get, "DMZ", "/dmz", QUEUED_FW, |app, c| policypages::dmz(&c));
 page_get!(server_get, "Server access", "/server-access", QUEUED_FW, |app, c| policypages::server_access(&c));
+page_get!(berserk_get, "Berserk mode", "/berserk", QUEUED_FW, |app, c| policypages::berserk(&c, app.cfg.berserk_s));
 page_get!(reservations_get, "Address reservation", "/reservations", QUEUED_RD, |app, c| policypages::reservations(&c));
 page_get!(routes_get, "Static routes", "/routes", QUEUED_RD, |app, c| policypages::routes(&c, &policypages::kernel_routes(&app.cfg.status.proc_root)));
 
@@ -162,6 +166,7 @@ fn page_for(app: &App, h: &HeaderMap, csrf: &str, err: &str, peer: SocketAddr, r
         "/ipmac" => ("IP & MAC binding", "/ipmac", policypages::ipmac(&c)),
         "/dmz" => ("DMZ", "/dmz", policypages::dmz(&c)),
         "/server-access" => ("Server access", "/server-access", policypages::server_access(&c)),
+        "/berserk" => ("Berserk mode", "/berserk", policypages::berserk(&c, app.cfg.berserk_s)),
         "/reservations" => ("Address reservation", "/reservations", policypages::reservations(&c)),
         "/routes" => ("Static routes", "/routes", policypages::routes(&c, &policypages::kernel_routes(&app.cfg.status.proc_root))),
         _ => return clients_view(app, h, csrf, Some(err), peer, false),
@@ -460,6 +465,17 @@ policy_post!(server_mode, "/server-access", |app, form, me| {
     let _ = me;
     let enabled = field(form, "enabled") == "1";
     queue_change(app, Change::ServerMode { enabled }, "/server-access?queued=1")
+});
+
+policy_post!(berserk_start, "/berserk", |app, form, me| {
+    let _ = (form, me);
+    let until = now_unix() + app.cfg.berserk_s;
+    queue_change(app, Change::Berserk { until: Some(until as i64) }, "/berserk?queued=1")
+});
+
+policy_post!(berserk_stop, "/berserk", |app, form, me| {
+    let _ = (form, me);
+    queue_change(app, Change::Berserk { until: None }, "/berserk?queued=1")
 });
 
 policy_post!(server_add, "/server-access", |app, form, me| {

@@ -283,6 +283,9 @@ fn policy_change(cfg: &Config, sys: &mut dyn Sys, id: &str, change: &crate::pend
     let fw = if change.touches_firewall() || matches!(change, crate::pending::Change::ProfileFilter { .. }) { read(sys, &cfg.files.firewall, Target::Firewall)? } else { None };
     let rd = if change.touches_routerd() { read(sys, &cfg.files.routerd, Target::Routerd)? } else { None };
     let plan = crate::policy::plan(fw.as_deref(), rd.as_deref(), change)?;
+    if let crate::pending::Change::Berserk { until: Some(t) } = change {
+        berserk_ready(cfg, sys, *t, now)?;
+    }
     let mut msgs = Vec::new();
     if let Some(new) = &plan.firewall {
         msgs.push(format!("firewall: {}", apply_config(cfg, sys, id, Target::Firewall, new, now, deadline)?));
@@ -295,6 +298,59 @@ fn policy_change(cfg: &Config, sys: &mut dyn Sys, id: &str, change: &crate::pend
         }
     }
     Ok(format!("{}: {}", plan.summary, msgs.join("; ")))
+}
+
+/// Berserk mode's DNS part comes only after the Confirm, so everything it needs is checked before
+/// the firewall changes: the end, the lists, and a routerd that knows the key.
+fn berserk_ready(cfg: &Config, sys: &mut dyn Sys, until: i64, now: u64) -> Result<(), String> {
+    let left = until - now as i64;
+    if left <= 0 || left > cfg.berserk_s as i64 {
+        return Err("Berserk mode: that end is over already or too far away; start it again".into());
+    }
+    if !sys.list(&cfg.files.strict_lists).is_ok_and(|n| n.iter().any(|f| f.ends_with(".txt"))) {
+        return Err("Berserk mode needs its strict lists: run \"sudo deploy blocklists\" on the router once".into());
+    }
+    let new = strict_until(&current_text(sys, &cfg.files.routerd, Target::Routerd)?, Some(until))?;
+    let cand = with_suffix(&cfg.files.routerd, ".rweb-new");
+    sys.write(&cand, new.as_bytes(), 0o644).map_err(|e| format!("writing {}: {e}", cand.display()))?;
+    let (ok, out) = sys.run(&cfg.commands.routerd, &["--check-config", &cand.to_string_lossy()]);
+    let _ = sys.remove(&cand);
+    if ok { Ok(()) } else { Err(format!("Berserk mode: routerd refuses its part ({out}); is it older than this page?")) }
+}
+
+/// routerd.toml with Berserk mode's end set, or gone.
+fn strict_until(rd: &str, until: Option<i64>) -> Result<String, String> {
+    let mut d = edit::parse_doc(rd)?;
+    match until {
+        Some(t) => edit::set_value(&mut d, guard::STRICT_UNTIL, toml_edit::Value::from(t))?,
+        None => {
+            if let Some(b) = d.get_mut("dns").and_then(|i| i.as_table_mut()).and_then(|t| t.get_mut("blocking")).and_then(|i| i.as_table_mut()) {
+                b.remove("strict_until");
+            }
+        }
+    }
+    Ok(d.to_string())
+}
+
+/// After a confirmed firewall change: routerd's strict lists follow the firewall's Berserk mode, on
+/// or off. None: nothing to do (also when it is over on both sides: no restart for that).
+fn berserk_follows(cfg: &Config, sys: &mut dyn Sys, id: &str, now: u64) -> Option<String> {
+    let ahead = |t: &i64| *t > now as i64;
+    let fw = current_text(sys, &cfg.files.firewall, Target::Firewall).ok()?;
+    let saved = crate::policy::berserk(&edit::parse_doc(&fw).ok()?);
+    let want = saved.filter(ahead);
+    let rd = current_text(sys, &cfg.files.routerd, Target::Routerd).ok()?;
+    let have = edit::parse_doc(&rd).ok()?.get("dns")?.get("blocking").and_then(|b| b.get("strict_until")).and_then(|v| v.as_integer());
+    // over on both sides is left alone, but once it is cleared from the firewall its last trace goes here too
+    if want == have.filter(ahead) && (saved.is_some() || have.is_none()) {
+        return None;
+    }
+    let r = strict_until(&rd, want).and_then(|new| apply_config(cfg, sys, id, Target::Routerd, &new, now, &mut None));
+    Some(match r {
+        Ok(_) if want.is_some() => "Berserk mode is on".into(),
+        Ok(_) => "Berserk mode is off".into(),
+        Err(e) => format!("but Berserk mode's DNS part failed: {e}"),
+    })
 }
 
 /// A secret file as it was before a change (None: there was none), to put back on failure.
@@ -594,7 +650,14 @@ pub fn handle(cfg: &Config, sys: &mut dyn Sys, env: &Envelope, now: u64) -> Outc
             "shutting down now: unplug the router's USB-C cable and plug it back in to start it again".into()
         }),
         Request::FirewallConfirm => match sys.run(&cfg.commands.rfw, &["confirm"]) {
-            (true, out) => Ok(if out.is_empty() { "firewall change confirmed".into() } else { out }),
+            (true, out) => {
+                let m = if out.is_empty() { "firewall change confirmed".to_string() } else { out };
+                // the firewall is confirmed whatever happens to the DNS part: the message tells
+                Ok(match berserk_follows(cfg, sys, &env.id, now) {
+                    Some(b) => format!("{m}; {b}"),
+                    None => m,
+                })
+            }
             (false, out) => Err(format!("confirm failed: {out}")),
         },
         // root edits the current file itself: two queued clicks never undo each other
@@ -835,6 +898,9 @@ mod tests {
             self.files.remove(path);
             Ok(())
         }
+        fn list(&self, dir: &Path) -> io::Result<Vec<String>> {
+            Ok(self.files.keys().filter(|p| p.parent() == Some(dir)).filter_map(|p| p.file_name()?.to_str().map(str::to_string)).collect())
+        }
     }
 
     const AP: &str = "country = \"IN\"\nssid = \"ardn5\"\n";
@@ -920,6 +986,64 @@ mod tests {
         let c = handle(&cfg, &mut s, &env(Request::FirewallConfirm), 1010);
         assert!(c.result.ok);
         assert_eq!(s.calls.last().unwrap(), "/usr/local/bin/rfw confirm");
+    }
+
+    #[test]
+    fn berserk_dns_part_only_after_confirm() {
+        let cfg = Config::default();
+        let (fwp, rdp) = (cfg.files.firewall.clone(), cfg.files.routerd.clone());
+        let fw = "[[zone]]\nname = \"lan\"\nsubnets = [\"10.42.0.0/24\"]\n";
+        let rd = "lan_interface = \"wlan0\"\n[dns]\nupstreams = \"resolv.conf\"\n[dns.blocking]\nenabled = true\n";
+        let mut s = fake();
+        s.files.insert(fwp.clone(), (fw.as_bytes().to_vec(), 0o644));
+        s.files.insert(rdp.clone(), (rd.as_bytes().to_vec(), 0o644));
+        let text = |s: &Fake, p: &Path| String::from_utf8(s.files[p].0.clone()).unwrap();
+        let ask = |until| env(Request::Policy { change: crate::pending::Change::Berserk { until } });
+        let go = |s: &mut Fake, until| handle(&cfg, s, &ask(until), 1000).result;
+        // no lists, a wrong end, an old routerd: refused with nothing changed
+        assert!(go(&mut s, Some(4600)).message.contains("deploy blocklists"));
+        s.files.insert(cfg.files.strict_lists.join("proplus.txt"), (b"a.example\n".to_vec(), 0o644));
+        for t in [1000, 4601] {
+            assert!(go(&mut s, Some(t)).message.contains("too far away"), "{t}");
+        }
+        s.fail = vec!["/usr/local/bin/routerd --check-config".into()];
+        let r = go(&mut s, Some(4600));
+        assert!(!r.ok && r.message.contains("routerd refuses"), "{}", r.message);
+        assert_eq!((text(&s, &fwp), text(&s, &rdp)), (fw.to_string(), rd.to_string()));
+        s.fail.clear();
+        // on: the firewall first, with its rollback; routerd only with the Confirm
+        let r = go(&mut s, Some(4600));
+        assert!(r.ok && r.rollback_deadline == Some(1120), "{}", r.message);
+        assert!(text(&s, &fwp).contains("[berserk]\nuntil = 4600"));
+        assert_eq!(text(&s, &rdp), rd);
+        let c = handle(&cfg, &mut s, &env(Request::FirewallConfirm), 1010).result;
+        assert!(c.ok && c.message.ends_with("Berserk mode is on"), "{}", c.message);
+        assert_eq!(text(&s, &rdp), format!("{rd}strict_until = 4600\n"));
+        assert_eq!(s.calls.last().unwrap(), "/usr/bin/systemctl restart routerd.service");
+        // another confirmed change leaves it alone
+        let n = s.calls.len();
+        assert!(handle(&cfg, &mut s, &env(Request::FirewallConfirm), 1020).result.ok);
+        assert_eq!(s.calls.len(), n + 1);
+        // stop: routerd follows the Confirm again
+        assert!(go(&mut s, None).ok);
+        assert!(text(&s, &rdp).contains("strict_until"));
+        assert!(handle(&cfg, &mut s, &env(Request::FirewallConfirm), 1030).result.message.ends_with("Berserk mode is off"));
+        assert_eq!((text(&s, &fwp), text(&s, &rdp)), (fw.to_string(), rd.to_string()));
+        // over on its own: a later Confirm restarts nothing for it
+        s.files.insert(fwp.clone(), (format!("{fw}[berserk]\nuntil = 4600\n").into_bytes(), 0o644));
+        s.files.insert(rdp.clone(), (format!("{rd}strict_until = 4600\n").into_bytes(), 0o644));
+        let n = s.calls.len();
+        assert!(handle(&cfg, &mut s, &env(Request::FirewallConfirm), 5000).result.ok);
+        assert_eq!(s.calls.len(), n + 1);
+        // and clearing it afterwards leaves both files as they were (an older rfw or routerd can load them)
+        assert!(handle(&cfg, &mut s, &ask(None), 5000).result.ok);
+        assert!(handle(&cfg, &mut s, &env(Request::FirewallConfirm), 5010).result.ok);
+        assert_eq!((text(&s, &fwp), text(&s, &rdp)), (fw.to_string(), rd.to_string()));
+        // the DNS part fails: said so, the firewall stays confirmed
+        s.files.insert(fwp, (format!("{fw}[berserk]\nuntil = 9000\n").into_bytes(), 0o644));
+        s.fail = vec!["/usr/local/bin/routerd".into()];
+        let c = handle(&cfg, &mut s, &env(Request::FirewallConfirm), 6000).result;
+        assert!(c.ok && c.message.contains("DNS part failed"), "{}", c.message);
     }
 
     #[test]

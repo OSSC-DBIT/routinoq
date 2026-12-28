@@ -199,3 +199,9 @@ limit = "1000/second"
 # enabled = true
 # hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
 # allow = ["aa:bb:cc:dd:ee:04"]
+
+# ---------------------------------------------------------------- Berserk mode (off by default)
+# Until this unix time no device uses another DNS server, Private DNS or a well-known DNS-over-HTTPS
+# service. It ends by itself. The admin page writes it (Security > Berserk mode).
+# [berserk]
+# until = 1797291000

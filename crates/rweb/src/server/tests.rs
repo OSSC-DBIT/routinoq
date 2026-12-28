@@ -246,7 +246,7 @@ fn policy_fixture(app: &App) {
     let fw = std::fs::read_to_string(&app.cfg.files.firewall).unwrap();
     std::fs::write(
         &app.cfg.files.firewall,
-        format!("{fw}[access]\nenabled = true\nmode = \"block\"\nblock = [\"02:00:00:00:00:b1\"]\nallow = [\"02:00:00:00:00:99\"]\n[[profile]]\nname = \"kids\"\nmacs = [\"02:00:00:00:00:10\"]\n[[ipmac]]\nip = \"10.42.0.70\"\nmac = \"02:00:00:00:00:70\"\n[server]\nenabled = false\nhosts = [\"10.55.0.0/24\"]\nallow = [\"02:00:00:00:00:e1\"]\n"),
+        format!("{fw}[access]\nenabled = true\nmode = \"block\"\nblock = [\"02:00:00:00:00:b1\"]\nallow = [\"02:00:00:00:00:99\"]\n[[profile]]\nname = \"kids\"\nmacs = [\"02:00:00:00:00:10\"]\n[[ipmac]]\nip = \"10.42.0.70\"\nmac = \"02:00:00:00:00:70\"\n[server]\nenabled = false\nhosts = [\"10.55.0.0/24\"]\nallow = [\"02:00:00:00:00:e1\"]\n[berserk]\nuntil = 1000\n"),
     )
     .unwrap();
     let rd = std::fs::read_to_string(&app.cfg.files.routerd).unwrap();
@@ -293,6 +293,8 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
             ("/server-access/add", "device=02:00:00:00:00:a6", "/server-access?queued=1", "mac=02:00:00:00:00:e1"),
             ("/server-access/remove", "mac=02:00:00:00:00:e1", "/server-access?queued=1", "mac=02:00:00:00:00:e9"),
             ("/server-access/hosts", "hosts=10.55.0.0%2F24%2C+128.0.88.26", "/server-access?queued=1", "hosts=10.42.0.0%2F16"),
+            ("/berserk/start", "", "/berserk?queued=1", ""),
+            ("/berserk/stop", "", "/berserk?queued=1", ""),
             ("/reservations/add", "mac=02:00:00:00:00:a5&ip=10.42.0.51&name=tv", "/reservations?queued=1", "mac=02:00:00:00:00:a5&ip=10.42.0.1"),
             ("/reservations/remove", "mac=02:00:00:00:00:d1", "/reservations?queued=1", "mac=02:00:00:00:00:d9"),
             ("/routes/add", "dest=192.168.50.0/24&gateway=10.42.0.20&metric=50", "/routes?queued=1", "dest=0.0.0.0/0&gateway=10.42.0.20"),
@@ -632,9 +634,54 @@ fn branded(page: &str) -> bool {
         && page.contains(&format!("<script src=\"/app.js?v={}\" defer></script>", html::ASSET_V))
 }
 
-const PAGES: [&str; 29] = [
+/// The Berserk page's states: off, waiting for the Confirm, rolled back, on (from routerd's status).
+#[test]
+fn berserk_page_states() {
+    rt().block_on(async {
+        let d = tmp("berserk");
+        let app = test_app(&d, true);
+        with_status(&app);
+        let (tok, _) = login(&app);
+        let t = Some(tok.as_str());
+        let fw = std::fs::read_to_string(&app.cfg.files.firewall).unwrap();
+        let (_, p) = get(&app, "/berserk", t).await;
+        assert!(p.contains("Go Berserk for 1 hour") && p.contains("Private DNS") && !p.contains("Stop now"), "{p}");
+        assert!(p.contains("Open to every device") && p.contains("href=\"/server-access\""), "says when the server is not limited");
+        let end = now_unix() + 3000;
+        std::fs::write(&app.cfg.files.firewall, format!("{fw}[server]\nenabled = true\nhosts = [\"10.55.0.0/24\"]\nallow = [\"02:00:00:00:00:e1\"]\n[berserk]\nuntil = {end}\n")).unwrap();
+        let rec = |deadline: u64| {
+            let id = pending::new_id(now_unix());
+            let r = pending::ResultRec { version: 1, id: id.clone(), summary: "Berserk mode on".into(), ok: true, message: String::new(), finished: now_unix(), rollback_deadline: Some(deadline) };
+            let (_, _, rdir) = pending::dirs(&app.state_dir);
+            std::fs::create_dir_all(&rdir).unwrap();
+            let f = rdir.join(format!("{id}.json"));
+            std::fs::write(&f, serde_json::to_vec(&r).unwrap()).unwrap();
+            f
+        };
+        let f = rec(now_unix() + 100);
+        let (_, p) = get(&app, "/berserk", t).await;
+        assert!(p.contains("Waiting for your Confirm") && p.contains("Stop now") && p.contains("Closed to everyone but the 1 device(s)"), "{p}");
+        std::fs::remove_file(f).unwrap();
+        let f = rec(now_unix() - 5);
+        let (_, p) = get(&app, "/berserk", t).await;
+        assert!(p.contains("not confirmed in time. Stop now drops it") && p.contains("Go Berserk") && p.contains("Stop now</"), "{p}");
+        std::fs::remove_file(f).unwrap();
+        std::fs::write(&app.cfg.status.routerd, format!(r#"{{"version":1,"updated":{},"dns":{{"adblock":true,"strict":{{"until":{end},"domains":283000}}}}}}"#, now_unix())).unwrap();
+        let (_, p) = get(&app, "/berserk", t).await;
+        std::fs::write(&app.cfg.files.firewall, format!("{fw}[berserk]\nuntil = {}\n", now_unix() - 60)).unwrap();
+        let old = std::fs::read(&app.cfg.status.routerd).unwrap();
+        std::fs::write(&app.cfg.status.routerd, "{}").unwrap();
+        let (_, over) = get(&app, "/berserk", t).await;
+        assert!(over.contains("the last one ended") && over.contains("Clear the old end") && over.contains("Go Berserk") && !over.contains("Stop now</"), "{over}");
+        std::fs::write(&app.cfg.status.routerd, old).unwrap();
+        assert!(p.contains("(50 min left)") && p.contains("283000 names") && p.contains("Stop now") && !p.contains("Go Berserk"), "{p}");
+        std::fs::remove_dir_all(&d).unwrap();
+    });
+}
+
+const PAGES: [&str; 30] = [
     "/", "/clients", "/stats", "/wifi", "/network", "/firewall", "/dns", "/sqm", "/upnp", "/vpn", "/telegram", "/system", "/diag", "/backup", "/changes", "/more", "/ui", "/stats?range=30d",
-    "/reservations", "/routes", "/access", "/parental", "/ipmac", "/dmz", "/wifi-schedule", "/time", "/logs", "/admin", "/led",
+    "/reservations", "/routes", "/access", "/parental", "/ipmac", "/dmz", "/berserk", "/wifi-schedule", "/time", "/logs", "/admin", "/led",
 ];
 
 #[test]

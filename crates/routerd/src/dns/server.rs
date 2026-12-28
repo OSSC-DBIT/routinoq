@@ -122,6 +122,12 @@ pub fn answer_from(shared: &Shared, idx: usize, client: Option<IpAddr>, raw: &[u
             }
         }
     }
+    // Berserk mode: the strict lists on top, for every device (allowed names stay allowed)
+    if blocking.strict_at(now) && shared.strict().is_some_and(|s| s.is_blocked(&query.q.name)) {
+        shared.count_blocked();
+        debug!("dns: blocked {} (Berserk mode)", wire::name_to_string(&query.q.name));
+        return Step::Answer(blocked_answer(raw, &query, blocking.response, cfg.dns.local_ttl));
+    }
     let key = cache_key(&query);
     let hit = shared.cache().get_with(&key, Instant::now(), |msg, scan, left| wire::for_client(msg, scan, raw, &query, Some(left)));
     if let Some(Some(out)) = hit {
@@ -425,6 +431,35 @@ timeout_ms = 100
         assert_eq!(&aaaa[aaaa.len() - 16..], &[0u8; 16]);
         let mx = scan_response(&answer_on(&s, 0, &query(7, "ads.example.com", 15, None))).unwrap();
         assert_eq!((mx.header.rcode(), mx.header.an), (rcode::NOERROR, 0));
+    }
+
+    #[test]
+    fn berserk_for_every_lan_until_its_end() {
+        let lists = |s: &Shared| {
+            let b = s.config().dns.blocking.clone();
+            let mut deny = vec!["tracker.example".to_string()];
+            deny.extend(crate::config::STRICT_NAMES.map(String::from));
+            s.set_strict(Some(crate::dns::block::Blocklist::build(&[], &deny, &b.allow).0));
+        };
+        // the ordinary blocking is off here, and on the lan only: Berserk mode covers everybody
+        let text = |until: u64| format!("[dns.blocking]\nlans = [\"lan\"]\nallow = [\"ok.tracker.example\"]\nstrict_until = {until}\n");
+        let s = two_lans(&text(unix_now() + 3600));
+        assert!(matches!(answer_now_on(&s, 0, &query(1, "tracker.example", rtype::A, None)), Step::Forward(_)), "lists not loaded yet");
+        lists(&s);
+        for idx in [0, 1] {
+            for n in ["a.tracker.example", "use-application-dns.net", "mask.icloud.com", "_dns.resolver.arpa"] {
+                let r = scan_response(&answer_on(&s, idx, &query(2, n, rtype::A, None))).unwrap();
+                assert_eq!(r.header.rcode(), rcode::NXDOMAIN, "{n} on lan {idx}");
+            }
+            assert!(matches!(answer_now_on(&s, idx, &query(3, "ok.tracker.example", rtype::A, None)), Step::Forward(_)), "allow wins");
+            assert!(matches!(answer_now_on(&s, idx, &query(4, "example.org", rtype::A, None)), Step::Forward(_)));
+        }
+        let r = answer_on(&s, 0, &query(5, "router.lan", rtype::A, None));
+        assert_eq!(&r[r.len() - 4..], &[10, 42, 0, 1], "local names stay");
+        // over: at once, with the lists still in memory
+        let s = two_lans(&text(unix_now() - 1));
+        lists(&s);
+        assert!(matches!(answer_now_on(&s, 0, &query(6, "tracker.example", rtype::A, None)), Step::Forward(_)));
     }
 
     const A: &str = "10.42.0.100";

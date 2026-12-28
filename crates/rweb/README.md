@@ -23,6 +23,7 @@ Technology Bangalore), and every page ends with "Managed by Pavan Gowda S K, Mit
 | Parental controls (`/parental`, `/parental/profile?name=`) | profiles: devices, online or why not (paused, outside its times, next allowed), times, content filter, devices without network now; per profile routerd's lookups/blocked | add/delete a profile; devices; pause now / 1 h / 2 h / until HH:MM / resume; internet times (windows of days + from/to, overnight); content filter: categories, SafeSearch, always/never block lists |
 | IP & MAC binding (`/ipmac`) | bindings with the lease now (matches / another address / not seen) | add, remove, import all current devices (rfw `[[ipmac]]`) |
 | DMZ (`/dmz`) | a warning, on/off and the host | on/off, the host (a main-network device) |
+| Berserk mode (`/berserk`) | on until when (from routerd's status), what it does, whether the server is limited | on for an hour (`berserk_s`), stop now (rfw `[berserk]`; routerd's `strict_until` follows with the Confirm) |
 | Time (`/time`) | local time, UTC, zone and offset, wand's SNTP state | the time zone (`timedatectl`), the time servers (wand `[time] servers`) |
 | System log (`/logs`) | the journal of one service (or all, or the kernel), by level and a text filter, newest last (through rweb-log) | — |
 | Administration (`/admin`) | the session timeout | the admin password (the current one needed), the inactivity timeout (rweb.toml `session_idle_s`) |
@@ -227,12 +228,18 @@ directory, 0600); it shows again if that chat asks again. rweb reads botd.toml a
 (both 0644) and `/run/botd/status.json` (`[status] botd`, `[files] botd`/`alertd`, `[commands]
 botd`/`alertd`/`botd_unit`/`alertd_unit`; all optional, with these defaults).
 
+**Berserk mode** has two halves. The click changes firewall.toml (`[berserk] until`) with rfw's rollback, like every
+firewall change; before that `rweb apply` checks that the end is at most `berserk_s` away, that the strict lists are on the
+router (`[files] strict_lists`) and that routerd accepts its key. Only the Confirm writes the same end into routerd.toml
+(`strict_until`) and restarts routerd, so an unconfirmed click leaves nothing behind. Stop works the same way. Both
+halves end by themselves.
+
 **Device policies and LAN tables** (Access control, Parental controls, IP & MAC binding, DMZ,
 Address reservation, Static routes, the Devices page's Block) are queued as intents,
 `{"kind":"policy","change":{"op":"access-add","list":"block","mac":"..."}}` (ops: access-add,
 access-remove, access-mode, profile-add, profile-remove, profile-device, profile-schedule,
-profile-pause, profile-filter, ipmac-add, ipmac-import, ipmac-remove, dmz, static-add, static-remove,
-route-add, route-remove; `src/policy.rs`). `rweb apply` makes the change on the *current*
+profile-pause, profile-filter, ipmac-add, ipmac-import, ipmac-remove, dmz, server-add, server-remove,
+server-mode, server-hosts, berserk, static-add, static-remove, route-add, route-remove; `src/policy.rs`). `rweb apply` makes the change on the *current*
 firewall.toml and/or routerd.toml (two quick Block clicks both stay), runs the guard and the
 checkers, applies the firewall through rfw's rollback (the pages show the Confirm card) and then
 restarts routerd. A parental profile lives in both files: its devices, times and pause in rfw's

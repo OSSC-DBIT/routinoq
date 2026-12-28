@@ -49,6 +49,19 @@ fn hour_lit(s: u32) -> String {
 
 pub const TABLE: &str = "rustino";
 
+/// Berserk mode: the big public resolvers' addresses, where DNS over HTTPS works without asking
+/// the router for a name first (the names themselves are routerd's part: its strict lists).
+/// Fixed here, not downloaded: nothing from the network ever becomes a firewall rule.
+const DOH4: &[&str] = &[
+    "1.0.0.0/24", "1.1.1.0/24", "8.8.4.4", "8.8.8.8", "9.9.9.0/24", "45.11.45.11", "45.90.28.0/22", "76.76.2.0/24", "76.76.10.0/24",
+    "94.140.14.0/23", "104.16.248.249", "104.16.249.249", "146.112.41.0/24", "149.112.112.0/24", "162.159.61.3", "162.159.61.4",
+    "172.64.41.3", "172.64.41.4", "185.222.222.222", "185.228.168.0/23", "194.242.2.0/24", "208.67.220.0/22",
+];
+const DOH6: &[&str] = &[
+    "2001:4860:4860::/48", "2606:1a40::/32", "2606:4700:4700::/48", "2620:119:35::/48", "2620:119:53::/48", "2620:119:fc::/48",
+    "2620:fe::/48", "2803:f800:53::/48", "2a06:98c1:52::/48", "2a07:a8c0::/31", "2a07:e340::/32", "2a10:50c0::/32",
+];
+
 /// Statements that remove rfw's tables if present (create first so the delete cannot fail).
 pub const REMOVE_TABLES: &str = "table inet rustino\ndelete table inet rustino\ntable ip rustino\ndelete table ip rustino\n";
 
@@ -486,6 +499,19 @@ impl<'a> Gen<'a> {
             out.push("\t}".into());
             out.push(String::new());
         }
+        // over already: the ruleset has none of it. A clock that is still behind after a boot (no RTC)
+        // keeps the rules in, and the kernel ends them once the time is right.
+        let berserk = cfg.berserk.filter(|t| *t > self.clock.now);
+        if berserk.is_some() {
+            for (name, ty, list) in [("doh4", "ipv4_addr", DOH4), ("doh6", "ipv6_addr", DOH6)] {
+                out.push(format!("\tset {name} {{"));
+                out.push(format!("\t\ttype {ty}"));
+                out.push("\t\tflags interval".into());
+                out.push(format!("\t\telements = {{ {} }}", list.join(", ")));
+                out.push("\t}".into());
+                out.push(String::new());
+            }
+        }
         let (acc, ipm, par) = self.policy_ifaces();
 
         // ---- base chains
@@ -512,6 +538,12 @@ impl<'a> Gen<'a> {
             forward.push(format!("oifname {} accept comment \"rfw: passthrough {p}\"", p.nft()));
         }
         forward.extend(Self::dispatch(&[&acc, &ipm, &par], "devices_fwd"));
+        if let Some(t) = berserk {
+            // before conntrack, so a Private DNS connection that is open already ends as well
+            for i in cfg.zones.iter().filter(|z| !z.masq && !z.masq6).flat_map(|z| z.interfaces.iter()) {
+                forward.push(format!("iifname {} meta time < {} ct direction original jump berserk comment \"rfw: Berserk mode\"", i.nft(), time_lit(t)));
+            }
+        }
         if cfg.server.is_some() {
             // before conntrack too: taking a device off the list also ends its open connections.
             // Only what the devices open: replies to connections the server opened through a port
@@ -565,6 +597,18 @@ impl<'a> Gen<'a> {
             out.push(String::new());
         }
         self.device_chains(&mut out);
+        if berserk.is_some() {
+            Self::chain(
+                "berserk",
+                vec![
+                    "meta l4proto { tcp, udp } th dport { 53, 853 } counter jump handle_reject comment \"rfw: Berserk mode: no other DNS server, no Private DNS\"".into(),
+                    "ip daddr @doh4 meta l4proto { tcp, udp } th dport 443 counter jump handle_reject comment \"rfw: Berserk mode: no DNS over HTTPS\"".into(),
+                    "ip6 daddr @doh6 meta l4proto { tcp, udp } th dport 443 counter jump handle_reject comment \"rfw: Berserk mode: no DNS over HTTPS (IPv6)\"".into(),
+                ],
+                &mut out,
+            );
+            out.push(String::new());
+        }
         if cfg.server.is_some() {
             let mut body: Vec<String> = cfg
                 .zones
@@ -1302,6 +1346,30 @@ mod tests {
         assert!(s.contains("devices = { \"wlan0\", \"wlan0g\", \"usb0\" };"));
         assert!(s.contains("flow offload @ft"));
         assert!(s.contains("counter drop comment \"rfw: default input drop\""));
+    }
+
+    #[test]
+    fn berserk_ends_by_itself() {
+        let plain = gen_at("", NOW, kolkata());
+        assert!(!plain.contains("berserk") && !plain.contains("doh4"), "{plain}");
+        let on = gen_at(&format!("\n[berserk]\nuntil = {}\n", NOW + 3600), NOW, kolkata());
+        let end = time_lit(NOW + 3600);
+        let f = chain_of(&on, "forward");
+        let jumps: Vec<&String> = f.iter().filter(|l| l.contains("jump berserk")).collect();
+        assert!(jumps.len() >= 2 && jumps.iter().all(|l| l.contains(&format!("meta time < {end}"))), "every rule carries the end: {f:?}");
+        assert!(jumps.iter().any(|l| l.contains("\"wlan0\"")) && jumps.iter().any(|l| l.contains("\"wlan0g\"")), "main and guest: {jumps:?}");
+        assert!(!jumps.iter().any(|l| l.contains("usb0")), "never what comes from outside: {jumps:?}");
+        let ct = f.iter().position(|l| l.starts_with("ct state")).unwrap();
+        assert!(f.iter().position(|l| l.contains("jump berserk")).unwrap() < ct, "open connections end too: {f:?}");
+        assert_eq!(chain_of(&on, "berserk").len(), 3);
+        assert!(!chain_of(&on, "output").iter().any(|l| l.contains("berserk")), "the router's own upstream DNS keeps working");
+        // over: byte-identical to never having been on; the clock behind (boot without RTC): still in
+        assert_eq!(gen_at(&format!("\n[berserk]\nuntil = {NOW}\n"), NOW, kolkata()), plain);
+        assert!(gen_at(&format!("\n[berserk]\nuntil = {NOW}\n"), NOW - 9000, kolkata()).contains("jump berserk"));
+        for a in DOH4.iter().chain(DOH6) {
+            let c = Cidr::parse(a).unwrap_or_else(|e| panic!("{a}: {e}"));
+            assert_eq!(c.is_v4(), DOH4.contains(a), "{a}");
+        }
     }
 
     #[test]

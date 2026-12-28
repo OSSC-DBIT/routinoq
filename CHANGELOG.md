@@ -3,6 +3,9 @@
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
 ## 2026-12-28
+- Berserk mode (admin page, Security): for one hour every device and guest gets much stricter blocking (283,000 more
+  names, HaGeZi's lists) and no way around the router's DNS: other DNS servers, Private DNS and the well-known
+  DNS-over-HTTPS services are refused. It ends by itself, also after a restart.
 - Admin page: three dots next to every device: let it reach the server, take it off that list, block or unblock it. The
   first device allowed there closes the server to all others; until then the page warns that it is open. The server's
   VPN address (NetBird, Tailscale) is covered by default. `system/server/access-check` checks it from the server and from a phone.

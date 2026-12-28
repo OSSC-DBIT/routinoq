@@ -169,6 +169,8 @@ pub struct Config {
     pub ipmac: Vec<IpMac>,
     /// `[server]` with `enabled = true`: the upstream server's addresses only the listed devices reach.
     pub server: Option<ServerAccess>,
+    /// `[berserk] until`: up to this UTC instant no device gets past the router's own DNS.
+    pub berserk: Option<i64>,
 }
 
 /// Server access: forwarded IPv4 traffic to `hosts` (the upstream server behind the WAN: its link
@@ -324,6 +326,14 @@ struct RawConfig {
     #[serde(default)]
     ipmac: Vec<RawIpMac>,
     server: Option<RawServer>,
+    berserk: Option<RawBerserk>,
+}
+
+/// Berserk mode: the end is part of the rules (`meta time`), so nothing has to run to end it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawBerserk {
+    until: i64,
 }
 
 #[derive(Deserialize)]
@@ -876,7 +886,16 @@ impl RawConfig {
             errs.push("defaults.flow_offloading: offloaded connections skip the forward chain, so server access would not apply to them; turn one off".into());
         }
 
-        Config { defaults, zones, forwardings, rules, redirects, upnp, access, profiles, dmz, ipmac, server }
+        let berserk = self.berserk.map(|b| b.until);
+        if let Some(t) = berserk {
+            if !(1..4_102_444_800).contains(&t) {
+                errs.push(format!("berserk.until {t}: a unix time (seconds) before 2100"));
+            }
+            if defaults.flow_offloading {
+                errs.push("defaults.flow_offloading: offloaded connections skip the forward chain, so Berserk mode would not apply to them; turn one off".into());
+            }
+        }
+        Config { defaults, zones, forwardings, rules, redirects, upnp, access, profiles, dmz, ipmac, server, berserk }
     }
 }
 
@@ -1346,6 +1365,16 @@ masq = true
     fn flow_offloading_needs_exact_names() {
         let e = err(&format!("[defaults]\nflow_offloading = true\n{MINI}"));
         assert!(e.contains("flow_offloading"), "{e}");
+    }
+
+    #[test]
+    fn berserk_checks() {
+        assert_eq!(Config::parse(MINI).unwrap().berserk, None);
+        assert_eq!(Config::parse(&format!("{MINI}\n[berserk]\nuntil = 1797291000\n")).unwrap().berserk, Some(1_797_291_000));
+        for (bad, why) in [("until = 0", "before 2100"), ("until = 9999999999", "before 2100"), ("", "until"), ("until = 5\nx = 1", "x")] {
+            let e = err(&format!("{MINI}\n[berserk]\n{bad}\n"));
+            assert!(e.contains(why), "{bad:?}: {e}");
+        }
     }
 
     #[test]

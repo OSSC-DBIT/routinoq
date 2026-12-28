@@ -55,6 +55,10 @@ deny = []                 # extra names to block, e.g. ["ads.example.com"]
 allow = []                # never blocked (with everything under them); wins over the lists
 response = "nxdomain"     # or "null": 0.0.0.0 / :: answers
 # lans = ["lan", "guest"] # which LANs are filtered (default: all)
+# Berserk mode (the admin page sets it): until this unix time the strict lists apply too, on every
+# LAN, with `enabled` or without. Loaded only while it is on; `allow` still wins.
+# strict_until = 1797291000
+# strict_lists = ["/var/lib/routerd/strict/*.txt"]
 
 # Per-client filtering ("parental controls" content filter). A profile's devices (by MAC) also get
 # the categories, their own block names and SafeSearch; `allow` wins over every list. Categories are

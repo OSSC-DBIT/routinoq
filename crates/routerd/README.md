@@ -52,6 +52,12 @@ appears, and rebinds when an interface is removed or recreated.
   - Storage: one 64-bit SipHash (random keys per load) per domain in a sorted array: 8 bytes per domain. 200k domains = 1.6 MB, built in ~40 ms and ~72 ns per lookup on an Apple M-series core (expect several times that on the board's A53). An unlisted name could match by accident with probability ~(suffixes × domains)/2^64 per query, i.e. never in practice.
   - Lists are reloaded on SIGHUP and when the files change (checked every 30 s), on a background thread; the old list keeps answering until the new one is ready. Blocked queries are counted.
   - `routerd --update-blocklists` prints where the lists go and how to refresh them (routerd downloads nothing).
+- **Berserk mode** (`[dns.blocking] strict_until`, a unix time): until then the lists in `strict_lists`
+  (`/var/lib/routerd/strict/*.txt` by default, much stricter) block for every device on every LAN, on top of the usual
+  list; `allow` still wins. Four names are always part of it: Firefox's canary `use-application-dns.net`, Apple's
+  relay `mask.icloud.com` and `mask-h2.icloud.com`, and `resolver.arpa` (how devices find encrypted resolvers). Every query
+  checks the end, so it needs nobody to stop it; the lists are in memory only while it is on (283,560 names: routerd's peak
+  is 10 MB). The other half is rfw's `[berserk]`; the admin page sets both.
 - **Per-client profiles** (`[[dns.profile]]`, the parental-control content filter): a profile
   lists devices by MAC and blocks, for them only, the names in fixed **categories** (`adult`,
   `gambling`, `social`, `fakenews`: `<category_dir>/<name>.txt`, default

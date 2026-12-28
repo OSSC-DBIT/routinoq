@@ -16,6 +16,9 @@ fn parse(text: &str, what: &str) -> Result<Table, String> {
 }
 
 /// Remove a dotted key; prune tables on the way that end up empty. Returns the removed value.
+/// Berserk mode in routerd.toml: written by `rweb apply` when the firewall part is confirmed.
+pub const STRICT_UNTIL: &str = "dns.blocking.strict_until";
+
 fn take(t: &mut Table, key: &str) -> Option<Value> {
     match key.split_once('.') {
         None => t.remove(key),
@@ -27,6 +30,14 @@ fn take(t: &mut Table, key: &str) -> Option<Value> {
             }
             v
         }
+    }
+}
+
+fn want_unix(v: Option<Value>, key: &str) -> Result<(), String> {
+    match v {
+        None => Ok(()),
+        Some(Value::Integer(t)) if (1..4_102_444_800).contains(&t) => Ok(()),
+        Some(_) => Err(format!("{key} must be a unix time (seconds) before 2100")),
     }
 }
 
@@ -356,6 +367,11 @@ fn check_device_tables(new: &mut Table, fw: &Table) -> Result<(), String> {
             return Err("server.hosts must be normalised addresses".into());
         }
     }
+    if let Some(b) = new.remove("berserk") {
+        let Value::Table(t) = b else { return Err("berserk must be a table".into()) };
+        only_keys(&t, &["until"], "[berserk]")?;
+        want_unix(t.get("until").cloned(), "berserk.until")?;
+    }
     if let Some(d) = new.remove("dmz") {
         let Value::Table(t) = d else { return Err("dmz must be a table".into()) };
         only_keys(&t, &["enabled", "host"], "[dmz]")?;
@@ -479,6 +495,8 @@ pub fn allowed_change(target: Target, current: &str, requested: &str, keys: &Key
                 take(&mut old, k);
                 want_domains(take(&mut new, k), k)?;
             }
+            take(&mut old, STRICT_UNTIL);
+            want_unix(take(&mut new, STRICT_UNTIL), STRICT_UNTIL)?;
             check_routerd_tables(&mut old, &mut new)?;
             same(&old, &new, target)
         }
@@ -541,7 +559,7 @@ pub fn allowed_change(target: Target, current: &str, requested: &str, keys: &Key
             // the VPN client's zone, its forwardings and IPv6 rule (the VPN page, vpnc.rs)
             crate::vpnc::guard_firewall(&mut old, &mut new)?;
             // access control, parental controls, IP-MAC binding, DMZ (their pages)
-            for k in ["access", "profile", "ipmac", "dmz", "server"] {
+            for k in ["access", "profile", "ipmac", "dmz", "server", "berserk"] {
                 old.remove(k);
             }
             let zones = new.clone();
@@ -808,6 +826,21 @@ mod tests {
         }
         assert!(allowed_change(Target::Led, led, &led.replace("/var/run/arduino-router.sock", "/tmp/evil.sock"), &k).is_err());
         assert!(allowed_change(Target::Led, led, &led.replace("from = \"22:00\"", "from = \"22:00\"\nexec = \"x\""), &k).is_err());
+    }
+
+    #[test]
+    fn berserk_keys() {
+        let k = keys();
+        for (good, bad) in [("until = 1797291000", "until = 0"), ("until = 5", "until = \"5\""), ("until = 5", "until = 5\nzones = [\"lan\"]"), ("until = 5", "until = 99999999999")] {
+            assert!(allowed_change(Target::Firewall, FW, &format!("{FW}[berserk]\n{good}\n"), &k).is_ok(), "{good}");
+            assert!(allowed_change(Target::Firewall, FW, &format!("{FW}[berserk]\n{bad}\n"), &k).is_err(), "{bad}");
+        }
+        let rd = |s: &str| format!("{RD}[dns.blocking]\n{s}\n");
+        assert!(allowed_change(Target::Routerd, RD, &rd("strict_until = 1797291000"), &k).is_ok());
+        assert!(allowed_change(Target::Routerd, &rd("strict_until = 5"), RD, &k).is_ok(), "and gone again");
+        for bad in ["strict_until = -1", "strict_until = \"x\"", "strict_lists = [\"/etc/shadow\"]"] {
+            assert!(allowed_change(Target::Routerd, RD, &rd(bad), &k).is_err(), "{bad}");
+        }
     }
 
     #[test]

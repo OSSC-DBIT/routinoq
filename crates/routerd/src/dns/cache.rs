@@ -185,6 +185,8 @@ mod tests {
                 deny: vec![],
                 response: crate::config::BlockResponse::NxDomain,
                 lans: None,
+                strict_until: None,
+                strict_lists: vec![],
             },
             category_dir: crate::config::DEFAULT_CATEGORY_DIR.into(),
             profiles: vec![],

@@ -8,6 +8,7 @@ passwd_file = "/etc/rustino/rweb.passwd" # set with: sudo rweb passwd (credentia
 session_idle_s = 1800                    # log out after 30 min without a request
 session_max_s = 43200                    # and after 12 h in any case
 firewall_confirm_s = 120                 # a firewall change rolls back unless confirmed in time
+berserk_s = 3600                         # Berserk mode ends by itself after this long
 
 # Statistics page (traffic per interface and device, CPU, memory, temperature, DNS). History:
 # 10 min at the sample interval, 24 h per minute, 30 days per hour; about 0.3 MB in memory.
@@ -36,6 +37,7 @@ sys_root = "/sys"
 [files]
 ap = "/etc/rustino/ap.toml"
 routerd = "/etc/routerd.toml"
+strict_lists = "/var/lib/routerd/strict" # Berserk mode's lists (deploy blocklists)
 wand = "/etc/rustino/wan.toml"
 firewall = "/etc/rustino/firewall.toml"
 botd = "/etc/rustino/botd.toml"          # Telegram access: [telegram] allowed_chat_ids

@@ -218,3 +218,10 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   4. On the server's own desktop, as the desktop user: `bash ~/router-screen install` (again: the first time was over SSH,
      without the icon). Undo: `bash ~/router-screen remove`,
      `sudo deploy dashboard-off`.
+- **Berserk mode** (steps 1-2 done 2026-12-28 20:20 IST, but `deploy blocklists` failed at home: run it once at the club; of step 3 the phone check is left; results/2026-12-28-berserk.txt):
+  1. Stage rfw, routerd, rweb (+ rweb-diag, rweb-log), rdash and the new `deploy`; no unit changes.
+  2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, then `sudo deploy blocklists` (new: the strict lists,
+     also in the weekly job), `sudo deploy routerd`, `sudo deploy firewall`, from a NEW session `sudo deploy firewall-commit`,
+     `sudo deploy web`, `sudo deploy dashboard`.
+  3. Security > Berserk mode: start, Confirm; a phone keeps its internet with Private DNS off, loses it with a provider set;
+     Tux wears the armour; Stop, Confirm.

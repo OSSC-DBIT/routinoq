@@ -159,9 +159,35 @@ async fn load_categories(shared: &Arc<Shared>, why: &str) {
     }
 }
 
+/// Berserk mode's lists: loaded when it is on, dropped when it is over. Every query checks the end
+/// itself (`strict_at`); this only gives the memory back.
+async fn load_strict(shared: &Arc<Shared>, why: &str) {
+    let b = shared.config().dns.blocking.clone();
+    if !b.strict_at(unix_now()) {
+        if shared.strict().is_some() {
+            shared.set_strict(None);
+            info!("Berserk mode is over");
+        }
+        return;
+    }
+    let mut deny = b.deny.clone();
+    deny.extend(config::STRICT_NAMES.map(String::from));
+    match tokio::task::spawn_blocking(move || dns::block::Blocklist::build(&b.strict_lists, &deny, &b.allow)).await {
+        Ok((list, r)) => {
+            info!("Berserk mode ({why}): {} strict domains from {} files", list.len(), r.files);
+            if r.files == 0 {
+                warn!("Berserk mode: no strict lists on the router yet (sudo deploy blocklists)");
+            }
+            shared.set_strict(Some(list));
+        }
+        Err(e) => warn!("Berserk mode: loading the strict lists failed: {e}"),
+    }
+}
+
 /// Builds the blocklist on the blocking pool and installs it (lists can be large).
 async fn load_blocklist(shared: &Arc<Shared>, why: &str) {
     load_categories(shared, why).await;
+    load_strict(shared, why).await;
     let cfg = shared.config();
     let b = cfg.dns.blocking.clone();
     if !b.enabled {
@@ -209,6 +235,10 @@ async fn tick_loop(shared: Arc<Shared>) {
                 load_categories(&shared, "files changed").await;
             }
             let cfg = shared.config();
+            // on or over since the last look (also when the clock jumped)
+            if cfg.dns.blocking.strict_at(unix_now()) != shared.strict().is_some() {
+                load_strict(&shared, "clock").await;
+            }
             if cfg.dns.blocking.enabled {
                 let lists = cfg.dns.blocking.lists.clone();
                 let current = shared.blocklist();

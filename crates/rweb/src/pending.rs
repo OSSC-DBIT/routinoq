@@ -134,6 +134,9 @@ pub enum Change {
     ServerRemove { mac: String },
     ServerMode { enabled: bool },
     ServerHosts { hosts: Vec<String> },
+    /// Berserk mode until this unix time (firewall.toml `[berserk] until`); None = stop now.
+    /// routerd's strict lists follow when the firewall change is confirmed.
+    Berserk { until: Option<i64> },
     StaticAdd { mac: String, ip: String, name: Option<String> },
     StaticRemove { mac: String },
     RouteAdd { dest: String, gateway: String, lan: Option<String>, metric: Option<u32> },

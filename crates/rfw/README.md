@@ -255,6 +255,22 @@ allow = ["aa:bb:cc:dd:ee:01"] # the LAN devices that may reach it
   server itself are reachable too, not only Docker's published ports.
 - Absent or `enabled = false`: the ruleset is exactly the one without it.
 
+## Berserk mode
+
+```toml
+[berserk]
+until = 1797291000            # unix time; over: the ruleset is exactly the one without it
+```
+
+- For everything that comes from an internal zone (LAN, guest, VPN peers) and is forwarded, before conntrack, so open
+  connections end too: ports 53 and 853 to anywhere, and port 443 (TCP and QUIC) to the big public DNS services
+  (`set doh4`, `set doh6`, fixed in `ruleset.rs`), are rejected. The router's own DNS queries are not forwarded: not touched.
+- The kernel ends it (`meta time < until` in every rule), with nothing running. A clock that is behind after a boot
+  keeps it on until the time is right again.
+- The strict lists of names are routerd's part (`[dns.blocking] strict_until`); the admin page sets both.
+- Not covered: DNS over HTTPS to an address that is not in the sets (its *name* is in routerd's strict list), and a
+  device's own VPN. Not together with `flow_offloading`.
+
 ## Not done (yet)
 
 - **NAT reflection** (reaching a port forward from the LAN by the WAN address).
