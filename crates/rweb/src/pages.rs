@@ -519,6 +519,8 @@ pub struct DevicePolicy<'a> {
     pub csrf: &'a str,
     /// None: rfw is not installed (no buttons).
     pub access: Option<crate::policy::AccessConf>,
+    /// Who may reach the upstream server.
+    pub server: crate::policy::ServerConf,
     pub profiles: Vec<crate::policy::ProfileConf>,
     pub tz: &'a rtime::Tz,
     pub now: i64,
@@ -541,6 +543,9 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
         }
     }
     let online = by_mac.values().filter(|d| d.1.is_some()).count();
+    let mut sheets = String::new();
+    // allowing somebody else first would close the server to the admin's own device
+    let me_out = !pol.server.on() && pol.me.as_ref().is_some_and(|m| !pol.server.allow.contains(m));
     let rows: Vec<(String, Vec<String>)> = by_mac
         .iter()
         .map(|(mac, (lease, sta))| {
@@ -552,18 +557,42 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
             };
             let why = pol.access.as_ref().and_then(|a| crate::policypages::blocked_why(a, &pol.profiles, pol.tz, pol.now, mac));
             let blocked = pol.access.as_ref().is_some_and(|a| a.enforced().is_some_and(|(l, macs)| l == crate::pending::AccessList::Block && macs.iter().any(|m| m == mac)));
-            let action = match &pol.access {
-                None => String::new(),
-                Some(_) if blocked => form("/clients/unblock", pol.csrf, "inline", &format!("{}{}", ui::hidden("mac", mac), ui::button("Unblock", Btn::Secondary, Some("check"), true))),
-                Some(_) if pol.me.as_deref() == Some(mac.as_str()) => badge("this device", Tone::Plain, false),
-                Some(_) => form("/clients/block", pol.csrf, "inline", &format!("{}{}", ui::hidden("mac", mac), ui::button("Block", Btn::Ghost, Some("ban"), true))),
+            let me = pol.me.as_deref() == Some(mac.as_str());
+            let listed = pol.server.allow.iter().any(|m| m == mac);
+            // the three dots: everything that can be done to this device, in one sheet
+            let action = if pol.access.is_none() {
+                String::new()
+            } else {
+                let id = format!("dev-{}", mac.replace(':', ""));
+                let act = |to: &str, label: &str, kind: Btn, ic: &str| form(to, pol.csrf, "", &format!("{}{}", ui::hidden("mac", mac), ui::button(label, kind, Some(ic), false)));
+                let mut acts = String::new();
+                if listed {
+                    acts.push_str(&act("/clients/server-remove", "Take off the server list", Btn::Secondary, "shield-off"));
+                } else if net != "guest" {
+                    acts.push_str(&act("/clients/server-allow", "Allow to reach the server", Btn::Primary, "server"));
+                }
+                if blocked {
+                    acts.push_str(&act("/clients/unblock", "Unblock", Btn::Secondary, "check"));
+                } else if !me {
+                    acts.push_str(&act("/clients/block", "Block from the network", Btn::Destructive, "ban"));
+                }
+                let reach = match (listed, pol.server.on()) {
+                    (true, true) => "It may reach the server.",
+                    (true, false) => "It is on the server list, but the list is off: every device reaches the server.",
+                    (false, _) if net == "guest" => "It is on the guest network. Guests can never be put on the server list.",
+                    (false, true) => "It cannot reach the server.",
+                    (false, false) if me_out && !me => "Every device reaches the server now. Allowing this one closes the server to all others, the device you are using too: allow your own first.",
+                    (false, false) => "Every device reaches the server now. Allowing this one closes the server to all others.",
+                };
+                sheets.push_str(&ui::sheet(&id, if name == "-" { mac } else { &name }, &format!("{}{reach}", if name == "-" { String::new() } else { format!("{mac}. ") }), &acts));
+                ui::menu_link(&id, &format!("Options for {}", if name == "-" { mac } else { &name }))
             };
             let cells = vec![
                 format!(
-                    "<span class=\"dev\">{}<span>{}</span></span>{}",
+                    "<div class=\"dev-m\"><span><span class=\"dev\">{}<span>{}</span></span>{}</span>{action}</div>",
                     icon(if sta.is_some() { "smartphone" } else { "laptop" }),
                     esc(&name),
-                    why.map(|w| format!(" {}", badge(&w, Tone::Line, false))).unwrap_or_default()
+                    format!("{}{}{}", if me && pol.access.is_some() { format!(" {}", badge("this device", Tone::Plain, false)) } else { String::new() }, if listed && pol.server.on() { format!(" {}", badge("server access", Tone::Solid, false)) } else { String::new() }, why.map(|w| format!(" {}", badge(&w, Tone::Line, false))).unwrap_or_default())
                 ),
                 esc(&lease.as_ref().map(|l| l.ip.clone()).unwrap_or_else(|| "-".into())),
                 esc(mac),
@@ -573,7 +602,6 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
                 connected,
                 esc(&sta.as_ref().map(|(_, s)| format!("{} / {}", opt(s.rx_bytes.map(bytes)), opt(s.tx_bytes.map(bytes)))).unwrap_or_else(|| "-".into())),
                 esc(&lease.as_ref().and_then(|l| if l.is_static { Some("static".into()) } else { l.expires_in.map(|e| dur(e.max(0) as u64)) }).unwrap_or_else(|| "-".into())),
-                action,
             ];
             (" data-row".to_string(), cells)
         })
@@ -594,14 +622,18 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
         .map(|(l, i, v, d)| format!("<div class=\"tile\"><span class=\"tl\">{}<span>{l}</span></span><b class=\"tv\">{}</b><small class=\"td\">{d}</small></div>", icon(i), esc(v)))
         .collect::<String>()
     );
+    if pol.access.is_some() && !pol.server.on() {
+        out.push_str(&ui::warn("Every device on the Wi-Fi can reach the server. Open the three dots of your own device and allow it: from then on only the devices you allow get through."));
+    }
     out.push_str(&filter_box("devices", "devices"));
     let body = if rows.is_empty() {
         card(&empty("monitor-smartphone", "No devices yet", Some("Devices appear here when they get an address or join the Wi-Fi.")))
     } else {
-        ui::table_html("devices", &["Name", "IP", "MAC", "Network", "Signal", "Link", "Connected", "Data in / out", "Lease left", ""], &rows, true)
+        ui::table_html("devices", &["Name", "IP", "MAC", "Network", "Signal", "Link", "Connected", "Data in / out", "Lease left"], &rows, false)
     };
-    let foot = pol.access.as_ref().map(|_| "Block keeps a device off the network entirely (access control; the firewall change rolls back unless confirmed). Internet times and content filters: Parental controls.");
+    let foot = pol.access.as_ref().map(|_| "The three dots: let a device reach the server, or block it from the network. Every change rolls back by itself unless you confirm it. The whole server list: Server access. Internet times and content filters: Parental controls.");
     out.push_str(&group(&format!("{n} devices"), &body, foot));
+    out.push_str(&sheets);
     out
 }
 
@@ -1685,7 +1717,7 @@ pub(crate) mod tests {
             for page in [
                 overview(&s),
                 clients(&s, &no_policy(&rtime::Tz::utc())),
-                clients(&s, &DevicePolicy { csrf, access: Some(crate::policy::AccessConf { present: true, enabled: true, block: vec![h.into()], ..Default::default() }), profiles: vec![], tz: &rtime::Tz::utc(), now: 1, me: Some(h.into()) }),
+                clients(&s, &DevicePolicy { csrf, access: Some(crate::policy::AccessConf { present: true, enabled: true, block: vec![h.into()], ..Default::default() }), server: crate::policy::ServerConf { present: true, enabled: true, hosts: vec![], allow: vec![h.into()] }, profiles: vec![], tz: &rtime::Tz::utc(), now: 1, me: Some(h.into()) }),
                 wifi(Some(&ap_doc), &keys, &s, csrf, Some(h)),
                 network(Ok(&wan_doc), Some(&rd_doc), &keys, &s, csrf, Some(h)),
                 network(Err(Some(h)), Some(&rd_doc), &keys, &s, csrf, None),
@@ -1796,7 +1828,7 @@ pub(crate) mod tests {
 
     /// A Devices page without rfw (no buttons), or with a block list.
     pub fn no_policy(tz: &rtime::Tz) -> DevicePolicy<'_> {
-        DevicePolicy { csrf: "tok", access: None, profiles: vec![], tz, now: 1, me: None }
+        DevicePolicy { csrf: "tok", access: None, server: Default::default(), profiles: vec![], tz, now: 1, me: None }
     }
 
     #[test]
@@ -1812,12 +1844,41 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let a = crate::policy::AccessConf { present: true, enabled: true, mode: crate::pending::AccessList::Block, block: vec!["aa:bb:cc:00:00:01".into()], allow: vec![] };
-        let pol = DevicePolicy { csrf: "tok", access: Some(a), profiles: vec![], tz: &tz, now: 1, me: Some("aa:bb:cc:00:00:02".into()) };
+        let pol = DevicePolicy { csrf: "tok", access: Some(a), server: Default::default(), profiles: vec![], tz: &tz, now: 1, me: Some("aa:bb:cc:00:00:02".into()) };
         let html = clients(&s, &pol);
         assert!(html.contains("action=\"/clients/unblock\"") && html.contains("blocked (access control)"), "{html}");
         assert!(html.contains("action=\"/clients/block\"") && html.contains("this device"), "{html}");
         assert_eq!(html.matches("action=\"/clients/block\"").count(), 1, "the admin's own device has no Block button");
         assert!(!clients(&s, &no_policy(&tz)).contains("/clients/block"), "no rfw: no buttons");
+        assert!(!clients(&s, &no_policy(&tz)).contains("#sheet-dev-"), "no rfw: no menu");
+    }
+
+    #[test]
+    fn clients_menu_and_the_server_list() {
+        let tz = rtime::Tz::utc();
+        let lease = |lan: &str, n: u8| Lease { lan: lan.into(), ip: format!("10.42.0.{n}"), mac: format!("aa:bb:cc:00:00:0{n}"), hostname: Some(format!("dev{n}")), expires_in: Some(100), is_static: false };
+        let s = Snapshot { now: 1, routerd: Loaded::Ok(RouterdStatus { leases: vec![lease("lan", 1), lease("lan", 2), lease("guest", 3)], ..Default::default() }, None), ..Default::default() };
+        let page = |enabled: bool, allow: &[&str]| {
+            let access = Some(crate::policy::AccessConf { present: true, ..Default::default() });
+            let server = crate::policy::ServerConf { present: true, enabled, hosts: vec![], allow: allow.iter().map(|m| m.to_string()).collect() };
+            clients(&s, &DevicePolicy { csrf: "tok", access, server, profiles: vec![], tz: &tz, now: 1, me: Some("aa:bb:cc:00:00:01".into()) })
+        };
+        let sheet = |html: &str, n: u8| html.split(&format!("id=\"sheet-dev-aabbcc00000{n}\"")).nth(1).unwrap().split("sheet-bg").nth(1).unwrap().to_string();
+        let on = page(true, &["aa:bb:cc:00:00:01"]);
+        assert_eq!(on.matches("href=\"#sheet-dev-").count(), 3, "every device has its three dots: {on}");
+        assert!(on.split("<tbody>").nth(1).unwrap().split("</td>").next().unwrap().contains("href=\"#sheet-dev-"), "the dots sit next to the name, in view on a narrow window: {on}");
+        assert!(!on.contains("Every device on the Wi-Fi can reach"), "{on}");
+        assert!(sheet(&on, 1).contains("/clients/server-remove") && sheet(&on, 1).contains("It may reach the server."));
+        assert!(!sheet(&on, 1).contains("/clients/block"), "never lock yourself out");
+        assert!(sheet(&on, 2).contains("/clients/server-allow") && sheet(&on, 2).contains("/clients/block"));
+        assert!(!sheet(&on, 3).contains("/clients/server-") && sheet(&on, 3).contains("Guests can never"), "{}", sheet(&on, 3));
+        let off = page(false, &[]);
+        assert!(off.contains("Every device on the Wi-Fi can reach the server"), "{off}");
+        assert!(sheet(&off, 1).contains("closes the server to all others.") && !sheet(&off, 1).contains("allow your own first"));
+        assert!(sheet(&off, 2).contains("allow your own first"), "{}", sheet(&off, 2));
+        let mine = page(false, &["aa:bb:cc:00:00:01"]);
+        assert!(!sheet(&mine, 2).contains("allow your own first") && sheet(&mine, 1).contains("but the list is off"));
+        assert!(on.contains(">server access</span>") && !off.contains(">server access</span>"));
     }
 
     #[test]

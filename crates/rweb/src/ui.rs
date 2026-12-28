@@ -444,6 +444,11 @@ pub fn sheet_link(id: &str, label: &str, kind: Btn, icon_name: Option<&str>, sma
     link_button(&format!("#sheet-{id}"), label, kind, icon_name, small)
 }
 
+/// The three dots at the end of a row: opens sheet `id` with everything that can be done to it.
+pub fn menu_link(id: &str, label: &str) -> String {
+    format!("<a class=\"{} btn-ic btn-sm\" href=\"#sheet-{}\" aria-label=\"{l}\" title=\"{l}\">{}</a>", Btn::Ghost.class(), esc(id), icon("ellipsis"), l = esc(label))
+}
+
 /// A confirmation sheet: title, text, and the trusted form that does it. Cancel closes it.
 pub fn sheet(id: &str, title: &str, text: &str, form_html: &str) -> String {
     format!(
@@ -466,6 +471,7 @@ mod tests {
         for s in [
             button(h, Btn::Primary, Some("check"), false),
             icon_button(h, "x", Btn::Ghost, ""),
+            menu_link(h, h),
             link_button(h, h, Btn::Secondary, None, true),
             hidden(h, h),
             form(h, h, h, ""),

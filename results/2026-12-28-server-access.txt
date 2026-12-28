@@ -1,0 +1,25 @@
+Server access from the Devices page, 2026-12-28 (installed 18:02 IST)
+
+What changed: three dots next to each device (allow / take off the server list, block / unblock); the first device allowed
+there also switches the limit on; a warning while it is off; 100.64.0.0/10 (NetBird, Tailscale) among the default addresses.
+
+On the board's kernel, unprivileged namespaces:
+  server-access-netns-test.sh   28 passed, 0 failed   click on the page -> rweb apply -> rfw -> packets, on 10.55.0.1,
+                                172.17.0.1 and 100.64.0.9; the rollback without Confirm; an open connection is cut
+  rfw-devices-netns-test.sh     85 passed, 0 failed   (3 new: an address in the VPN range)
+  rfw-netns-test.sh             20 passed, 0 failed
+  rweb-netns-test.sh            66 passed, 0 failed
+Workspace: 1046 tests passed, 0 failed; clippy clean with 1.100.1, 1.101.0 and for aarch64.
+Browser (headless, 1280 px and 390 px, with and without JavaScript): menu, Escape, Cancel, Allow; no script errors.
+
+system/server/access-check (new): agrees with the packets on both kinds of device in that suite; run on Fedora too.
+
+Deployed 2026-12-28 18:02 IST: rfw 4fd3b94c0d841997 (firewall confirmed), rweb 6fa24588c472c8c5, rdash efec4316bc7651ec;
+  no failed unit, no restarts. With a real phone on the router's Wi-Fi and the Fedora VM in the server's place (10.55.0.1
+  and its second address), looked at every few seconds over adb:
+    limit off                       SSH answers on both addresses, ping answers
+    limit on, phone on the list     the same (18:54:35, confirmed; still so after the 120 s window)
+    limit on, phone taken off       SSH refused on both, no ping, the internet still works (18:57:58, confirmed)
+Not tested yet: a guest and a second phone at the same time, and the real server (its college address is not in the list).
+Limits: the list goes by MAC address, so a device that copies an allowed one's MAC gets in; the college address of the
+server has to be added by hand; adb over the USB cable is outside the firewall (docs/OSSC-ROUTER.md 12, 0c).

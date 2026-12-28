@@ -230,6 +230,8 @@ label.row{cursor:pointer}
 .stackc{display:grid;gap:12px}
 .dev{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .dev .i{width:18px;height:18px;color:var(--muted)}
+.dev-m{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
+.dev-m .btn-ic{flex:none;margin:-8px 0}
 .hero-top .badge{height:24px}
 .orb{position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;margin-left:auto;border-radius:50%;background:var(--ink);color:var(--on)}
 .orb::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:1.5px solid var(--ink);opacity:.25;animation:halo 2.8s var(--ease) infinite}

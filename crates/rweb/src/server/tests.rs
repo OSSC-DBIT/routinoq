@@ -274,6 +274,8 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
         let cases: &[(&str, &str, &str, &str)] = &[
             ("/clients/block", "mac=02:00:00:00:00:a1", "/clients?queued=1", "mac=ff:ff:ff:ff:ff:ff"),
             ("/clients/unblock", "mac=02:00:00:00:00:b1", "/clients?queued=1", "mac=02:00:00:00:00:c9"),
+            ("/clients/server-allow", "mac=02:00:00:00:00:a7", "/clients?queued=1", "mac=ff:ff:ff:ff:ff:ff"),
+            ("/clients/server-remove", "mac=02:00:00:00:00:e1", "/clients?queued=1", "mac=02:00:00:00:00:e9"),
             ("/access/add", "list=block&mac=02:00:00:00:00:a2", "/access?queued=1", "list=block&mac="),
             ("/access/remove", "list=block&mac=02:00:00:00:00:b1", "/access?queued=1", "list=block&mac=02:00:00:00:00:c9"),
             ("/access/mode", "mode=off", "/access?queued=1", "mode=sideways"),

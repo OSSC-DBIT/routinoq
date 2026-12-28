@@ -55,7 +55,7 @@ ip addr add 10.43.0.1/24 dev wlan0g;  ip link set wlan0g up
 ip addr add 10.55.0.23/24 dev usb0;   ip link set usb0 up
 ip route add default via 10.55.0.1 dev usb0
 in_ns "$NS_gst" sh -c 'ip link set lo up; ip link set gst0 address 02:00:00:00:00:b0; ip addr add 10.43.0.150/24 dev gst0; ip link set gst0 up; ip route add default via 10.43.0.1'
-in_ns "$NS_wan" sh -c 'ip link set lo up; ip addr add 10.55.0.1/24 dev wan0; ip link set wan0 up; ip addr add 203.0.113.1/32 dev lo; ip addr add 172.17.0.1/32 dev lo; ip route add 10.42.0.0/15 via 10.55.0.23'
+in_ns "$NS_wan" sh -c 'ip link set lo up; ip addr add 10.55.0.1/24 dev wan0; ip link set wan0 up; ip addr add 203.0.113.1/32 dev lo; ip addr add 172.17.0.1/32 dev lo; ip addr add 100.64.0.9/32 dev lo; ip route add 10.42.0.0/15 via 10.55.0.23'
 sysctl -q -w net.ipv4.ip_forward=1
 
 # services: the "internet" web server, router services (dns 53/tcp, ssh 22), a DMZ service on adult,
@@ -171,12 +171,15 @@ check "binding: kid -> internet"            0 ping1 "$NS_kid" 203.0.113.1
 # --- server access ------------------------------------------------------------------------------------
 check "no server access: kid -> server:8080"     0 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080"
 check "no server access: guest -> server:8080"   0 in_ns "$NS_gst" bash -c "$TCPF; tcp 10.55.0.1 8080"
-SRV=$'[server]\nhosts = ["10.55.0.0/24", "172.16.0.0/12"]\nallow = ["02:00:00:00:00:a6"]'
+check "no server access: kid -> server 100.64.0.9:8080" 0 in_ns "$NS_kid" bash -c "$TCPF; tcp 100.64.0.9 8080"
+SRV=$'[server]\nhosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]\nallow = ["02:00:00:00:00:a6"]'
 check "server access (adult only) loads"        0 apply "$SRV"
 check "server: adult -> server:8080"             0 in_ns "$NS_adult" bash -c "$TCPF; tcp 10.55.0.1 8080"
 check "server: adult -> server 172.17.0.1:8080"  0 in_ns "$NS_adult" bash -c "$TCPF; tcp 172.17.0.1 8080"
 check "server: kid -> server:8080"               1 in_ns "$NS_kid" bash -c "$TCPF; tcp 10.55.0.1 8080"
 check "server: kid -> server 172.17.0.1:8080"    1 in_ns "$NS_kid" bash -c "$TCPF; tcp 172.17.0.1 8080"
+check "server: adult -> server 100.64.0.9:8080 (VPN range)" 0 in_ns "$NS_adult" bash -c "$TCPF; tcp 100.64.0.9 8080"
+check "server: kid -> server 100.64.0.9:8080 (VPN range)"   1 in_ns "$NS_kid" bash -c "$TCPF; tcp 100.64.0.9 8080"
 check "server: kid -> server ping"               1 ping1 "$NS_kid" 10.55.0.1
 check "server: guest -> server:8080"             1 in_ns "$NS_gst" bash -c "$TCPF; tcp 10.55.0.1 8080"
 check "server: kid -> internet unaffected"       0 in_ns "$NS_kid" bash -c "$TCPF; tcp 203.0.113.1 80"

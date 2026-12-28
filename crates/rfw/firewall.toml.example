@@ -197,5 +197,5 @@ limit = "1000/second"
 # (README "Server access"; the web page's Security > Server access edits it).
 # [server]
 # enabled = true
-# hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16"]
+# hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
 # allow = ["aa:bb:cc:dd:ee:04"]

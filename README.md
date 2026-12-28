@@ -95,7 +95,7 @@ credentials) and how to install it. Keep your filled-in copy as `.env` (git-igno
 
 ## Testing on the board
 
-`system/tests/regress.sh DIR` runs every namespace suite (firewall, devices, WAN, DHCP/DNS, profiles, web, VPN
+`system/tests/regress.sh DIR` runs every namespace suite (firewall, devices, server access, WAN, DHCP/DNS, profiles, web, VPN
 server and client, mDNS, IPv6, SQM, UPnP, deploy, DDNS) with the binaries in `DIR`, unprivileged, in throwaway
 user + network + mount + PID namespaces: the board's real network is never touched.
 

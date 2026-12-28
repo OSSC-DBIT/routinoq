@@ -22,9 +22,10 @@ pub const MAX_ROUTES: usize = 32;
 pub const MAX_DNS_LIST: usize = 1000;
 pub const MAX_SERVER_HOSTS: usize = 16;
 /// The server's addresses when the page first writes `[server]`: the USB link (10.55.0.0/24) and
-/// the private ranges Docker uses for its networks. The server's other addresses (its college
+/// the private ranges Docker uses for its networks, and NetBird's and Tailscale's (100.64.0.0/10): Linux answers on
+/// any address it has, whatever cable the packet came in on. The server's other addresses (its college
 /// address) are added on the page: Docker publishes ports on every address a host has.
-pub const DEFAULT_SERVER_HOSTS: [&str; 3] = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16"];
+pub const DEFAULT_SERVER_HOSTS: [&str; 4] = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"];
 /// routerd's fixed content categories (lists downloaded by `deploy blocklists`).
 pub const CATEGORIES: [(&str, &str); 4] = [("adult", "Adult content"), ("gambling", "Gambling"), ("social", "Social networks"), ("fakenews", "Fake news")];
 
@@ -781,18 +782,26 @@ pub fn plan(fw: Option<&str>, rd: Option<&str>, change: &Change) -> Result<Plan,
             }
             if *enabled { format!("DMZ on: {} gets all unsolicited WAN traffic", h.map(|x| x.to_string()).unwrap_or_default()) } else { "DMZ off".into() }
         }
-        Change::ServerAdd { mac: m } => {
+        Change::ServerAdd { mac: m, enforce } => {
             let m = mac(m)?;
             let d = f.as_mut().ok_or("no firewall")?;
-            if server(d).allow.contains(&m) {
-                return Err(format!("{m} may reach the server already"));
+            let cur = server(d);
+            let switch = *enforce && !cur.on();
+            if cur.allow.contains(&m) {
+                if !switch {
+                    return Err(format!("{m} may reach the server already"));
+                }
+            } else {
+                let a = list_mut(server_table(d)?, "allow")?;
+                if a.len() >= MAX_ACCESS {
+                    return Err(format!("at most {MAX_ACCESS} devices"));
+                }
+                a.push(m.as_str());
             }
-            let a = list_mut(server_table(d)?, "allow")?;
-            if a.len() >= MAX_ACCESS {
-                return Err(format!("at most {MAX_ACCESS} devices"));
+            if switch {
+                edit::set_value_in(server_table(d)?, "enabled", Value::from(true));
             }
-            a.push(m.as_str());
-            format!("Server access: {m} may reach the server")
+            format!("Server access: {m} may reach the server{}", if switch { ", every other device no longer" } else { "" })
         }
         Change::ServerRemove { mac: m } => {
             let m = mac(m)?;
@@ -1012,9 +1021,16 @@ mod tests {
     #[test]
     fn server_access() {
         // the first change writes [server], off, with the default addresses
-        let a = fw_after(FW, Change::ServerAdd { mac: "02:00:00:00:00:E1".into() });
-        assert!(a.contains("[server]\nenabled = false\nhosts = [\"10.55.0.0/24\", \"172.16.0.0/12\", \"192.168.0.0/16\"]\nallow = [\"02:00:00:00:00:e1\"]"), "{a}");
-        assert!(p(&a, RD, Change::ServerAdd { mac: "02:00:00:00:00:e1".into() }).unwrap_err().contains("already"));
+        let a = fw_after(FW, Change::ServerAdd { mac: "02:00:00:00:00:E1".into(), enforce: false });
+        assert!(a.contains("[server]\nenabled = false\nhosts = [\"10.55.0.0/24\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"100.64.0.0/10\"]\nallow = [\"02:00:00:00:00:e1\"]"), "{a}");
+        // from the Devices page: the first device also closes the server to all others
+        let first = fw_after(FW, Change::ServerAdd { mac: "02:00:00:00:00:e1".into(), enforce: true });
+        assert!(first.contains("[server]\nenabled = true") && first.contains("allow = [\"02:00:00:00:00:e1\"]"), "{first}");
+        assert!(p(&first, RD, Change::ServerAdd { mac: "02:00:00:00:00:e1".into(), enforce: true }).unwrap_err().contains("already"));
+        // listed while the limit was off: it goes on, and the device is listed once
+        let again = fw_after(&a, Change::ServerAdd { mac: "02:00:00:00:00:e1".into(), enforce: true });
+        assert!(again.contains("[server]\nenabled = true") && again.matches("02:00:00:00:00:e1").count() == 1, "{again}");
+        assert!(p(&a, RD, Change::ServerAdd { mac: "02:00:00:00:00:e1".into(), enforce: false }).unwrap_err().contains("already"));
         let on = fw_after(&a, Change::ServerMode { enabled: true });
         assert!(on.contains("[server]\nenabled = true"), "{on}");
         assert!(p(&on, RD, Change::ServerMode { enabled: true }).unwrap_err().contains("already on"));
@@ -1024,6 +1040,11 @@ mod tests {
         let gone = fw_after(&on, Change::ServerRemove { mac: "02:00:00:00:00:e1".into() });
         assert!(gone.contains("allow = []"), "{gone}");
         assert!(p(&gone, RD, Change::ServerRemove { mac: "02:00:00:00:00:e1".into() }).unwrap_err().contains("not on"));
+        // the addresses may come first: that alone limits nothing yet, and Allow keeps them
+        let pre = fw_after(FW, Change::ServerHosts { hosts: vec!["10.55.0.0/24".into(), "128.0.88.26".into()] });
+        assert!(pre.contains("[server]\nenabled = false\nhosts = [\"10.55.0.0/24\", \"128.0.88.26\"]"), "{pre}");
+        let then = fw_after(&pre, Change::ServerAdd { mac: "02:00:00:00:00:e1".into(), enforce: true });
+        assert!(then.contains("[server]\nenabled = true\nhosts = [\"10.55.0.0/24\", \"128.0.88.26\"]"), "{then}");
         // addresses: normalised, behind the WAN only
         let h = fw_after(&on, Change::ServerHosts { hosts: vec!["10.55.0.9/24".into(), " 128.0.88.26 ".into(), "172.16.0.0/12".into()] });
         assert!(h.contains("hosts = [\"10.55.0.0/24\", \"128.0.88.26\", \"172.16.0.0/12\"]"), "{h}");
@@ -1038,7 +1059,7 @@ mod tests {
             let e = p(&on, RD, Change::ServerHosts { hosts: bad.iter().map(|s| s.to_string()).collect() }).unwrap_err();
             assert!(e.contains(why), "{bad:?}: {e}");
         }
-        assert_eq!(p(FW, RD, Change::ServerAdd { mac: "02:00:00:00:00:05".into() }).unwrap().routerd, None);
+        assert_eq!(p(FW, RD, Change::ServerAdd { mac: "02:00:00:00:00:05".into(), enforce: false }).unwrap().routerd, None);
     }
 
     #[test]

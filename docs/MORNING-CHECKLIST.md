@@ -179,6 +179,9 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   22:35) and routerd with `server.lan` (22:36; previous config `/etc/routerd.toml.pre-server-20261216`). `deploy`
   now refuses `rollback rfw`/`rollback routerd` while the config uses `[server]`/`[[dns.host]]`.
 - **Morning, in order (with someone at the board):**
+  (2026-12-28: newer rfw and rweb are staged, so skip `rel-20261216c` for those two in step 3. Step 4 has changed: first
+  every address of the server (`ip -br addr` there) on the Server access page and Confirm, then the three dots of your own
+  device on the Devices page, Allow, Confirm; docs/OSSC-ROUTER.md §12 0b.)
   1. Power-cut test: pull the USB-C cable, plug it back; `journalctl -b -o short-iso | head -1` should be at most
      ~5 min plus the time it was off behind; `systemctl --failed` empty.
   2. Shut-down test: `sudo systemctl poweroff` over SSH; the board should stay off (if it comes back by itself

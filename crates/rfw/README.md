@@ -236,7 +236,7 @@ like any internet host. `[server]` limits it to chosen LAN devices:
 ```toml
 [server]
 enabled = true                # false: kept, not enforced (the web page's "off")
-hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "128.0.88.26"]   # every address of the server
+hosts = ["10.55.0.0/24", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "128.0.88.26"]   # every address of the server
 allow = ["aa:bb:cc:dd:ee:01"] # the LAN devices that may reach it
 ```
 
@@ -246,7 +246,8 @@ allow = ["aa:bb:cc:dd:ee:01"] # the LAN devices that may reach it
   server opens (a port forward, the DMZ, UPnP) are not limited. Allowed: `iifname <lan interfaces> ether saddr
   @server_macs`; everything else (other LAN devices, guests, VPN peers) is rejected.
 - List **every** address of the server: Docker publishes ports on all of a host's addresses (its
-  Docker bridges included), so a device could reach them through any of them. Prefixes must be
+  Docker bridges included), so a device could reach them through any of them; Linux also answers on its
+  NetBird or Tailscale address (100.64.0.0/10) whatever cable a packet came in on. Prefixes must be
   behind the WAN (no overlap with an internal zone), at least a /8, IPv4 only, not overlapping each
   other; at most 16.
 - The server sees every allowed device as the router's WAN address (NAT). On the server, allow that

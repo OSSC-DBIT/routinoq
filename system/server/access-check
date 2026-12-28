@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# access-check: is the server closed to everybody but the allowed devices? Only reads and connects; changes nothing.
+#
+#   access-check                              on the server: its addresses, and which ones the router's list misses
+#   access-check allowed ADDRESS[:PORT]...    on a device that is on the list: every address must answer
+#   access-check other ADDRESS[:PORT]...      on a device that is not: every address must be refused
+#
+# The port is 22 when none is given. On a phone: Termux, on the router's main Wi-Fi, with mobile data and VPN off.
+# LISTED="a.b.c.d/n ..." : what the router's Server access page has now (default: what it starts with).
+set -uo pipefail
+LISTED=${LISTED:-10.55.0.0/24 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10}
+INTERNET=${INTERNET:-1.1.1.1:80}
+
+num() { local a b c d; IFS=. read -r a b c d <<< "$1"; echo $(( (a << 24) + (b << 16) + (c << 8) + d )); }
+listed() { # listed ADDRESS: is it inside one of the prefixes?
+  local p n; for p in $LISTED; do
+    n=${p#*/}; [ "$n" = "$p" ] && n=32
+    [ $(( $(num "$1") >> (32 - n) )) = $(( $(num "${p%/*}") >> (32 - n) )) ] && return 0
+  done; return 1
+}
+connects() { timeout 4 bash -c "</dev/tcp/${1%:*}/${1##*:}" 2>/dev/null; }
+
+server() {
+  local a dev missing=() ports
+  echo "This computer's addresses:"
+  while read -r dev a; do
+    a=${a%/*}; case $a in 127.*|"") continue ;; esac
+    if listed "$a"; then printf '  ok       %-16s %s\n' "$a" "$dev"; else printf '  MISSING  %-16s %s\n' "$a" "$dev"; missing+=("$a"); fi
+  done < <(ip -4 -o addr show | awk '{print $2, $4}')
+  ports=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' | sed 's/.*://' | sort -nu | tr '\n' ' ')
+  echo "Ports open to other machines (a firewall here may still close some): ${ports:-none found}"
+  echo
+  if [ ${#missing[@]} = 0 ]; then echo "The router's list covers every address."
+  else
+    local all="$LISTED ${missing[*]}"
+    echo "Not covered yet. On the router's page, Server access, The server's addresses, put:"
+    echo "  ${all// /, }"
+  fi
+}
+
+device() { # device allowed|other ADDRESS[:PORT]...
+  local want=$1 a bad=0; shift
+  if connects "$INTERNET"; then echo "PASS  the internet works here"; else echo "FAIL  no internet here: join the router's Wi-Fi first, the rest means nothing"; exit 2; fi
+  for a in "$@"; do
+    case $a in *:*) ;; *) a=$a:22 ;; esac
+    if connects "$a"; then
+      [ "$want" = allowed ] && echo "PASS  $a answers" || { echo "FAIL  $a answers: this device should NOT reach it"; bad=1; }
+    else
+      [ "$want" = other ] && echo "PASS  $a is closed" || { echo "FAIL  $a does not answer: this device should reach it"; bad=1; }
+    fi
+  done
+  [ $bad = 0 ] && echo "== all good" || echo "== NOT good"
+  return $bad
+}
+
+case "${1:-}" in
+  "") server ;;
+  allowed|other) [ $# -ge 2 ] || { echo "which addresses? e.g. access-check $1 10.55.0.1" >&2; exit 2; }; device "$@" ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

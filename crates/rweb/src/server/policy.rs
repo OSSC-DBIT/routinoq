@@ -11,6 +11,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/clients/block", post(clients_block))
         .route("/clients/unblock", post(clients_unblock))
+        .route("/clients/server-allow", post(clients_server_allow))
+        .route("/clients/server-remove", post(clients_server_remove))
         .route("/access", get(access_get))
         .route("/access/add", post(access_add))
         .route("/access/remove", post(access_remove))
@@ -94,6 +96,7 @@ pub(super) fn clients_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&st
     let pol = pages::DevicePolicy {
         csrf,
         access: p.fw.as_ref().map(crate::policy::access),
+        server: p.fw.as_ref().map(crate::policy::server).unwrap_or_default(),
         profiles: p.fw.as_ref().map(|f| crate::policy::profiles(f, None)).unwrap_or_default(),
         tz: &p.tz,
         now: p.now,
@@ -236,6 +239,18 @@ policy_post!(clients_unblock, "/clients", |app, form, me| {
     let _ = me;
     let mac = crate::policy::mac(field(form, "mac"))?;
     queue_change(app, Change::AccessRemove { list: AccessList::Block, mac }, "/clients?queued=1")
+});
+
+policy_post!(clients_server_allow, "/clients", |app, form, me| {
+    let _ = me;
+    let mac = crate::policy::mac(field(form, "mac"))?;
+    queue_change(app, Change::ServerAdd { mac, enforce: true }, "/clients?queued=1")
+});
+
+policy_post!(clients_server_remove, "/clients", |app, form, me| {
+    let _ = me;
+    let mac = crate::policy::mac(field(form, "mac"))?;
+    queue_change(app, Change::ServerRemove { mac }, "/clients?queued=1")
 });
 
 // ---- access control
@@ -450,7 +465,7 @@ policy_post!(server_mode, "/server-access", |app, form, me| {
 policy_post!(server_add, "/server-access", |app, form, me| {
     let _ = me;
     let mac = device_mac(form)?;
-    queue_change(app, Change::ServerAdd { mac }, "/server-access?queued=1")
+    queue_change(app, Change::ServerAdd { mac, enforce: false }, "/server-access?queued=1")
 });
 
 policy_post!(server_remove, "/server-access", |app, form, me| {

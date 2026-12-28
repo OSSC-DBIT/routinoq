@@ -142,8 +142,11 @@ server's NAT), Wi-Fi MAC filtering, PPPoE (no use here), 802.11r/k/v.
 - **The server** (`server.lan` = 10.55.0.1, routerd `[[dns.host]]`) is **not on the same network** as the
   devices: they reach it through the board's NAT and it sees them all as 10.55.0.2; it cannot open connections to
   them. Without `[server]` every device and guest reaches its open ports (Docker publishes on all of its
-  addresses). **Server access** (rfw `[server]`, Security > Server access): only listed LAN devices reach the
-  server's addresses (10.55.0.0/24, 172.16.0.0/12, 192.168.0.0/16 for its Docker networks, 128.0.88.26), others,
+  addresses). **Server access** (rfw `[server]`; the three dots next to a device on the Devices page, or Security >
+  Server access): only listed LAN devices reach the server's addresses (10.55.0.0/24, 172.16.0.0/12 and
+  192.168.0.0/16 for its Docker networks, 100.64.0.0/10 for its VPN address (NetBird; Tailscale uses the same range); its college address 128.0.88.26 is
+  added by hand on the Server access page). Allowing the first device with the three dots also switches the limit on;
+  until then the Devices page warns that every device reaches the server. All others,
   guests and VPN peers get a TCP reset / ICMP unreachable; taking a device off the list cuts its open connections;
   replies to connections the server opens (a port forward, the DMZ) are not limited. It is an allow list through NAT,
   not one network, and by MAC: a device on the main Wi-Fi that copies an allowed device's MAC gets in too.
@@ -203,7 +206,7 @@ bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) sho
 | Tux animations | build `~/tux-sketch/ossc_matrix` (ino + generated `anims.h`), `flash-sketch-only ~/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin`, stage the new ledd, `deploy led` | done 2026-12-15 21:47 IST, revised sketch 22:16 IST (reboot test passed 22:18: ledd found the sketch at 26.5 s, Wi-Fi up 19.5 s); LCD: sketch v5 + new ledd 2026-12-16 05:10 IST, v5.1 + home-screen ledd 05:50 IST, v5.2 + two-window ledd 06:01 IST, temperature on window 1 06:05 IST, today's total instead of the bar 06:15 IST, Wi-Fi window 20 s / home 10 s 06:25 IST, demos 06:47 IST |
 | harden (2026-12-16, **done** 22:15 IST, all 6 items; watchdog committed 22:18; reboot test 22:33 passed: watchdog on, /home mounted, no failed unit, no restarts) | `sudo deploy harden` (asks for each item), `deploy harden-commit` (from a NEW session: keeps the watchdog), `deploy harden-status`, `deploy harden-undo` | hardware watchdog **on trial** in `/run/systemd/system.conf.d` (any reset drops it) until `harden-commit` copies it to /etc (qcom_wdt, max 32 s, `nowayout` 0: `RuntimeWatchdogSec=20s`, `RebootWatchdogSec=30s`), `kernel.panic=10` (was 0: a panic hung the board), no start limit + back-off to 1 min for wand apd routerd rweb mdnsd ledd sqmd wgd upnpd, `nofail` on /home/arduino (a bad /home would stop the boot in emergency mode), epoch file root-owned for wand, apt-daily timers off; item 7 (built 2026-12-16 night, **not run**): `fsck.repair=yes` on the running kernel's boot entry and /etc/kernel/cmdline (backups in /var/lib/rustino/harden, undone by `harden-undo`; tested in a user namespace on copies). A rerun skips the items already done |
 | wand update | `sudo deploy wand` (2026-12-16): a new wand over a committed one: checks the config with the new binary, rolls back by itself if no WAN is online after 45 s. (`deploy wan` is the NetworkManager migration: its revert would bring NetworkManager back) | done 2026-12-16 22:16 IST (online in 200 ms, synced in 2 s) |
-| server access | rfw: `deploy firewall` + `firewall-commit`; routerd: `[[dns.host]]` in /etc/routerd.toml + `deploy routerd`; rweb: `deploy web` (the Security > Server access page); server: one ufw rule (§8) | rfw + routerd done 2026-12-16 22:35/22:36 IST (rfw to be **redeployed** first: the reply fix, §12 0b); **page and ufw rule wait for the morning** (user: "develop now, deploy nothing more tonight") |
+| server access | rfw: `deploy firewall` + `firewall-commit`; routerd: `[[dns.host]]` in /etc/routerd.toml + `deploy routerd`; rweb: `deploy web` (the Security > Server access page); server: one ufw rule (§8) | rfw + routerd done 2026-12-16 22:35/22:36 IST (rfw to be **redeployed** first: the reply fix, §12 0b); **2026-12-28 18:02 IST: rfw and the page with the three-dots menu deployed, the limit is on; your own devices and the ufw rule are left** (§12 0b) |
 | dashboard | `sudo deploy dashboard` → (new session) `sudo deploy firewall-commit`; `dashboard-off`; then on the server, as the desktop user: `router-screen install` | router part **deployed** 2026-12-27; `router-screen` installed on the server 2026-12-28 over SSH (Brave), its window not seen yet |
 | native AP trial | `sudo ~/bin/stage/apd-native-trial [MINUTES]` (stops apd.service, runs the native AP, always restores apd.service on exit) | ready |
 
@@ -334,10 +337,10 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
      `time-sync.target` unit was not tried. With the epoch file current, a boot starts at most 5 min plus the
      time the router was off behind.
    - **Shut down from the admin page** (System). The UNO Q stays powered from USB after a poweroff (the
-     MCU only replays its animation), so the page says to replug the cable. The real poweroff has not been
-     tried on the board yet: test it once, with someone at the board, before `deploy web` ships the card.
-     The watchdog is committed now (`nowayout` is 0, so systemd should close it at poweroff; if the board
-     reboots by itself about 30 s after the poweroff instead, the card's wording is wrong).
+     MCU only replays its animation), so the page says to replug the cable. Real poweroff over SSH on
+     2026-12-28 at 11:53:22 IST: a clean shutdown, and the journal has no boot between it and the replug about 6 h
+     later, so the watchdog did not bring it back (unless the cable was pulled within the first 30 s). After the
+     replug the clock started 2.5 min behind the shutdown and was right within a minute; no failed unit.
    - `deploy harden`, see §5.
    - Service watchdog built (not deployed) for wand and routerd (`sdnotify`, §2); apd still has none (its
      loops are many; its radio watchdog covers the radio). `fsck.repair=yes` built as `deploy harden` item 7
@@ -361,7 +364,19 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    board's kernel (82/82) and with `server.lan` answering on the live router. Fixed after the deploy, not deployed:
    the first rule also rejected an unlisted device's replies to connections the server opened (DMZ, port forwards);
    the jump now has `ct direction original`, so **redeploy rfw before switching Server access on** (the deployed
-   rule does nothing while firewall.toml has no `[server]`).
+   rule does nothing while firewall.toml has no `[server]`). 2026-12-28: the three-dots menu on the Devices page and
+   the VPN range (NetBird, Tailscale) added; rfw and rweb **deployed 18:02 IST**, the limit is on. Seen with a real phone and the
+   Fedora VM as the server: on the list it gets in, off the list it is refused at once and keeps its internet
+   (results/2026-12-28-server-access.txt). Tested from the click to the packets on the board's kernel
+   (`system/tests/server-access-netns-test.sh`, 28/28). The real server's addresses, read by its owner the same evening: 30 with its Docker networks, all covered except
+   the college one, which is on the list too since that evening (`ssh tower 'bash -s' <
+   system/server/access-check`, run by its owner, checks the list again later). **Left:** allow your own devices; the ufw rule (§8) last. `access-check` also runs on a phone (Termux).
+0e. "No internet" on the panel and the dashboard, several times on the evening of 2026-12-28: not the router. The home
+   internet line behind the Mac and the Fedora VM was full: one program on the Mac uploaded 3 to 7 MB at a time, the delay to the
+   internet rose from 37 ms to 6.8 s meanwhile and fell back after it, while the cable to the VM answered in 0.7 ms.
+   wand's probes are pings that count as lost after `timeout_ms = 1500`, so a full line looks like a dead one after three
+   rounds. With one WAN nothing is switched: the route stays, the internet is slow, not cut. The router's SQM cannot help:
+   it only shapes what goes through the router. Idea, not decided: call it "slow" when late answers still come.
 0c. Found while measuring (2026-12-16, read-only, nothing changed): the USB gadget exports `adb` (ffs.adb) and a
    serial port (acm.GS0, Arduino's monitor proxy, no login) next to the network function, so the machine at the
    other end of the cable (server or Mac) can open an adb shell on the router, past its firewall and SSH. Arduino's

@@ -125,7 +125,12 @@ pub enum Change {
     IpMacRemove { ip: String },
     Dmz { enabled: bool, host: String },
     /// Server access (firewall.toml `[server]`): who may reach the upstream server.
-    ServerAdd { mac: String },
+    /// `enforce` (the Devices page): also switch the limit on, so that only listed devices get through.
+    ServerAdd {
+        mac: String,
+        #[serde(default)]
+        enforce: bool,
+    },
     ServerRemove { mac: String },
     ServerMode { enabled: bool },
     ServerHosts { hosts: Vec<String> },
