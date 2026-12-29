@@ -138,7 +138,7 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
             st.push_str(&row_html(Some("send"), &format!("Telegram bot {}", v.bot_name()), Some(&state), &if on { badge("online", Tone::Solid, true) } else { badge("offline", Tone::Line, false) }));
             if let (Some(running), Ok(conf)) = (&s.telegram_allowed, &v.botd) {
                 if fresh && running != &conf.allowed {
-                    st.push_str(&row(Some("refresh-cw"), "Restart pending", Some("botd runs with an older allowed list; it restarts when the queued change is applied."), None));
+                    st.push_str(&row(Some("refresh-cw"), "Restart pending", Some("The bot still runs with an older allowed list; it restarts when the change is applied."), None));
                 }
             }
         }
@@ -146,12 +146,12 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
         Loaded::Bad(e) => st.push_str(&row_html(Some("send"), "Telegram bot", Some(&format!("botd's status file is unreadable: {e}")), &badge("unknown", Tone::Line, false))),
     }
     let conf_line = match &v.botd {
-        Ok(c) if c.table => format!("{} chat(s) allowed in {}", c.allowed.len(), v.botd_path.display()),
+        Ok(c) if c.table => format!("{} allowed in {}", ui::count(c.allowed.len(), "chat"), v.botd_path.display()),
         Ok(_) => format!("{} has no [telegram] table: the Telegram bot is off", v.botd_path.display()),
         Err(None) => format!("{} does not exist (botd is not installed)", v.botd_path.display()),
         Err(Some(e)) => format!("{} is not readable: {e}", v.botd_path.display()),
     };
-    st.push_str(&row(Some("settings-2"), "botd config", Some(&conf_line), None));
+    st.push_str(&row(Some("settings-2"), "Configuration", Some(&conf_line), None));
     st.push_str("</div>");
     out.push_str(&group("Bot", &st, None));
 
@@ -183,7 +183,7 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
         c.push_str("</div>");
         c
     };
-    out.push_str(&group(&format!("Asking for access ({})", pending.len()), &req, Some("Chats that sent /start or /id to the bot without being allowed (botd keeps the last 20). Ignore only hides one here.")));
+    out.push_str(&group(&format!("Asking for access ({})", pending.len()), &req, Some("Chats that sent /start or /id to the bot without being allowed (the last 20 are kept). Ignore only hides one here.")));
 
     // ---- allowed chats
     let alert = v.alert_chat();
@@ -211,7 +211,7 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
                         ui::sheet(
                             &sid,
                             &format!("Remove {label}?"),
-                            &format!("Chat {id} can no longer use the bot's commands (botd restarts to apply it)."),
+                            &format!("Chat {id} can no longer use the bot's commands. The bot restarts to apply it."),
                             &form("/telegram/remove", csrf, "", &format!("{}{}", ui::hidden("chat_id", &id.to_string()), ui::button("Remove access", Btn::Destructive, Some("user-x"), false))),
                         )
                     );
@@ -227,7 +227,7 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
     };
     let notify_note = match &v.botd {
         Ok(c) if c.notify_explicit => "notify_chat_ids is set in botd.toml: notifications go to the chats listed there, whatever is allowed here.",
-        _ => "Allowed chats also get botd's notifications (notify_chat_ids is not set, so it follows this list).",
+        _ => "Allowed chats also get the bot's notifications (notify_chat_ids is not set, so it follows this list).",
     };
     out.push_str(&group(&format!("Allowed chats ({})", v.allowed().len()), &allowed, Some(notify_note)));
     out.push_str(&sheets);
@@ -269,13 +269,13 @@ pub fn page(v: &View, csrf: &str, err: Option<&str>) -> String {
                 c.push_str(&row(Some("info"), "Allow a chat first", Some("The alerts chat is chosen from the allowed chats."), None));
                 card(&c)
             } else {
-                c.push_str(&field("Chat for temperature alerts", &ui::select("chat_id", &opts), Some("alertd restarts to use it.")));
+                c.push_str(&field("Chat for temperature alerts", &ui::select("chat_id", &opts), Some("The alerts restart to use it.")));
                 c.push_str(&ui::actions(&ui::button("Save", Btn::Primary, Some("save"), false)));
                 form("/telegram/alerts", csrf, "card", &c)
             }
         }
     };
-    out.push_str(&group("Temperature alerts (alertd)", &alerts, None));
+    out.push_str(&group("Temperature alerts", &alerts, None));
     out
 }
 

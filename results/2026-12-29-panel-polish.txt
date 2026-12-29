@@ -1,0 +1,29 @@
+Admin page polish, 2026-12-29 (installed 09:22 IST)
+
+What changed (rweb only; configs and status files as before): a change keeps you on its page and the page renews itself; the
+Confirm bar with the time left on every page; More and the sidebar keep their place; back to the same page after a login;
+a shorter device list on phones, a device table that fits on a desktop; plainer words; every answer closes its connection.
+
+On the board's kernel, unprivileged namespaces, with the build that is installed (rweb 26886061a87bd29b):
+  rweb-netns-test.sh            69 passed, 0 failed   (3 new: /api/change without a login, with something that is no id,
+                                before the change is applied)
+  server-access-netns-test.sh   28 passed, 0 failed
+  berserk-netns-test.sh         46 passed, 0 failed   (4 more need the real lists)
+Workspace: 1055 tests passed, 0 failed; clippy clean with 1.100.1, 1.101.0 and for aarch64.
+
+Browser (headless Chromium; 390 px and 1280 px, light and dark) against a made-up router with the real rweb and rweb apply:
+  Wi-Fi name saved              same page, same scroll position, no reload; "Applying the change", then the result
+  password refused              the reason next to the button, what was typed stays
+  device blocked, confirmed     same page and place; the bar counts down; it goes away after Confirm
+  bar left alone                "Not confirmed in time: the change was undone", also seen from another page
+  router silent for 9 s         the page waits and then shows the result
+  panel restarted meanwhile     login, then back on the same page
+  half-typed form elsewhere     kept; an open three-dots sheet stays open
+  More, a page, back            the same place in the list (with "< More" and with the tab); a second tap goes to the top
+  script switched off           pages and forms work, with a line that says to reload
+Six devices on a phone: 1,228 px high (2,367 px before).
+
+Deployed 2026-12-29 09:22:33 IST: every file the same as the tested build, /login answers 200, no failed unit, no restarts. A first
+  install at 08:46 was lost in a power cut 17 s later (docs/OSSC-ROUTER.md 12, 0g).
+
+Not tested yet: a real phone on the installed panel (Safari and Firefox neither).

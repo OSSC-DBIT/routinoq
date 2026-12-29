@@ -15,7 +15,7 @@ Technology Bangalore), and every page ends with "Managed by Pavan Gowda S K, Mit
 | Page | Shows | Can change |
 |---|---|---|
 | Overview | a hero with the state at a glance (Online / No internet / No uplink, how, devices, uptime), download and upload now with 10-minute sparklines, Wi-Fi clients, temperature with a meter towards the alert threshold, quick actions; then Wi-Fi clients, temperature (alertd's reading, alert threshold and Telegram status; the CPU sensor while alertd is not running), uptime; load, memory, hottest sensor; WAN state, active uplink and failover (wand; until wand is deployed, a note that NetworkManager runs the WAN); Wi-Fi networks, channel, width, client count (apd); leases, DNS cache and blocking stats (routerd) | — |
-| Devices (`/clients`) | a filter (with the script), every device: name, IP, MAC, main/guest, signal, link rate, connected time, data in/out, lease left (routerd leases merged with apd's stations); why a device has no network now (access control, parental controls) | Block / Unblock (access control's block list; never the device you are using) |
+| Devices (`/clients`) | a filter (with the script), every device: name, IP, MAC, main/guest, signal, link rate, connected time, data in/out, lease left (routerd leases merged with apd's stations), connected ones first; on a phone two lines each, the rest behind the three dots; why a device has no network now (access control, parental controls) | Block / Unblock (access control's block list; never the device you are using) |
 | Wi-Fi schedule (`/wifi-schedule`) | apd's schedule state (main/guest on or off, why, next change), the off times, the guest network's time left | add/remove an off time (guest only, or all Wi-Fi; days, off, on again; overnight); guest network on for 1-24 h, or no limit (`[guest] until`) |
 | Address reservation (`/reservations`) | reservations (name, MAC, address, in/outside the pool, online), current devices without one | reserve a current address, add one (MAC, address, name = DNS name), remove (routerd `[[dhcp.static]]`) |
 | Static routes (`/routes`) | routes with routerd's state (installed / waiting / error), the kernel routing table (`/proc/net/route`, `ipv6_route`) | add (network, gateway, LAN for a link-local gateway, metric), remove (routerd `[[route]]`) |
@@ -31,7 +31,7 @@ Technology Bangalore), and every page ends with "Managed by Pavan Gowda S K, Mit
 | Statistics | charts over 10 min, 24 h or 30 days (`/stats?range=10m\|24h\|30d`): traffic per interface (wan, lan, guest, vpn), CPU, memory, temperature, DNS queries/blocked/cache hits; Wi-Fi devices and VPN peers by traffic (rate now, last 24 h) | — |
 | Wi-Fi | name, country (read-only), what is running, the band in use | main network name and password; guest network on/off, name, password; band: 5 GHz (default) or 2.4 GHz |
 | Network | uplinks in priority order with live state (no `wan.toml` yet: a note that NetworkManager manages the WAN until wand is deployed); DNS servers in use | reorder uplinks, enable/disable one; DNS servers (`resolv.conf` or up to 4 IPv4) |
-| Firewall | SSH-from-WAN state, port forwards | allow/block SSH from WAN; add/remove port forwards (WAN → LAN only); Confirm a pending change |
+| Firewall | SSH-from-WAN state, port forwards | allow/block SSH from WAN; add/remove port forwards (WAN → LAN only) |
 | DNS blocking | blocked count, list size | blocking on/off for main and guest; own allow/deny lists |
 | SQM (`/sqm`) | sqmd: on/off/waiting/error, interface, cake or the htb + fq_codel fallback (and why), per direction the rate, bytes sent, drops, queue; the uplink's highest rates seen (Statistics) as a hint | on/off, download and upload rate (Mbit/s; 0 = not shaped) |
 | UPnP (`/upnp`) | a security warning; upnpd: state, WAN, the external address clients are told, protocols, its nft table, whether the firewall lets mappings in; the active mappings (description from the device, escaped); limits and counters; a pending firewall Confirm | on/off (upnp.toml and firewall.toml `[upnp]` together) |
@@ -41,7 +41,7 @@ Technology Bangalore), and every page ends with "Managed by Pavan Gowda S K, Mit
 | Diagnostics (`/diag`) | the running or finished run (output in a monospace block, "check internet" as a list of checks), the last 8 runs | ping, traceroute, DNS lookup (A/AAAA, PTR for an address) to a host, IPv4/IPv6/automatic; check internet |
 | Backup (`/backup`) | the settings files there are; a prepared backup with secrets; an uploaded backup: what each file would change (keys by name), the result of every daemon's checker | download a backup (with passwords and keys after the admin password); restore one (after the check, with the admin password) |
 | Telegram access | botd's Telegram bot (state, @name, pending restart), chats asking for access (from botd's status: name, @username, type, id, how often, when), allowed chats, the chat that gets alertd's temperature alerts | Allow / Ignore a request, add a chat by id, remove a chat (confirmation sheet; not the alerts chat), choose the alerts chat |
-| Changes | queued changes and the result of each; a firewall change waiting for Confirm (link) | — |
+| Changes | queued changes and the result of each (details folded; what failed is always shown) | — |
 | More (`/more`) | on a phone: the sections outside the tab bar, the theme, log out | theme |
 | Components (`/ui`) | every UI component with made-up values (a visual test page) | demo forms only (they change nothing) |
 
@@ -77,10 +77,21 @@ fields are fine.
   from CSS classes; series 2 dashed). 16 px form fields, 44 px touch targets on touch screens.
 - Motion: short transitions, cross-document View Transitions (`@view-transition`), all off with
   `prefers-reduced-motion`. No layout shift: images and charts have their size up front.
-- The optional script (`/app.js`, about 7 kB, 2.5 kB gzipped) only enhances: theme without reload,
-  the overview's numbers refreshed every 5 s from `GET /api/live` (JSON, the same session, changes
-  nothing, paused while the tab is hidden), toasts, busy buttons, Escape for sheets, the device
-  filter, password reveal, steppers.
+- **You stay where you are.** Every form returns to the page it is on (`?queued=<id>`), never to another one. With the
+  script (`/app.js`) nothing reloads: it sends the form in the background, asks `GET /api/change?id=<id>` until `rweb apply`
+  has written the result, says it in one line and renews the page's content in place (scroll position, open
+  sheets and half-typed forms are kept). `/api/change` needs the session, changes nothing and does not count as activity.
+  If the router does not answer (the Wi-Fi restarts with the change), it waits up to 10 minutes. Login, logout, backup files and
+  diagnostics are sent the ordinary way. A login returns to the page you were on (the script remembers it; `safe_next` checks it).
+- **Every answer closes its connection** (`Connection: close`), so each request comes over a new one: after a firewall
+  change, a page that loads and a Confirm that arrives mean that new connections still get in. One opened before the change
+  would pass the firewall anyway and prove nothing.
+- **Confirm bar:** while a firewall change waits for its Confirm, every page has a bar at the bottom with the time left
+  (`pages::confirm_bar`, built in `render`). Its `back` field returns to the same page and goes through `safe_next`.
+- The More list and the sidebar keep their scroll position (`sessionStorage`); a phone's toolbar has a way back to More.
+- Otherwise the script (20 kB, 6.6 kB gzipped) only enhances, and every page and form works without it: theme without
+  reload, the overview's numbers refreshed every 5 s from `GET /api/live` (JSON, the same session, changes nothing, paused while
+  the tab is hidden), busy buttons, Escape for sheets, the device filter, password reveal, steppers.
 - Assets come from the binary: `/style.css` and `/app.js` (gzipped at build time by build.rs and
   sent gzipped when the browser accepts it, `Vary: Accept-Encoding`), `/font/geist-mono.woff2`,
   `/logo.png` (256 px, also the iPhone home-screen icon), `/favicon.png` (64 px). Pages link them
@@ -88,8 +99,8 @@ fields are fine.
   so a phone fetches them once per build. They need no login (the login page shows them).
 - Page weight: 3-18 kB of HTML for most pages (SQM 12 kB, UPnP 13 kB, Diagnostics 13 kB, Backup
   14 kB; Components 32 kB); Statistics carries its charts, 38 kB (10 min), 71 kB (24 h) and 69 kB
-  (30 days) with full histories (a test measures it). The stylesheet is 30 kB (7 kB gzipped,
-  cached), the font 23 kB (cached), the script 8 kB (3 kB gzipped).
+  (30 days) with full histories (a test measures it). The stylesheet is 35 kB (8.5 kB
+  gzipped, cached), the font 23 kB (cached), the script 20 kB (6.6 kB gzipped, cached).
 - A page with something still running (a diagnostic, a backup check, a backup being prepared)
   reloads itself every second: with the script (`data-reload`), and without it through a
   `<meta http-equiv="refresh">` inside `<noscript>`; a bar shows that it runs.
@@ -171,7 +182,7 @@ the saved data is taken to be from a wrong clock, and its "future" part is dropp
 - **Browser:** `Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self';
   font-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors
   'none'; base-uri 'none'` (only the one script file from rweb itself, no inline script or style,
-  no eval; `font-src` for Geist Mono, `connect-src` for the script's `GET /api/live`; the charts and
+  no eval; `font-src` for Geist Mono, `connect-src` for the script's own requests (`/api/live`, `/api/change`, the forms); the charts and
   icons are inline SVG with presentation attributes and classes), `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, `no-store` on pages (the
   versioned assets are cached). A test pins the exact policy. Every value from a status file or
   config is HTML-escaped; the tests render every page with hostile hostnames, SSIDs, peer names,
@@ -194,7 +205,7 @@ the saved data is taken to be from a wrong clock, and its "future" part is dropp
      `routerd --check-config`, `wand --check-config`, `rfw check`), keeps `<file>.rweb-bak`,
      renames the new file into place, and restarts the daemon if it is running;
    - **firewall:** `rfw --config … apply --confirm 120`, inside its own systemd scope so rfw's
-     rollback watcher outlives the oneshot. The Firewall page then shows a Confirm button; without
+     rollback watcher outlives the oneshot. Every page then shows the Confirm bar; without
      a confirm within 120 s rfw restores the previous ruleset by itself;
    - Wi-Fi passwords are written to `/etc/rustino/ap.psk` / `ap-guest.psk` (0600 root);
    - writes `results/<id>.json` (shown on the Changes page), keeps the last 50.
@@ -241,7 +252,7 @@ access-remove, access-mode, profile-add, profile-remove, profile-device, profile
 profile-pause, profile-filter, ipmac-add, ipmac-import, ipmac-remove, dmz, server-add, server-remove,
 server-mode, server-hosts, berserk, static-add, static-remove, route-add, route-remove; `src/policy.rs`). `rweb apply` makes the change on the *current*
 firewall.toml and/or routerd.toml (two quick Block clicks both stay), runs the guard and the
-checkers, applies the firewall through rfw's rollback (the pages show the Confirm card) and then
+checkers, applies the firewall through rfw's rollback (every page shows the Confirm bar) and then
 restarts routerd. A parental profile lives in both files: its devices, times and pause in rfw's
 `[[profile]]`, its content filter (with the same devices) in routerd's `[[dns.profile]]`. The page
 refuses what would lock the admin out: blocking the device the request comes from (its address,

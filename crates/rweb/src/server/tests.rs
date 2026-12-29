@@ -128,7 +128,19 @@ async fn body_text(r: Response) -> String {
     String::from_utf8_lossy(&b).into_owned()
 }
 
+/// Where an answer redirects to; the id of the queued change (it differs each time) as "1".
 fn location(r: &Response) -> String {
+    let l = raw_location(r);
+    match l.split_once("queued=") {
+        Some((a, id)) => {
+            assert!(pending::valid_id(id), "{l}");
+            format!("{a}queued=1")
+        }
+        None => l,
+    }
+}
+
+fn raw_location(r: &Response) -> String {
     r.headers().get(header::LOCATION).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default()
 }
 
@@ -218,14 +230,16 @@ fn login_session_csrf_and_queue() {
         assert!(pending::queued(&app.state_dir).is_empty());
         // valid: queued as a full edited ap.toml
         let r = send(&app, req("POST", "/wifi/ssid", Some(&token), &format!("ssid=home+net&csrf={csrf}"))).await;
-        assert_eq!((r.status(), location(&r)), (StatusCode::SEE_OTHER, "/changes?queued=1".to_string()));
+        assert_eq!((r.status(), location(&r)), (StatusCode::SEE_OTHER, "/wifi?queued=1".to_string()), "back to the page the change was made on");
         let q = pending::queued(&app.state_dir);
         assert_eq!(q.len(), 1);
         let env: Envelope = serde_json::from_slice(&std::fs::read(app.state_dir.join("pending").join(format!("{}.json", q[0]))).unwrap()).unwrap();
         assert!(matches!(env.request, Request::Config { target: Target::Ap, ref content } if content.contains("ssid = \"home net\"")));
         // the toast after the redirect
-        let (_, ch) = get(&app, "/changes?queued=1", Some(&token)).await;
-        assert!(ch.contains("<div class=\"toast\" role=\"status\">") && ch.contains("Change queued.") && ch.contains("1 change(s) waiting"), "{ch}");
+        let (_, w) = get(&app, "/wifi?queued=1", Some(&token)).await;
+        assert!(w.contains("<div class=\"toast\" role=\"status\">") && w.contains("Change queued."), "{w}");
+        let (_, ch) = get(&app, "/changes", Some(&token)).await;
+        assert!(ch.contains("1 change waiting"), "{ch}");
         // a port forward outside the LAN is refused
         let r = send(&app, req("POST", "/firewall/forward-add", Some(&token), &format!("name=web2&proto=tcp&src_dport=8080&dest_ip=8.8.8.8&dest_port=80&csrf={csrf}"))).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
@@ -304,26 +318,26 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
             ("/wifi-schedule/guest", "action=start&hours=2", "/wifi-schedule?queued=1", "action=start&hours=99"),
             ("/time/zone", "zone=Asia/Kolkata", "/time?queued=1", "zone=Mars/Base"),
             ("/time/ntp", "servers=pool.ntp.org%0D%0A162.159.200.1", "/time?queued=1", "servers=http://x"),
-            ("/admin/password", "current=the+admin+password&new=another+long+pass&new2=another+long+pass", "/changes?queued=1", "current=the+admin+password&new=another+long+pass&new2=different+long+pass"),
-            ("/admin/session", "idle_min=60", "/changes?queued=1", "idle_min=1"),
+            ("/admin/password", "current=the+admin+password&new=another+long+pass&new2=another+long+pass", "/admin?queued=1", "current=the+admin+password&new=another+long+pass&new2=different+long+pass"),
+            ("/admin/session", "idle_min=60", "/admin?queued=1", "idle_min=1"),
             ("/led/save", "brightness=5&night=1&n_mon=1&n_from=22:00&n_to=07:00&night_brightness=0", "/led?queued=1", "brightness=9&night_brightness=0&n_mon=1&n_from=22:00&n_to=07:00"),
-            ("/system/reboot-schedule", "enabled=1&r_sun=1&at=04:00", "/changes?queued=1", "enabled=1&at=04:00"),
-            ("/firewall/reapply", "", "/changes?queued=1", ""),
-            ("/wifi/ssid", "ssid=home", "/changes?queued=1", "ssid="),
-            ("/wifi/password", "psk=goodpassword1&psk2=goodpassword1", "/changes?queued=1", "psk=goodpassword1&psk2=other"),
-            ("/wifi/guest", "enabled=1&ssid=guests", "/changes?queued=1", "enabled=1&ssid="),
-            ("/wifi/guest-password", "psk=guestpass12&psk2=guestpass12", "/changes?queued=1", "psk=short&psk2=short"),
-            ("/network/wan-move", "name=ethernet&dir=up", "/changes?queued=1", "name=ethernet&dir=sideways"),
-            ("/network/wan-enable", "name=server&enabled=0", "/changes?queued=1", "name=%3Cx%3E&enabled=0"),
-            ("/network/dns", "upstreams=1.1.1.1+9.9.9.9", "/changes?queued=1", "upstreams=evil.example.com"),
-            ("/firewall/ssh", "enabled=0", "/changes?queued=1", ""),
-            ("/firewall/forward-add", "name=web2&proto=tcp&src_dport=8443&dest_ip=10.42.0.50&dest_port=443", "/changes?queued=1", "name=web2&proto=icmp&src_dport=1&dest_ip=10.42.0.50&dest_port=1"),
-            ("/firewall/forward-del", "name=web", "/changes?queued=1", "name=nope"),
-            ("/firewall/confirm", "", "/changes?queued=1", ""),
-            ("/dns/adblock", "lan=1&guest=1", "/changes?queued=1", "lan=1"),
-            ("/dns/lists", "allow=good.example.com&deny=ads.example.net", "/changes?queued=1", "deny=%3Cscript%3E"),
-            ("/system/reboot", "confirm=yes", "/changes?queued=1", "confirm=no"),
-            ("/system/poweroff", "confirm=shut+down", "/changes?queued=1", "confirm=yes"),
+            ("/system/reboot-schedule", "enabled=1&r_sun=1&at=04:00", "/system?queued=1", "enabled=1&at=04:00"),
+            ("/firewall/reapply", "", "/firewall?queued=1", ""),
+            ("/wifi/ssid", "ssid=home", "/wifi?queued=1", "ssid="),
+            ("/wifi/password", "psk=goodpassword1&psk2=goodpassword1", "/wifi?queued=1", "psk=goodpassword1&psk2=other"),
+            ("/wifi/guest", "enabled=1&ssid=guests", "/wifi?queued=1", "enabled=1&ssid="),
+            ("/wifi/guest-password", "psk=guestpass12&psk2=guestpass12", "/wifi?queued=1", "psk=short&psk2=short"),
+            ("/network/wan-move", "name=ethernet&dir=up", "/network?queued=1", "name=ethernet&dir=sideways"),
+            ("/network/wan-enable", "name=server&enabled=0", "/network?queued=1", "name=%3Cx%3E&enabled=0"),
+            ("/network/dns", "upstreams=1.1.1.1+9.9.9.9", "/network?queued=1", "upstreams=evil.example.com"),
+            ("/firewall/ssh", "enabled=0", "/firewall?queued=1", ""),
+            ("/firewall/forward-add", "name=web2&proto=tcp&src_dport=8443&dest_ip=10.42.0.50&dest_port=443", "/firewall?queued=1", "name=web2&proto=icmp&src_dport=1&dest_ip=10.42.0.50&dest_port=1"),
+            ("/firewall/forward-del", "name=web", "/firewall?queued=1", "name=nope"),
+            ("/firewall/confirm", "", "/firewall?queued=1", ""),
+            ("/dns/adblock", "lan=1&guest=1", "/dns?queued=1", "lan=1"),
+            ("/dns/lists", "allow=good.example.com&deny=ads.example.net", "/dns?queued=1", "deny=%3Cscript%3E"),
+            ("/system/reboot", "confirm=yes", "/system?queued=1", "confirm=no"),
+            ("/system/poweroff", "confirm=shut+down", "/system?queued=1", "confirm=yes"),
             ("/telegram/allow", "chat_id=7770007", "/telegram?queued=1", "chat_id=5550001"),
             ("/telegram/add", "chat_id=-1001234567890", "/telegram?queued=1", "chat_id=0"),
             ("/telegram/remove", "chat_id=-1009", "/telegram?queued=1", "chat_id=5550001"),
@@ -331,7 +345,7 @@ fn every_form_post_valid_invalid_bad_csrf_and_logged_out() {
             ("/telegram/alerts", "chat_id=-1009", "/telegram?queued=1", "chat_id=7770007"),
             ("/theme", "theme=dark&next=/wifi", "/wifi", "theme=pink"),
             ("/ui/demo", "t=x", "/ui?saved=1", ""),
-            ("/wifi/band", "band=2.4", "/changes?queued=1", "band=6"),
+            ("/wifi/band", "band=2.4", "/wifi?queued=1", "band=6"),
             ("/sqm/save", "enabled=1&down=50&up=20.5", "/sqm?queued=1", "enabled=1&down=fast&up=1"),
             ("/upnp/switch", "enabled=1", "/upnp?queued=1", "enabled=maybe"),
         ];
@@ -631,7 +645,7 @@ fn branded(page: &str) -> bool {
         && page.contains("ossc-test")
         && !page.contains("style=")
         && page.matches("<script").count() == 1
-        && page.contains(&format!("<script src=\"/app.js?v={}\" defer></script>", html::ASSET_V))
+        && page.contains(&format!("<script src=\"/app.js?v={}\" defer blocking=\"render\"></script>", html::ASSET_V))
 }
 
 /// The Berserk page's states: off, waiting for the Confirm, rolled back, on (from routerd's status).
@@ -660,7 +674,7 @@ fn berserk_page_states() {
         };
         let f = rec(now_unix() + 100);
         let (_, p) = get(&app, "/berserk", t).await;
-        assert!(p.contains("Waiting for your Confirm") && p.contains("Stop now") && p.contains("Closed to everyone but the 1 device(s)"), "{p}");
+        assert!(p.contains("Waiting for your Confirm") && p.contains("Stop now") && !p.contains("Go Berserk") && p.contains("Closed to everyone but 1 device you listed"), "{p}");
         std::fs::remove_file(f).unwrap();
         let f = rec(now_unix() - 5);
         let (_, p) = get(&app, "/berserk", t).await;
@@ -798,7 +812,7 @@ fn temperature_banner_from_alertd_status_file() {
                 assert_eq!(p.contains(state), uri == "/system", "{uri} {state}");
             }
             let (_, sys) = get(&app, "/system", t).await;
-            assert!(sys.contains(&format!("<b>alertd (temperature alerts)</b><small>{state}")), "{state}: {sys}");
+            assert!(sys.contains(&format!("<b>Temperature alerts (alertd)</b><small>{state}")), "{state}: {sys}");
             let (_, ov) = get(&app, "/", t).await;
             assert!(!ov.contains("Telegram ok") && !ov.contains("alertd"), "{state}: {ov}");
         }
@@ -902,7 +916,7 @@ fn band_sqm_and_upnp_pages_and_their_changes_applied() {
         assert_eq!(r.status(), StatusCode::BAD_REQUEST, "5 GHz is already preferred");
         assert!(body_text(r).await.contains("5 GHz is already the preferred band"));
         let r = send(&app, req("POST", "/wifi/band", t, &format!("band=2.4&csrf={csrf}"))).await;
-        assert_eq!(location(&r), "/changes?queued=1");
+        assert_eq!(location(&r), "/wifi?queued=1");
         let mut sys = Script::new();
         sys.active.push("apd.service".into());
         let res = apply_now(&app, &mut sys);
@@ -969,7 +983,7 @@ fn band_sqm_and_upnp_pages_and_their_changes_applied() {
         let (_, p) = get(&app, "/upnp", t).await;
         assert!(p.contains("action=\"/firewall/confirm\"") && p.contains("accepts upnpd") && p.contains("Turn UPnP off"), "{p}");
         let (_, c) = get(&app, "/changes", t).await;
-        assert!(c.contains("Confirm on the Firewall page"), "{c}");
+        assert!(c.contains("class=\"hold\"") && c.contains("name=\"back\" value=\"/changes\""), "{c}");
         // upnpd's mappings, its descriptions escaped
         std::fs::write(&app.cfg.status.upnpd, format!(r#"{{"version":1,"updated":{},"enabled":true,"state":"running","wan_interface":"usb0","external_ip":"10.55.0.23","upnp":true,"natpmp":true,"pcp":false,"igd_version":1,
             "mappings":[{{"protocol":"UDP","external_port":3074,"internal_ip":"10.42.0.105","internal_port":3074,"description":"<img src=x onerror=alert(1)>Xbox","enabled":true,"expires_in":3500,"source":"upnp"}}],
@@ -1239,7 +1253,7 @@ fn restore_checked_by_root_then_installed_all_or_nothing() {
         }
         let (_, p) = get(&app, &loc, t).await;
         assert!(p.contains("Backup from old-router, 2026-12-11 14:40 UTC") && p.contains("Checking every file") && p.contains("data-reload=\"1\""), "{p}");
-        assert!(p.contains("<b>etc/rustino/ap.toml</b><small>Wi-Fi (apd) · 4 line(s) added, 1 removed</small>") && p.contains("<li><b>ssid</b> changed</li>") && p.contains("<li><b>guest.enabled</b> added</li>"), "{p}");
+        assert!(p.contains("<b>etc/rustino/ap.toml</b><small>Wi-Fi (apd) · 4 lines added, 1 removed</small>") && p.contains("<li><b>ssid</b> changed</li>") && p.contains("<li><b>guest.enabled</b> added</li>"), "{p}");
         assert!(p.contains("<b>etc/rustino/rweb.toml</b><small>not restored from the web page") && p.contains("VPN (wgd) is not installed here"), "{p}");
         assert!(p.contains("<b>etc/rustino/ap-guest.psk</b><small>Wi-Fi password · ") && p.contains(">Unchanged</span>"), "{p}");
         assert!(!p.contains("action=\"/backup/restore-apply\""), "no restore before the check");
@@ -1249,7 +1263,7 @@ fn restore_checked_by_root_then_installed_all_or_nothing() {
         let mut sys = Script::new();
         let res = apply_now(&app, &mut sys);
         let chk = res.iter().find(|r| r.id == id).unwrap();
-        assert!(chk.ok && chk.summary.starts_with("Backup check: 6 file(s) from old-router"), "{chk:?}");
+        assert!(chk.ok && chk.summary.starts_with("Backup check: 6 files from old-router"), "{chk:?}");
         assert!(chk.message.contains("etc/rustino/ap.toml: Wi-Fi (apd) accepts it") && chk.message.contains("etc/rustino/rweb.toml: not restored"), "{}", chk.message);
         let checked: Vec<&String> = sys.calls.iter().filter(|c| c.contains("--check-config")).collect();
         assert_eq!(checked.len(), 2, "ap.toml and sqm.toml (alertd.toml is unchanged): {checked:?}");
@@ -1515,7 +1529,7 @@ fn security_pages_queue_intents_that_root_applies() {
         let (_, p) = get(&app, "/parental/profile?name=kids", t).await;
         assert!(p.contains("name=\"w0_sat\" value=\"1\" checked") && p.contains("name=\"cat_gambling\" value=\"1\" checked") && p.contains("roblox.com\ntiktok.com"), "{p}");
         let (_, p) = get(&app, "/parental", t).await;
-        assert!(p.contains("Filter: Gambling, 2 blocked site(s), SafeSearch"), "{p}");
+        assert!(p.contains("Filter: Gambling, 2 blocked sites, SafeSearch"), "{p}");
         let (_, p) = get(&app, "/reservations", t).await;
         assert!(p.contains("10.42.0.150") && p.contains("in the pool"), "{p}");
         let (_, p) = get(&app, "/dmz", t).await;
@@ -1619,7 +1633,7 @@ fn system_pages_wifi_schedule_led_reboot_and_the_log_helper() {
         };
         assert_eq!(location(&post("/wifi-schedule/add", format!("networks=main&s_sun=1&s_from=00:30&s_to=06:00&csrf={csrf}")).await), "/wifi-schedule?queued=1");
         assert_eq!(location(&post("/led/save", format!("brightness=4&night=1&n_mon=1&n_tue=1&n_from=21:30&n_to=06:30&night_brightness=1&csrf={csrf}")).await), "/led?queued=1");
-        assert_eq!(location(&post("/system/reboot-schedule", format!("enabled=1&r_wed=1&at=03:30&csrf={csrf}")).await), "/changes?queued=1");
+        assert_eq!(location(&post("/system/reboot-schedule", format!("enabled=1&r_wed=1&at=03:30&csrf={csrf}")).await), "/system?queued=1");
         let mut sys = Script::new();
         sys.active.push("apd.service".into());
         sys.active.push("ledd.service".into());
@@ -1659,7 +1673,7 @@ fn system_pages_wifi_schedule_led_reboot_and_the_log_helper() {
         });
         let (code, p) = get(&app, "/logs?unit=routerd&prio=warning&n=200&q=LEASE", t).await;
         assert_eq!(h.join().unwrap(), "log routerd warning 200\n");
-        assert!(code == StatusCode::OK && p.contains("1 line(s) of 2 containing") && p.contains("lease 10.42.0.105 to phone") && !p.contains("<script>x"), "{p}");
+        assert!(code == StatusCode::OK && p.contains("1 line of 2 containing") && p.contains("lease 10.42.0.105 to phone") && !p.contains("<script>x"), "{p}");
         let (code, p) = get(&app, "/logs?unit=sshd", t).await;
         assert!(code == StatusCode::BAD_REQUEST && p.contains("choose a service"), "{p}");
         let (code, p) = get(&app, "/logs", t).await;
@@ -1687,7 +1701,7 @@ fn lapsed_confirm_guest_limit_zone_not_listed_and_led_backup() {
             assert!(b.contains("was not confirmed in time") && b.contains("action=\"/firewall/reapply\"") && !b.contains("action=\"/firewall/confirm\""), "{p}: {b}");
         }
         let r = send(&app, req("POST", "/firewall/reapply", t, &format!("csrf={csrf}"))).await;
-        assert_eq!(location(&r), "/changes?queued=1");
+        assert_eq!(location(&r), "/firewall?queued=1");
         let mut sys = Script::new();
         let res = apply_now(&app, &mut sys);
         let re = res.iter().find(|r| r.summary == "Firewall applied again").unwrap();
@@ -1709,7 +1723,7 @@ fn lapsed_confirm_guest_limit_zone_not_listed_and_led_backup() {
         let (_, b) = get(&app, "/wifi", t).await;
         assert!(b.contains("time limit is over"), "{b}");
         let r = send(&app, req("POST", "/wifi/guest", t, &format!("enabled=1&ssid=ardn5-guest&csrf={csrf}"))).await;
-        assert_eq!(location(&r), "/changes?queued=1");
+        assert_eq!(location(&r), "/wifi?queued=1");
         let mut sys = Script::new();
         let res = apply_now(&app, &mut sys);
         assert!(res.iter().all(|r| r.ok), "{res:#?}");
@@ -1867,6 +1881,71 @@ fn ddns_page_and_forms() {
             assert_eq!(r.status(), StatusCode::SEE_OTHER, "{path}");
         }
         assert_eq!(send(&app, req("POST", "/ddns/update", t, "csrf=bad")).await.status(), StatusCode::FORBIDDEN);
+        std::fs::remove_dir_all(&d).unwrap();
+    });
+}
+
+// ------------------------------------------------------------------ staying on the page
+
+/// A change waits for its Confirm: the bar is on every page and returns to that page, and
+/// /api/change tells the script how a change went.
+#[test]
+fn a_change_is_followed_and_confirmed_on_the_page_it_was_made_on() {
+    rt().block_on(async {
+        let d = tmp("follow");
+        let app = test_app(&d, true);
+        with_status(&app);
+        policy_fixture(&app);
+        let (tok, csrf) = login(&app);
+        let t = Some(tok.as_str());
+        let api = |id: &str| format!("/api/change?id={id}");
+        let r = send(&app, req("POST", "/clients/block", t, &format!("mac=02:00:00:00:00:a1&csrf={csrf}"))).await;
+        let l = raw_location(&r);
+        let id = l.strip_prefix("/clients?queued=").unwrap().to_string();
+        // not applied yet; only with a session; only for an id
+        let r = send(&app, req("GET", &api(&id), t, "")).await;
+        assert_eq!((r.status(), body_text(r).await.as_str()), (StatusCode::OK, "{\"done\":false}"));
+        assert_eq!(get(&app, &api(&id), None).await.0, StatusCode::UNAUTHORIZED);
+        for bad in ["", "..%2f..%2fetc%2fpasswd", "1"] {
+            assert_eq!(get(&app, &api(bad), t).await.0, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        // applied, waiting for its Confirm
+        let results = app.state_dir.join("results");
+        std::fs::create_dir_all(&results).unwrap();
+        let write = |id: &str, ok: bool, summary: &str, message: &str, deadline: Option<u64>| {
+            let r = pending::ResultRec { version: 1, id: id.into(), summary: summary.into(), ok, message: message.into(), finished: now_unix(), rollback_deadline: deadline };
+            std::fs::write(results.join(format!("{id}.json")), serde_json::to_string(&r).unwrap()).unwrap();
+        };
+        write(&id, true, "Access control: <i>x</i> blocked", "applied", Some(now_unix() + 90));
+        let (_, j) = get(&app, &api(&id), t).await;
+        assert!(j.contains("\"done\":true") && j.contains("\"ok\":true") && j.contains("Confirm it to keep it") && j.contains("\"stay\":false"), "{j}");
+        for p in PAGES {
+            let (_, b) = get(&app, p, t).await;
+            let back = p.split('?').next().unwrap();
+            assert_eq!(b.matches("action=\"/firewall/confirm\"").count(), 1, "{p}: one bar");
+            assert!(b.contains("class=\"hold\"") && b.contains(&format!("name=\"back\" value=\"{back}")) && b.contains("&lt;i&gt;x") && !b.contains("<i>x"), "{p}: {b}");
+        }
+        let (_, b) = get(&app, "/login", None).await;
+        assert!(!b.contains("class=\"hold\""), "nothing for somebody who is not logged in");
+        // a Confirm (and the page before it) comes over a new connection, so it shows that those get in
+        for (m, p) in [("GET", "/clients"), ("GET", "/api/live"), ("GET", "/login"), ("POST", "/firewall/confirm")] {
+            let r = send(&app, req(m, p, t, "")).await;
+            assert_eq!(r.headers().get("connection").and_then(|v| v.to_str().ok()), Some("close"), "{p}");
+        }
+        // Confirm returns to the page the bar was on, never to another site
+        for (back, to) in [("/parental/profile?name=kids", "/parental/profile?name=kids&queued=1"), ("/more", "/more?queued=1"), ("", "/firewall?queued=1"), ("//evil.example", "/?queued=1"), ("https://evil.example/", "/?queued=1")] {
+            let r = send(&app, req("POST", "/firewall/confirm", t, &format!("back={back}&csrf={csrf}"))).await;
+            assert_eq!(location(&r), to, "{back}");
+        }
+        // a login returns to the page the script remembered, never to another site
+        for (next, to) in [("", "/"), ("next=%2Fparental%2Fprofile%3Fname%3Dkids&", "/parental/profile?name=kids"), ("next=%2F%2Fevil.example&", "/"), ("next=https%3A%2F%2Fevil.example&", "/")] {
+            let r = send(&app, req("POST", "/login", None, &format!("{next}password=the+admin+password"))).await;
+            assert_eq!((r.status(), location(&r).as_str()), (StatusCode::SEE_OTHER, to), "{next}");
+        }
+        // a failed change says why, and the line stays
+        write(&id, false, "Wi-Fi name set to x", "the Wi-Fi did not start", None);
+        let (_, j) = get(&app, &api(&id), t).await;
+        assert!(j.contains("\"ok\":false") && j.contains("Not done: the Wi-Fi did not start") && j.contains("\"stay\":true"), "{j}");
         std::fs::remove_dir_all(&d).unwrap();
     });
 }

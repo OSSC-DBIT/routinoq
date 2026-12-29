@@ -27,9 +27,6 @@ fn vpn_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Opti
     if let Some(e) = err {
         body.push_str(&crate::ui::error_box(e));
     }
-    if let Some(p) = pages::firewall_pending(&results, now) {
-        body.push_str(&pages::confirm_card(csrf, p, now));
-    }
     if let Some(l) = pages::firewall_lapsed(&results, now) {
         body.push_str(&pages::lapsed_card(csrf, l));
     }
@@ -113,7 +110,7 @@ async fn client_import(State(app): S, headers: HeaderMap, body: axum::body::Byte
             private_key: KeyChoice::Set(imp.private_key.clone()),
             preshared_key: imp.preshared_key.clone().map_or(PskChoice::Remove, PskChoice::Set),
         };
-        queue_to(&app, summary.chars().take(200).collect(), Request::VpnClient { change }, "/vpn?queued=1")
+        queue_to(&app, summary.chars().take(200).collect(), Request::VpnClient { change }, "/vpn")
     })();
     match r {
         Ok(resp) => resp,
@@ -157,7 +154,7 @@ post_handler!(client_save, vpn_page, |app, form| {
         PskChoice::Keep
     };
     let summary = format!("VPN client: settings for {} ({} mode{})", s.endpoint, s.mode, if s.kill_switch { ", kill switch" } else { "" });
-    queue_to(app, summary, Request::VpnClient { change: VpnChange::Set { settings: s, private_key, preshared_key } }, "/vpn?queued=1")
+    queue_to(app, summary, Request::VpnClient { change: VpnChange::Set { settings: s, private_key, preshared_key } }, "/vpn")
 });
 
 post_handler!(client_options, vpn_page, |app, form| {
@@ -175,7 +172,7 @@ post_handler!(client_options, vpn_page, |app, form| {
         return Err("nothing changed".into());
     }
     let summary = format!("VPN client: {} mode{}{}", s.mode, if s.kill_switch { ", kill switch" } else { "" }, if s.guest { ", guest network too" } else { "" });
-    queue_to(app, summary, Request::VpnClient { change: VpnChange::Options { mode, kill_switch: s.kill_switch, guest } }, "/vpn?queued=1")
+    queue_to(app, summary, Request::VpnClient { change: VpnChange::Options { mode, kill_switch: s.kill_switch, guest } }, "/vpn")
 });
 
 post_handler!(client_enable, vpn_page, |app, form| {
@@ -184,10 +181,10 @@ post_handler!(client_enable, vpn_page, |app, form| {
     if enabled == c.settings.enabled {
         return Err(format!("the VPN client is already {}", if enabled { "on" } else { "off" }));
     }
-    queue_to(app, format!("VPN client switched {}", if enabled { "on" } else { "off" }), Request::VpnClient { change: VpnChange::Enable { enabled } }, "/vpn?queued=1")
+    queue_to(app, format!("VPN client switched {}", if enabled { "on" } else { "off" }), Request::VpnClient { change: VpnChange::Enable { enabled } }, "/vpn")
 });
 
 post_handler!(client_remove, vpn_page, |app, _form| {
     current(app).ok_or("there is no VPN client to remove")?;
-    queue_to(app, "VPN client removed".into(), Request::VpnClient { change: VpnChange::Remove }, "/vpn?queued=1")
+    queue_to(app, "VPN client removed".into(), Request::VpnClient { change: VpnChange::Remove }, "/vpn")
 });

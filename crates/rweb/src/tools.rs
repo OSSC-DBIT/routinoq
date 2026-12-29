@@ -328,7 +328,7 @@ pub fn restore_page(id: &str, origin: &str, rows: &[RestoreRow], check: &CheckSt
             (None, None, Some(d)) => match d.change {
                 Change::New => ("plus", badge("New", Tone::Plain, false), format!("{} · {} lines", r.what, d.added)),
                 Change::Unchanged => ("check", badge("Unchanged", Tone::Line, false), r.what.clone()),
-                Change::Changed => ("pencil", badge("Changed", Tone::Solid, false), format!("{} · {} line(s) added, {} removed", r.what, d.added, d.removed)),
+                Change::Changed => ("pencil", badge("Changed", Tone::Solid, false), format!("{} · {} added, {} removed", r.what, ui::count(d.added, "line"), d.removed)),
                 Change::Secret => ("key-round", badge("Replaced", Tone::Plain, false), format!("{} · contents not shown", r.what)),
             },
             (None, None, None) => ("circle-dot", badge("Skipped", Tone::Line, false), r.what.clone()),

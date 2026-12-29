@@ -346,6 +346,15 @@ pub fn results(state: &Path, limit: usize) -> Vec<ResultRec> {
     v
 }
 
+/// The result of one request; None while `rweb apply` has not handled it.
+pub fn result(state: &Path, id: &str) -> Option<ResultRec> {
+    if !valid_id(id) {
+        return None;
+    }
+    let (_, _, rdir) = dirs(state);
+    serde_json::from_slice(&read_limited(&rdir.join(format!("{id}.json")), 64 * 1024).ok()?).ok()
+}
+
 fn read_limited(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     let mut f = fs::File::open(path)?;
     let mut b = Vec::new();

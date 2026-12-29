@@ -4,8 +4,6 @@
 use crate::chart;
 use crate::edit;
 use crate::html::{bytes, dur};
-use crate::pages::confirm_card;
-use crate::pending::ResultRec;
 use crate::status::{Loaded, SqmDir, SqmdStatus, UpnpdStatus};
 use crate::ui::{self, Btn, Tone, badge, card, empty, error_box, field, form, group, kv, note, row, row_html, warn};
 use std::fmt::Write as _;
@@ -109,7 +107,7 @@ pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hin
             c.push_str(&row_html(Some("gauge"), "Smart queue management", Some(&format!("sqmd is not running (last update {} ago)", dur(age))), &badge("Stopped", Tone::Line, false)));
         }
         Loaded::Missing => {
-            c.push_str(&row_html(Some("gauge"), "Smart queue management", Some(if on { "sqmd is not running yet" } else { "Off: sqmd is not running" }), &badge("Off", Tone::Line, false)));
+            c.push_str(&row_html(Some("gauge"), "Smart queue management", Some(if on { "Not running yet" } else { "Off" }), &badge("Off", Tone::Line, false)));
         }
         Loaded::Bad(e) => c.push_str(&row_html(Some("gauge"), "Smart queue management", Some(&format!("status file unreadable: {e}")), &badge("?", Tone::Line, false))),
     }
@@ -142,7 +140,7 @@ pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hin
     out.push_str(&group(
         "Settings",
         &form("/sqm/save", csrf, "card", &inner),
-        Some("Saving reloads sqmd (or starts it); switching it off stops sqmd, which removes the shaping. Nothing else restarts."),
+        Some("Nothing else restarts. Switched off, the line runs without shaping."),
     ));
     out
 }
@@ -153,13 +151,10 @@ fn secs(s: u32) -> String {
 }
 
 /// The UPnP page. `doc`: upnp.toml; `fw`: firewall.toml (its `[upnp] enabled`).
-pub fn upnp(doc: Result<&DocumentMut, Option<&str>>, fw: Option<&DocumentMut>, st: &Loaded<UpnpdStatus>, pending: Option<&ResultRec>, now: u64, csrf: &str, err: Option<&str>) -> String {
+pub fn upnp(doc: Result<&DocumentMut, Option<&str>>, fw: Option<&DocumentMut>, st: &Loaded<UpnpdStatus>, now: u64, csrf: &str, err: Option<&str>) -> String {
     let mut out = String::new();
     if let Some(e) = err {
         out.push_str(&error_box(e));
-    }
-    if let Some(p) = pending {
-        out.push_str(&confirm_card(csrf, p, now));
     }
     let doc = match doc {
         Ok(d) => d,
@@ -318,8 +313,7 @@ mod tests {
                 },
                 Some(1000),
             );
-            let rec = ResultRec { summary: h.into(), rollback_deadline: Some(1100), ok: true, ..Default::default() };
-            let page = upnp(Ok(&up), Some(&fw), &us, Some(&rec), 1000, h, Some(h));
+            let page = upnp(Ok(&up), Some(&fw), &us, 1000, h, Some(h));
             assert_clean(&page, h);
             assert!(page.contains(&esc(h)), "the description is shown, escaped");
         }
@@ -331,16 +325,16 @@ mod tests {
         let none = sqm(Err(None), &Loaded::Missing, None, 10, "t", None);
         assert!(none.contains("SQM is not installed") && none.contains("sudo deploy sqm") && !none.contains("<form"), "{none}");
         let off = sqm(Ok(&sq), &Loaded::Missing, Some((82_400_000.0, 120_000_000.0, "usb0 in the last 24 h".into())), 10, "t", None);
-        assert!(off.contains("value=\"76.5\"") && off.contains("value=\"225\"") && off.contains("Off: sqmd is not running"), "{off}");
+        assert!(off.contains("value=\"76.5\"") && off.contains("value=\"225\"") && off.contains("<small>Off</small>"), "{off}");
         assert!(off.contains("Highest seen on usb0 in the last 24 h: 82.4 Mbit/s down, 120 Mbit/s up; 90 % of that: 74.2 and 108 Mbit/s"), "{off}");
         assert!(!off.contains("name=\"enabled\" value=\"1\" checked"));
         let st = Loaded::Ok(SqmdStatus { updated: 10, state: "active".into(), interface: Some("usb0".into()), mode: Some("cake".into()), download_kbit: 76_500, upload_kbit: 225_000, egress: Some(SqmDir { device: "usb0".into(), qdisc: "cake".into(), kbit: 225_000, drops: 3, ..Default::default() }), ingress_note: Some("no ifb".into()), ..Default::default() }, None);
         let on = sqm(Ok(&sq), &st, None, 12, "t", None);
         assert!(on.contains("Shaping on usb0 with cake") && on.contains("cake on usb0 · 0 B sent · 3 dropped") && on.contains("<small>no ifb</small>"), "{on}");
         let up: DocumentMut = "enabled = false\n".parse().unwrap();
-        let page = upnp(Ok(&up), None, &Loaded::Missing, None, 10, "t", None);
+        let page = upnp(Ok(&up), None, &Loaded::Missing, 10, "t", None);
         assert!(page.contains("Turn UPnP on") && page.contains("name=\"enabled\" value=\"1\"") && page.contains("No mappings") && page.contains("rfw is not deployed"), "{page}");
         assert!(page.contains("n-warn") && page.contains("Malware"), "the security note");
-        assert!(upnp(Err(None), None, &Loaded::Missing, None, 10, "t", None).contains("sudo deploy upnp"));
+        assert!(upnp(Err(None), None, &Loaded::Missing, 10, "t", None).contains("sudo deploy upnp"));
     }
 }

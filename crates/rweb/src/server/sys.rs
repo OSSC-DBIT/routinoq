@@ -63,7 +63,7 @@ post_handler!(wifi_schedule_add, wifi_schedule_page, |app, form| {
     let days = syspages::days_of(form, "s_");
     let (off, on) = (field(form, "s_from").get(..5).unwrap_or(""), field(form, "s_to").get(..5).unwrap_or(""));
     let w = rtime::Window::parse(&days, off, on)?;
-    queue_edit_to(app, Target::Ap, format!("Wi-Fi schedule: {} off {}", if nets == ["main"] { "all Wi-Fi" } else { "guest network" }, w.label()), "/wifi-schedule?queued=1", |d| {
+    queue_edit_to(app, Target::Ap, format!("Wi-Fi schedule: {} off {}", if nets == ["main"] { "all Wi-Fi" } else { "guest network" }, w.label()), "/wifi-schedule", |d| {
         if syspages::schedule_entries(d).len() >= 16 {
             return Err("at most 16 schedules".into());
         }
@@ -78,7 +78,7 @@ post_handler!(wifi_schedule_add, wifi_schedule_page, |app, form| {
 
 post_handler!(wifi_schedule_remove, wifi_schedule_page, |app, form| {
     let i: usize = field(form, "index").parse().map_err(|_| "bad schedule")?;
-    queue_edit_to(app, Target::Ap, "Wi-Fi schedule removed".into(), "/wifi-schedule?queued=1", |d| {
+    queue_edit_to(app, Target::Ap, "Wi-Fi schedule removed".into(), "/wifi-schedule", |d| {
         let a = d.as_table_mut().get_mut("schedule").and_then(Item::as_array_of_tables_mut).ok_or("there is no schedule")?;
         if i >= a.len() {
             return Err("that schedule is gone already".into());
@@ -97,7 +97,7 @@ post_handler!(wifi_schedule_guest, wifi_schedule_page, |app, form| {
     match field(form, "action") {
         "start" => {
             let h: i64 = field(form, "hours").parse().ok().filter(|h| (1..=24).contains(h)).ok_or("choose 1 to 24 hours")?;
-            queue_edit_to(app, Target::Ap, format!("Guest Wi-Fi on for {h} h"), "/wifi-schedule?queued=1", |d| {
+            queue_edit_to(app, Target::Ap, format!("Guest Wi-Fi on for {h} h"), "/wifi-schedule", |d| {
                 if d.as_table().get("guest").and_then(Item::as_table).is_none() {
                     return Err("there is no guest network: set it up on the Wi-Fi page first".into());
                 }
@@ -105,7 +105,7 @@ post_handler!(wifi_schedule_guest, wifi_schedule_page, |app, form| {
                 edit::set_value(d, "guest.until", Value::from(now + h * 3600))
             })
         }
-        "clear" => queue_edit_to(app, Target::Ap, "Guest Wi-Fi: no time limit".into(), "/wifi-schedule?queued=1", |d| {
+        "clear" => queue_edit_to(app, Target::Ap, "Guest Wi-Fi: no time limit".into(), "/wifi-schedule", |d| {
             let g = d.as_table_mut().get_mut("guest").and_then(Item::as_table_mut).ok_or("there is no guest network")?;
             if g.remove("until").is_none() {
                 return Err("the guest network has no time limit".into());
@@ -130,9 +130,6 @@ fn time_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Opt
     let results = pending::results(&app.state_dir, 30);
     let now = now_unix();
     let mut body = String::new();
-    if let Some(p) = pages::firewall_pending(&results, now) {
-        body.push_str(&pages::confirm_card(csrf, p, now));
-    }
     if let Some(l) = pages::firewall_lapsed(&results, now) {
         body.push_str(&pages::lapsed_card(csrf, l));
     }
@@ -153,7 +150,7 @@ post_handler!(time_zone, time_page, |app, form| {
     if app.tz().name == zone {
         return Err(format!("the time zone is already {zone}"));
     }
-    queue_to(app, format!("Time zone set to {zone}"), Request::TimeZone { zone }, "/time?queued=1")
+    queue_to(app, format!("Time zone set to {zone}"), Request::TimeZone { zone }, "/time")
 });
 
 post_handler!(time_ntp, time_page, |app, form| {
@@ -168,7 +165,7 @@ post_handler!(time_ntp, time_page, |app, form| {
         return Err("give 1 to 8 time servers".into());
     }
     let summary = format!("Time servers: {}", servers.join(", "));
-    queue_edit_to(app, Target::Wand, summary, "/time?queued=1", |d| edit::set_value(d, "time.servers", edit::str_array(&servers)))
+    queue_edit_to(app, Target::Wand, summary, "/time", |d| edit::set_value(d, "time.servers", edit::str_array(&servers)))
 });
 
 // ---- System log (rweb-log helper)
@@ -266,7 +263,7 @@ async fn admin_password(State(app): S, ConnectInfo(peer): ConnectInfo<SocketAddr
         _ => return admin_view(&app, &headers, &csrf, Some("could not hash the new password"), None),
     };
     match enqueue(&app, "Admin password changed".into(), Request::AdminPassword { current: cur.to_string(), new_hash: hash }) {
-        Ok(_) => Redirect::to("/changes?queued=1").into_response(),
+        Ok(id) => back_with("/admin", &id),
         Err(e) => admin_view(&app, &headers, &csrf, Some(&e), None),
     }
 }
@@ -280,7 +277,7 @@ post_handler!(admin_session, admin_page, |app, form| {
     if s == app.cfg.session_idle_s {
         return Err("the session timeout is already that".into());
     }
-    queue(app, format!("Session timeout: {m} min"), Request::SessionTimeout { idle_s: s })
+    queue_to(app, format!("Session timeout: {m} min"), Request::SessionTimeout { idle_s: s }, "/admin")
 });
 
 // ---- LED
@@ -356,7 +353,7 @@ post_handler!(led_save, led_page, |app, form| {
     let days = syspages::days_of(form, "n_");
     let w = rtime::Window::parse(&days, field(form, "n_from").get(..5).unwrap_or(""), field(form, "n_to").get(..5).unwrap_or(""))?;
     let summary = if night { format!("LED: brightness {b}, night {nb} {}", w.label()) } else { format!("LED: brightness {b}, no night mode") };
-    queue_edit_to(app, Target::Led, summary, "/led?queued=1", |d| {
+    queue_edit_to(app, Target::Led, summary, "/led", |d| {
         edit::set_value(d, "brightness", Value::from(b))?;
         edit::set_value(d, "night.enabled", Value::from(night))?;
         edit::set_value(d, "night.days", edit::str_array(&w.days.keys().iter().map(|s| s.to_string()).collect::<Vec<_>>()))?;
@@ -377,11 +374,11 @@ post_handler!(reboot_schedule, system_page, |app, form| {
         if reboot_now(app).is_none() {
             return Err("the scheduled reboot is already off".into());
         }
-        return queue(app, "Scheduled reboot off".into(), Request::RebootSchedule { days: vec![], at: None });
+        return queue_to(app, "Scheduled reboot off".into(), Request::RebootSchedule { days: vec![], at: None }, "/system");
     }
     let days = syspages::days_of(form, "r_");
     let at = field(form, "at").get(..5).unwrap_or("").to_string();
     let w = rtime::Window::parse(&days, &at, "24:00").map_err(|e| if days.is_empty() { "choose at least one day".to_string() } else { e })?;
     let label = format!("Scheduled reboot: {} at {at}", w.days.label());
-    queue(app, label, Request::RebootSchedule { days, at: Some(at) })
+    queue_to(app, label, Request::RebootSchedule { days, at: Some(at) }, "/system")
 });

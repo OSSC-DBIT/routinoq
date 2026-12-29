@@ -65,7 +65,7 @@ post_handler!(ddns_save, ddns_page, |app, form| {
         SecretChoice::Set(ddns::secret(typed)?)
     };
     let summary = format!("Dynamic DNS: {} via {}{}{}", s.hostname, s.provider, if s.enabled { "" } else { " (off)" }, if matches!(secret, SecretChoice::Set(_)) { ", new token" } else { "" });
-    queue_to(app, summary, Request::Ddns { change: DdnsChange::Set { settings: s, secret } }, "/ddns?queued=1")
+    queue_to(app, summary, Request::Ddns { change: DdnsChange::Set { settings: s, secret } }, "/ddns")
 });
 
 post_handler!(ddns_enable, ddns_page, |app, form| {
@@ -77,7 +77,7 @@ post_handler!(ddns_enable, ddns_page, |app, form| {
     if enabled && cur.provider.is_empty() {
         return Err("fill in the settings first (provider, host name, token)".into());
     }
-    queue_to(app, format!("Dynamic DNS switched {}", if enabled { "on" } else { "off" }), Request::Ddns { change: DdnsChange::Enable { enabled } }, "/ddns?queued=1")
+    queue_to(app, format!("Dynamic DNS switched {}", if enabled { "on" } else { "off" }), Request::Ddns { change: DdnsChange::Enable { enabled } }, "/ddns")
 });
 
 post_handler!(ddns_update, ddns_page, |app, _form| {
@@ -85,5 +85,5 @@ post_handler!(ddns_update, ddns_page, |app, _form| {
     if !cur.enabled {
         return Err("Dynamic DNS is off".into());
     }
-    queue_to(app, "Dynamic DNS: update now".into(), Request::Ddns { change: DdnsChange::UpdateNow }, "/ddns?queued=1")
+    queue_to(app, "Dynamic DNS: update now".into(), Request::Ddns { change: DdnsChange::UpdateNow }, "/ddns")
 });

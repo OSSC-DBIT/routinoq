@@ -47,8 +47,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/routes/remove", post(routes_remove))
 }
 
-const QUEUED_FW: &str = "Change queued. It is applied within a few seconds: then confirm the firewall change here within two minutes, or it rolls back.";
-const QUEUED_RD: &str = "Change queued. routerd restarts with it within a few seconds; see Changes for the result.";
+const QUEUED_FW: &str = "Change queued. It is applied within a few seconds: then reload this page and confirm the change within two minutes, or it rolls back.";
+const QUEUED_RD: &str = "Change queued. DHCP and DNS restart with it within a few seconds; see Changes for the result.";
 
 /// The files, the snapshot and the time the pages are drawn from.
 struct Parts {
@@ -108,9 +108,6 @@ pub(super) fn clients_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&st
     let mut body = String::new();
     if let Some(e) = err {
         body.push_str(&ui::error_box(e));
-    }
-    if let Some(r) = c.pending {
-        body.push_str(&pages::confirm_card(csrf, r, p.now as u64));
     }
     if let Some(r) = c.lapsed {
         body.push_str(&pages::lapsed_card(csrf, r));
@@ -185,7 +182,15 @@ fn queue_change(app: &App, change: Change, back: &str) -> Result<Response, Strin
     if let (Some(new), Some(cur)) = (&plan.routerd, &rd) {
         guard::allowed_change(Target::Routerd, cur, new, &app.cfg.keys)?;
     }
-    queue_to(app, plan.summary, Request::Policy { change }, back)
+    // say who it is about: the device's name, where the summary has only its address
+    let snap = app.snapshot();
+    let mut summary = plan.summary;
+    for k in crate::policypages::known_devices(&snap) {
+        if let Some(n) = k.name.filter(|_| summary.contains(&k.mac)) {
+            summary = summary.replace(&k.mac, &n);
+        }
+    }
+    queue_to(app, summary, Request::Policy { change }, back)
 }
 
 /// POST handlers that know the admin's own device (`me`, from the request's address).
@@ -237,25 +242,25 @@ fn not_me(mac: &str, me: &Option<String>) -> Result<(), String> {
 policy_post!(clients_block, "/clients", |app, form, me| {
     let mac = crate::policy::mac(field(form, "mac"))?;
     not_me(&mac, &me)?;
-    queue_change(app, Change::AccessAdd { list: AccessList::Block, mac, enforce: true }, "/clients?queued=1")
+    queue_change(app, Change::AccessAdd { list: AccessList::Block, mac, enforce: true }, "/clients")
 });
 
 policy_post!(clients_unblock, "/clients", |app, form, me| {
     let _ = me;
     let mac = crate::policy::mac(field(form, "mac"))?;
-    queue_change(app, Change::AccessRemove { list: AccessList::Block, mac }, "/clients?queued=1")
+    queue_change(app, Change::AccessRemove { list: AccessList::Block, mac }, "/clients")
 });
 
 policy_post!(clients_server_allow, "/clients", |app, form, me| {
     let _ = me;
     let mac = crate::policy::mac(field(form, "mac"))?;
-    queue_change(app, Change::ServerAdd { mac, enforce: true }, "/clients?queued=1")
+    queue_change(app, Change::ServerAdd { mac, enforce: true }, "/clients")
 });
 
 policy_post!(clients_server_remove, "/clients", |app, form, me| {
     let _ = me;
     let mac = crate::policy::mac(field(form, "mac"))?;
-    queue_change(app, Change::ServerRemove { mac }, "/clients?queued=1")
+    queue_change(app, Change::ServerRemove { mac }, "/clients")
 });
 
 // ---- access control
@@ -266,7 +271,7 @@ policy_post!(access_add, "/access", |app, form, me| {
     if list == AccessList::Block {
         not_me(&mac, &me)?;
     }
-    queue_change(app, Change::AccessAdd { list, mac, enforce: false }, "/access?queued=1")
+    queue_change(app, Change::AccessAdd { list, mac, enforce: false }, "/access")
 });
 
 policy_post!(access_remove, "/access", |app, form, me| {
@@ -278,7 +283,7 @@ policy_post!(access_remove, "/access", |app, form, me| {
             return Err("that is the device you are using: with the allow list in force you would lock yourself out".into());
         }
     }
-    queue_change(app, Change::AccessRemove { list, mac }, "/access?queued=1")
+    queue_change(app, Change::AccessRemove { list, mac }, "/access")
 });
 
 policy_post!(access_mode, "/access", |app, form, me| {
@@ -301,13 +306,13 @@ policy_post!(access_mode, "/access", |app, form, me| {
             return Err(format!("this device ({me}) is on the block list: remove it first"));
         }
     }
-    queue_change(app, Change::AccessMode { enabled, mode }, "/access?queued=1")
+    queue_change(app, Change::AccessMode { enabled, mode }, "/access")
 });
 
 // ---- parental controls
 
 fn profile_back(name: &str) -> String {
-    format!("/parental/profile?name={}&queued=1", if crate::policy::profile_name(name).is_ok() { name } else { "" })
+    format!("/parental/profile?name={}", if crate::policy::profile_name(name).is_ok() { name } else { "" })
 }
 
 policy_post!(parental_add, "/parental", |app, form, me| {
@@ -319,7 +324,7 @@ policy_post!(parental_add, "/parental", |app, form, me| {
 policy_post!(parental_remove, "/parental/profile", |app, form, me| {
     let _ = me;
     let name = crate::policy::profile_name(field(form, "name"))?;
-    queue_change(app, Change::ProfileRemove { name }, "/parental?queued=1")
+    queue_change(app, Change::ProfileRemove { name }, "/parental")
 });
 
 policy_post!(parental_device, "/parental/profile", |app, form, me| {
@@ -398,7 +403,7 @@ policy_post!(parental_pause, "/parental/profile", |app, form, me| {
         "resume" => (false, None),
         _ => return Err("choose how long to pause".into()),
     };
-    let back = if field(form, "from") == "list" { "/parental?queued=1".to_string() } else { profile_back(&name) };
+    let back = if field(form, "from") == "list" { "/parental".to_string() } else { profile_back(&name) };
     queue_change(app, Change::ProfilePause { name, paused, until }, &back)
 });
 
@@ -430,12 +435,12 @@ policy_post!(ipmac_add, "/ipmac", |app, form, me| {
     let ip = field(form, "ip").trim().to_string();
     not_my_address(&ip, &mac, app, &me)?;
     let name = Some(field(form, "name").trim().to_string()).filter(|n| !n.is_empty());
-    queue_change(app, Change::IpMacAdd { ip, mac, name }, "/ipmac?queued=1")
+    queue_change(app, Change::IpMacAdd { ip, mac, name }, "/ipmac")
 });
 
 policy_post!(ipmac_remove, "/ipmac", |app, form, me| {
     let _ = me;
-    queue_change(app, Change::IpMacRemove { ip: field(form, "ip").trim().to_string() }, "/ipmac?queued=1")
+    queue_change(app, Change::IpMacRemove { ip: field(form, "ip").trim().to_string() }, "/ipmac")
 });
 
 policy_post!(ipmac_import, "/ipmac", |app, form, me| {
@@ -454,7 +459,7 @@ policy_post!(ipmac_import, "/ipmac", |app, form, me| {
     if pairs.is_empty() {
         return Err("every current device is bound already".into());
     }
-    queue_change(app, Change::IpMacImport { pairs }, "/ipmac?queued=1")
+    queue_change(app, Change::IpMacImport { pairs }, "/ipmac")
 });
 
 // ---- DMZ
@@ -464,30 +469,30 @@ policy_post!(ipmac_import, "/ipmac", |app, form, me| {
 policy_post!(server_mode, "/server-access", |app, form, me| {
     let _ = me;
     let enabled = field(form, "enabled") == "1";
-    queue_change(app, Change::ServerMode { enabled }, "/server-access?queued=1")
+    queue_change(app, Change::ServerMode { enabled }, "/server-access")
 });
 
 policy_post!(berserk_start, "/berserk", |app, form, me| {
     let _ = (form, me);
     let until = now_unix() + app.cfg.berserk_s;
-    queue_change(app, Change::Berserk { until: Some(until as i64) }, "/berserk?queued=1")
+    queue_change(app, Change::Berserk { until: Some(until as i64) }, "/berserk")
 });
 
 policy_post!(berserk_stop, "/berserk", |app, form, me| {
     let _ = (form, me);
-    queue_change(app, Change::Berserk { until: None }, "/berserk?queued=1")
+    queue_change(app, Change::Berserk { until: None }, "/berserk")
 });
 
 policy_post!(server_add, "/server-access", |app, form, me| {
     let _ = me;
     let mac = device_mac(form)?;
-    queue_change(app, Change::ServerAdd { mac, enforce: false }, "/server-access?queued=1")
+    queue_change(app, Change::ServerAdd { mac, enforce: false }, "/server-access")
 });
 
 policy_post!(server_remove, "/server-access", |app, form, me| {
     let _ = me;
     let mac = crate::policy::mac(field(form, "mac"))?;
-    queue_change(app, Change::ServerRemove { mac }, "/server-access?queued=1")
+    queue_change(app, Change::ServerRemove { mac }, "/server-access")
 });
 
 policy_post!(server_hosts, "/server-access", |app, form, me| {
@@ -496,7 +501,7 @@ policy_post!(server_hosts, "/server-access", |app, form, me| {
     if hosts.len() > crate::policy::MAX_SERVER_HOSTS {
         return Err(format!("at most {} addresses", crate::policy::MAX_SERVER_HOSTS));
     }
-    queue_change(app, Change::ServerHosts { hosts }, "/server-access?queued=1")
+    queue_change(app, Change::ServerHosts { hosts }, "/server-access")
 });
 
 policy_post!(dmz_save, "/dmz", |app, form, me| {
@@ -504,7 +509,7 @@ policy_post!(dmz_save, "/dmz", |app, form, me| {
     let enabled = field(form, "enabled") == "1";
     let typed = field(form, "host").trim();
     let host = if typed.is_empty() { field(form, "device").trim().to_string() } else { typed.to_string() };
-    queue_change(app, Change::Dmz { enabled, host }, "/dmz?queued=1")
+    queue_change(app, Change::Dmz { enabled, host }, "/dmz")
 });
 
 // ---- address reservation, static routes (routerd)
@@ -512,12 +517,12 @@ policy_post!(dmz_save, "/dmz", |app, form, me| {
 policy_post!(reservations_add, "/reservations", |app, form, me| {
     let _ = me;
     let name = Some(field(form, "name").trim().to_string()).filter(|n| !n.is_empty());
-    queue_change(app, Change::StaticAdd { mac: field(form, "mac").to_string(), ip: field(form, "ip").trim().to_string(), name }, "/reservations?queued=1")
+    queue_change(app, Change::StaticAdd { mac: field(form, "mac").to_string(), ip: field(form, "ip").trim().to_string(), name }, "/reservations")
 });
 
 policy_post!(reservations_remove, "/reservations", |app, form, me| {
     let _ = me;
-    queue_change(app, Change::StaticRemove { mac: field(form, "mac").to_string() }, "/reservations?queued=1")
+    queue_change(app, Change::StaticRemove { mac: field(form, "mac").to_string() }, "/reservations")
 });
 
 policy_post!(routes_add, "/routes", |app, form, me| {
@@ -525,10 +530,10 @@ policy_post!(routes_add, "/routes", |app, form, me| {
     let lan = Some(field(form, "lan").trim().to_string()).filter(|l| !l.is_empty());
     let m = field(form, "metric").trim();
     let metric = if m.is_empty() { None } else { Some(m.parse::<u32>().map_err(|_| "the metric is a number 0 to 65535".to_string())?) };
-    queue_change(app, Change::RouteAdd { dest: field(form, "dest").trim().to_string(), gateway: field(form, "gateway").trim().to_string(), lan, metric }, "/routes?queued=1")
+    queue_change(app, Change::RouteAdd { dest: field(form, "dest").trim().to_string(), gateway: field(form, "gateway").trim().to_string(), lan, metric }, "/routes")
 });
 
 policy_post!(routes_remove, "/routes", |app, form, me| {
     let _ = me;
-    queue_change(app, Change::RouteRemove { dest: field(form, "dest").trim().to_string() }, "/routes?queued=1")
+    queue_change(app, Change::RouteRemove { dest: field(form, "dest").trim().to_string() }, "/routes")
 });

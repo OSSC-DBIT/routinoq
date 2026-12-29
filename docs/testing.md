@@ -48,7 +48,7 @@ bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
 | wand | 16 | WAN DHCP, failover |
 | router | 26 | the whole router: DHCP, DNS, guest isolation |
 | routerd-profiles | 32 | per-device DNS filtering, SafeSearch |
-| rweb | 66 | admin page and the root apply path |
+| rweb | 69 | admin page and the root apply path |
 | wgd | 39 | WireGuard server, firewall zone |
 | wgd-client | 81 | VPN client: split, full tunnel, kill switch, re-resolution |
 | mdnsd | 39 | mDNS / DNS-SD |

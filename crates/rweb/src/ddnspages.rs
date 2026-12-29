@@ -44,7 +44,7 @@ fn state(st: &DdnsdStatus, running: bool) -> (String, String) {
         "fatal" => (format!("Stopped: {}", st.fatal.as_deref().unwrap_or("the provider refused the update")), badge("Refused", Tone::Solid, false)),
         "error" => (format!("Error: {}", st.fatal.as_deref().unwrap_or("see the system log")), badge("Error", Tone::Solid, false)),
         "disabled" => ("Off".into(), badge("Off", Tone::Line, false)),
-        "stopped" => ("ddnsd stopped".into(), badge("Stopped", Tone::Line, false)),
+        "stopped" => ("Stopped".into(), badge("Stopped", Tone::Line, false)),
         other => (format!("ddnsd says {other:?}"), badge("?", Tone::Line, false)),
     }
 }
@@ -75,7 +75,7 @@ fn now_card(cur: &Settings, st: &Loaded<DdnsdStatus>, now: u64, csrf: &str) -> S
                 items.push(("Next check", if n > now { format!("in {}", dur(n - now)) } else { "now".into() }));
             }
         }
-        Loaded::Missing => c.push_str(&row_html(Some("globe"), "Dynamic DNS", Some(if cur.enabled { "ddnsd is not running yet" } else { "Off" }), &badge("Off", Tone::Line, false))),
+        Loaded::Missing => c.push_str(&row_html(Some("globe"), "Dynamic DNS", Some(if cur.enabled { "Not running yet" } else { "Off" }), &badge("Off", Tone::Line, false))),
         Loaded::Bad(e) => c.push_str(&row_html(Some("globe"), "Dynamic DNS", Some(&format!("status file unreadable: {e}")), &badge("?", Tone::Line, false))),
     }
     c.push_str("</div>");

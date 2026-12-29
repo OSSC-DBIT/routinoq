@@ -82,7 +82,7 @@ pub fn wifi_schedule(ap: Option<&DocumentMut>, st: Option<&ApdSchedule>, tz: &rt
             c.push_str(&row_html(Some("wifi"), "Main network", Some(&format!("{}{why}{next}", if s.main == "on" { "On" } else { "Off" })), &if s.main == "on" { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }));
             c.push_str(&row_html(Some("users"), "Guest network", Some(match s.guest.as_str() { "on" => "On", "off" => "Off", _ => "Not set up" }), &if s.guest == "on" { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }));
         }
-        None => c.push_str(&row(Some("wifi"), "Schedule", Some(if entries.is_empty() && until.is_none() { "No schedule: the Wi-Fi is always on" } else { "apd has not reported the schedule yet" }), None)),
+        None => c.push_str(&row(Some("wifi"), "Schedule", Some(if entries.is_empty() && until.is_none() { "No schedule: the Wi-Fi is always on" } else { "The Wi-Fi has not reported the schedule yet" }), None)),
     }
     c.push_str("</div>");
     out.push_str(&group("Now", &c, Some(&format!("Local time {} ({}).", tz.local(now).civil.hm(), tz.name))));
@@ -112,7 +112,7 @@ pub fn wifi_schedule(ap: Option<&DocumentMut>, st: Option<&ApdSchedule>, tz: &rt
             ui::actions(&ui::button("Add schedule", Btn::Primary, Some("plus"), false))
         ),
     );
-    out.push_str(&group("Add an off time", &add, Some("An \"on again\" time not after the \"off\" time is the next day. apd stops and starts the networks itself, without restarting.")));
+    out.push_str(&group("Add an off time", &add, Some("An \"on again\" time not after the \"off\" time is the next day. The networks stop and start by themselves; nothing restarts.")));
     // guest time limit
     match guest {
         None => out.push_str(&group("Guest network time limit", &card(&empty("users", "No guest network", Some("Set one up on the Wi-Fi page first."))), None)),
@@ -151,7 +151,7 @@ pub fn time(tz: &rtime::Tz, now: i64, zones: &[String], servers: Option<Vec<Stri
     let l = tz.local(now);
     let utc = rtime::Civil::from_secs(now);
     let sync_text = match sync {
-        Some(t) if !t.enabled => "Off in wand (time.enabled = false)".to_string(),
+        Some(t) if !t.enabled => "Off (time.enabled = false in wan.toml)".to_string(),
         Some(t) if t.synced => format!("Synchronised with {}{}", t.server.as_deref().unwrap_or("a server"), t.offset_ms.map(|o| format!(" (last correction {o:.1} ms)")).unwrap_or_default()),
         Some(_) => "Not synchronised yet (the board has no clock battery: it waits for the uplink)".into(),
         None => "wand is not running".into(),
@@ -190,7 +190,7 @@ pub fn time(tz: &rtime::Tz, now: i64, zones: &[String], servers: Option<Vec<Stri
                     ui::actions(&ui::button("Save servers", Btn::Primary, Some("save"), false))
                 ),
             );
-            out.push_str(&group("Time servers (SNTP, wand)", &nf, Some("Saving restarts wand: the uplink reconnects within a few seconds.")));
+            out.push_str(&group("Time servers", &nf, Some("Saving reconnects the uplink, which takes a few seconds.")));
         }
         None => out.push_str(&group("Time servers", &card(&empty("clock", "wand is not deployed", Some("The time servers are set in wand's wan.toml."))), None)),
     }
@@ -228,7 +228,7 @@ pub fn logs(v: &LogView) -> String {
             let q = v.filter.to_lowercase();
             let shown: Vec<&String> = lines.iter().filter(|l| q.is_empty() || l.to_lowercase().contains(&q)).collect();
             let text = shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n");
-            let title = format!("{} line(s){}", shown.len(), if q.is_empty() { String::new() } else { format!(" of {} containing \"{}\"", lines.len(), v.filter) });
+            let title = format!("{}{}", ui::count(shown.len(), "line"), if q.is_empty() { String::new() } else { format!(" of {} containing \"{}\"", lines.len(), v.filter) });
             out.push_str(&group(&title, &if shown.is_empty() { card(&empty("scroll-text", "No lines", Some("Nothing matches; try another service or level."))) } else { ui::output(&text) }, Some("Newest last. Times are the board's (ISO 8601 with the offset).")));
         }
     }
@@ -457,7 +457,7 @@ mod tests {
         assert!(time(&tz, 0, &[], None, None, "tok", None).contains("wand is not deployed"));
         let lv = LogView { unit: "routerd", prio: "warning", lines: 200, filter: "lease", result: Some(Ok(vec!["2026-12-14T18:00:00+0000 routerd: lease for phone".into(), "other".into()])) };
         let l = logs(&lv);
-        assert!(l.contains("1 line(s) of 2 containing") && l.contains("lease for phone") && !l.contains(">other<"), "{l}");
+        assert!(l.contains("1 line of 2 containing") && l.contains("lease for phone") && !l.contains(">other<"), "{l}");
         assert!(l.contains("<option value=\"routerd\" selected>"), "{l}");
         assert!(logs(&LogView { result: Some(Err("no helper".into())), ..lv }).contains("could not be read"));
         let a = admin(1800, 43_200, "tok", None);

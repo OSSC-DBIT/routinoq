@@ -148,7 +148,12 @@ B=$(curl -s -b "$T/jar" "$U/wifi" | grep -o '<p class="alert" role="alert">.*</p
 echo "$B" | grep -qF 'Temperature 47.2 °C, above 45 °C for 3 min; Telegram alert sent 2 min ago' && pass "hot: banner on /wifi" || fail "no hot banner on /wifi: '$B'"
 rm -f "$T/run/alertd.json"
 curl -s -b "$T/jar" "$U/" | grep -q 'role="alert"' && fail "banner shown without alertd" || pass "no alertd status file: no banner"
-curl -s -b "$T/jar" "$U/system" | grep -q 'alertd (temperature alerts)</b><small>not running' && pass "System page: alertd not running" || fail "System page does not say alertd is not running"
+curl -s -b "$T/jar" "$U/system" | grep -q 'Temperature alerts (alertd)</b><small>not running' && pass "System page: alertd not running" || fail "System page does not say alertd is not running"
+# --- the script's question about a change: only with a session, only for an id, a new connection each time
+[ "$(code "$U/api/change?id=000000000001-00000000")" = 401 ] && pass "/api/change without a login -> 401" || fail "/api/change without a login: $(code "$U/api/change?id=000000000001-00000000")"
+[ "$(code -b "$T/jar" "$U/api/change?id=../../etc/passwd")" = 400 ] && pass "/api/change refuses what is not an id" || fail "/api/change with a path as the id"
+A=$(curl -s -i -b "$T/jar" "$U/api/change?id=000000000001-00000000" | tr -d '\r')
+echo "$A" | grep -qi '^connection: close' && echo "$A" | grep -q '{"done":false}' && pass "/api/change: not applied yet, and it closes the connection" || fail "/api/change: $A"
 for p in / /clients /stats /wifi /network /firewall /dns /sqm /upnp /vpn /telegram /system /diag /backup /changes /more /ui \
          /reservations /routes /access /parental /ipmac /dmz /wifi-schedule /time /logs /admin /led; do
   c=$(code -b "$T/jar" "$U$p"); [ "$c" = 200 ] || fail "GET $p -> $c (missing wand/firewall files are expected to be handled)"
@@ -244,7 +249,7 @@ if [ -x "$LOGH" ] && command -v socat >/dev/null; then
   socat UNIX-LISTEN:"$T/log.sock",fork EXEC:"$LOGH" 2>"$T/socat-log.err" & PIDS+=("$!")
   sleep 0.3
   P=$(curl -s -b "$T/jar" "$U/logs?unit=all&prio=info&n=100&q=")
-  n=$(echo "$P" | grep -o '[0-9]* line(s)' | head -1)
+  n=$(echo "$P" | grep -oE '[0-9]+ lines?' | head -1)
   echo "$P" | grep -q '<pre class="out"' && pass "System log: the board's real journal through rweb-log ($n of the router's services)" \
     || fail "System log: $(echo "$P" | grep -o 'class="note n-err"[^<]*<[^<]*<p>[^<]*' | head -c 300)"
   P=$(curl -s -b "$T/jar" "$U/logs?unit=kernel&prio=info&n=100&q=")

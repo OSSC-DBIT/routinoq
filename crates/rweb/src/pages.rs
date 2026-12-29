@@ -235,11 +235,11 @@ fn key_tiles(s: &Snapshot) -> [Tile; 4] {
     let span = Range::Recent.span();
     let (down, up, iface) = match &s.wan_now {
         Some(w) => (chart::bits(w.down_bps), chart::bits(w.up_bps), w.iface.clone()),
-        None => (dash(), dash(), "no traffic rate yet".into()),
+        None => (dash(), dash(), "measuring".into()),
     };
     let wifi = match s.apd.ok() {
         Some(a) => (a.aps.iter().map(|x| x.clients.len()).sum::<usize>().to_string(), a.aps.iter().map(|x| x.ssid.as_str()).collect::<Vec<_>>().join(" · ")),
-        None => (dash(), "apd status not available".into()),
+        None => (dash(), "Wi-Fi status not available".into()),
     };
     let (t, detail, hot, threshold) = temperature(s);
     let tmax = threshold.unwrap_or(85.0).max(1.0);
@@ -322,7 +322,7 @@ pub fn overview(s: &Snapshot) -> String {
         if net == Net::Online { "" } else { " off" },
         icon(if net == Net::Online { "router" } else { "cloud-off" }),
         badge(net.label(), if net == Net::Online { Tone::Solid } else { Tone::Line }, true),
-        if matches!(s.wand, Loaded::Ok(..)) { badge("wand", Tone::Plain, false) } else { badge("NetworkManager", Tone::Plain, false) },
+        if matches!(s.wand, Loaded::Ok(..)) { String::new() } else { badge("NetworkManager", Tone::Plain, false) },
         esc(&headline),
         esc(&lead_text(s)),
         tiles(&key_tiles(s)),
@@ -345,8 +345,8 @@ pub fn overview(s: &Snapshot) -> String {
     router.push_str(&live_row(
         "memory-stick",
         "Memory",
-        None,
-        &format!("<span class=\"meter\">{}<small data-live-k=\"mem\">{}</small></span>", ui::progress(mem_p.unwrap_or(0.0), 100.0, "Memory used", Some("mem_p")), esc(&mem)),
+        Some(("mem", &mem)),
+        &format!("<span class=\"meter\">{}</span>", ui::progress(mem_p.unwrap_or(0.0), 100.0, "Memory used", Some("mem_p"))),
     ));
     router.push_str(&live_row("timer", "Uptime", None, &format!("<span data-live-k=\"uptime\">{}</span>", esc(uptime.as_deref().unwrap_or("-")))));
     router.push_str(&row(Some("thermometer"), "Hottest sensor", None, Some(&hottest.map(celsius).unwrap_or_else(|| "-".into()))));
@@ -378,7 +378,7 @@ pub fn overview(s: &Snapshot) -> String {
             c.push_str(&wan6_rows(w, false));
             let t = &w.time;
             let clock = if !t.enabled { "sync off".into() } else if t.synced { format!("synced with {}", opt(t.server.clone())) } else { "not synced yet".into() };
-            c.push_str(&row(Some("clock"), "Clock", None, Some(&clock)));
+            c.push_str(&row(Some("clock"), "Clock", Some(&clock), None));
             c.push_str("</div>");
             c
         }
@@ -546,8 +546,14 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
     let mut sheets = String::new();
     // allowing somebody else first would close the server to the admin's own device
     let me_out = !pol.server.on() && pol.me.as_ref().is_some_and(|m| !pol.server.allow.contains(m));
-    let rows: Vec<(String, Vec<String>)> = by_mac
-        .iter()
+    // on the Wi-Fi first, then by name
+    let mut order: Vec<(&String, &Device)> = by_mac.iter().collect();
+    order.sort_by_key(|(mac, (l, st))| {
+        let name = l.as_ref().and_then(|l| l.hostname.as_ref()).map(|n| n.to_ascii_lowercase());
+        (st.is_none(), name.is_none(), name, (*mac).clone())
+    });
+    let rows: Vec<(String, Vec<String>)> = order
+        .into_iter()
         .map(|(mac, (lease, sta))| {
             let net = lease.as_ref().map(|l| l.lan.clone()).or_else(|| sta.as_ref().map(|(r, _)| r.clone())).unwrap_or_default();
             let name = lease.as_ref().and_then(|l| l.hostname.clone()).unwrap_or_else(|| "-".into());
@@ -560,10 +566,24 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
             let me = pol.me.as_deref() == Some(mac.as_str());
             let listed = pol.server.allow.iter().any(|m| m == mac);
             // the three dots: everything that can be done to this device, in one sheet
+            let ip = lease.as_ref().map(|l| l.ip.clone()).unwrap_or_else(|| "-".into());
+            let signal = sta.as_ref().and_then(|(_, s)| s.signal_dbm).map(|d| format!("{d} dBm")).unwrap_or_else(|| "-".into());
+            let link = sta.as_ref().and_then(|(_, s)| s.rx_bitrate_mbps).map(|r| format!("{r:.0} Mbit/s")).unwrap_or_else(|| "-".into());
+            let data = sta.as_ref().map(|(_, s)| format!("{} / {}", opt(s.rx_bytes.map(bytes)), opt(s.tx_bytes.map(bytes)))).unwrap_or_else(|| "-".into());
+            let left = lease.as_ref().and_then(|l| if l.is_static { Some("fixed".into()) } else { l.expires_in.map(|e| dur(e.max(0) as u64)) }).unwrap_or_else(|| "-".into());
+            // what a phone's short list leaves out
+            let facts: String = [("Address", &ip), ("MAC", mac), ("Signal", &signal), ("Link", &link), ("Data in / out", &data), ("Lease left", &left)]
+                .iter()
+                .filter(|(_, v)| v.as_str() != "-")
+                .map(|(k, v)| format!("<div><dt>{k}</dt><dd>{}</dd></div>", esc(v)))
+                .collect();
+            let facts = format!("<dl class=\"facts\">{facts}</dl>");
+            let id = format!("dev-{}", mac.replace(':', ""));
+            let shown = if name == "-" { "Unnamed device" } else { &name };
             let action = if pol.access.is_none() {
-                String::new()
+                sheets.push_str(&ui::sheet(&id, shown, "", &facts));
+                ui::menu_link(&id, &format!("Details of {}", if name == "-" { mac } else { &name }))
             } else {
-                let id = format!("dev-{}", mac.replace(':', ""));
                 let act = |to: &str, label: &str, kind: Btn, ic: &str| form(to, pol.csrf, "", &format!("{}{}", ui::hidden("mac", mac), ui::button(label, kind, Some(ic), false)));
                 let mut acts = String::new();
                 if listed {
@@ -584,24 +604,25 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
                     (false, false) if me_out && !me => "Every device reaches the server now. Allowing this one closes the server to all others, the device you are using too: allow your own first.",
                     (false, false) => "Every device reaches the server now. Allowing this one closes the server to all others.",
                 };
-                sheets.push_str(&ui::sheet(&id, if name == "-" { mac } else { &name }, &format!("{}{reach}", if name == "-" { String::new() } else { format!("{mac}. ") }), &acts));
+                sheets.push_str(&ui::sheet(&id, shown, reach, &format!("{facts}{acts}")));
                 ui::menu_link(&id, &format!("Options for {}", if name == "-" { mac } else { &name }))
             };
             let cells = vec![
                 format!(
                     "<div class=\"dev-m\"><span><span class=\"dev\">{}<span>{}</span></span>{}</span>{action}</div>",
                     icon(if sta.is_some() { "smartphone" } else { "laptop" }),
-                    esc(&name),
+                    esc(shown),
                     format!("{}{}{}", if me && pol.access.is_some() { format!(" {}", badge("this device", Tone::Plain, false)) } else { String::new() }, if listed && pol.server.on() { format!(" {}", badge("server access", Tone::Solid, false)) } else { String::new() }, why.map(|w| format!(" {}", badge(&w, Tone::Line, false))).unwrap_or_default())
                 ),
-                esc(&lease.as_ref().map(|l| l.ip.clone()).unwrap_or_else(|| "-".into())),
-                esc(mac),
+                format!("<span class=\"two\">{}<small>{}</small></span>", esc(&ip), esc(mac)),
                 if net.is_empty() { "-".into() } else { badge(role_label(&net), if net == "guest" { Tone::Line } else { Tone::Plain }, false) },
-                esc(&sta.as_ref().and_then(|(_, s)| s.signal_dbm).map(|d| format!("{d} dBm")).unwrap_or_else(|| "-".into())),
-                esc(&sta.as_ref().and_then(|(_, s)| s.rx_bitrate_mbps).map(|r| format!("{r:.0} Mbit/s")).unwrap_or_else(|| "-".into())),
                 connected,
-                esc(&sta.as_ref().map(|(_, s)| format!("{} / {}", opt(s.rx_bytes.map(bytes)), opt(s.tx_bytes.map(bytes)))).unwrap_or_else(|| "-".into())),
-                esc(&lease.as_ref().and_then(|l| if l.is_static { Some("static".into()) } else { l.expires_in.map(|e| dur(e.max(0) as u64)) }).unwrap_or_else(|| "-".into())),
+                if signal == "-" { signal } else { format!("<span class=\"two\">{}<small>{}</small></span>", esc(&signal), esc(&link)) },
+                match data.split_once(" / ") {
+                    Some((rx, tx)) => format!("<span class=\"two\">{}<small>{}</small></span>", esc(rx), esc(tx)),
+                    None => esc(&data),
+                },
+                esc(&left),
             ];
             (" data-row".to_string(), cells)
         })
@@ -613,10 +634,10 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
     let n = rows.len();
     let _ = write!(
         out,
-        "<div class=\"tiles\">{}</div>",
+        "<div class=\"tiles t2\">{}</div>",
         [
-            ("Devices", "monitor-smartphone", n.to_string(), "leases and Wi-Fi stations"),
-            ("On Wi-Fi now", "wifi", online.to_string(), "connected to apd"),
+            ("Devices", "monitor-smartphone", n.to_string(), "known to the router"),
+            ("On Wi-Fi now", "wifi", online.to_string(), "connected right now"),
         ]
         .iter()
         .map(|(l, i, v, d)| format!("<div class=\"tile\"><span class=\"tl\">{}<span>{l}</span></span><b class=\"tv\">{}</b><small class=\"td\">{d}</small></div>", icon(i), esc(v)))
@@ -629,10 +650,10 @@ pub fn clients(s: &Snapshot, pol: &DevicePolicy) -> String {
     let body = if rows.is_empty() {
         card(&empty("monitor-smartphone", "No devices yet", Some("Devices appear here when they get an address or join the Wi-Fi.")))
     } else {
-        ui::table_html("devices", &["Name", "IP", "MAC", "Network", "Signal", "Link", "Connected", "Data in / out", "Lease left"], &rows, false)
+        ui::table_html("devices", &["Name", "Address", "Network", "Connected", "Signal", "Data in / out", "Lease left"], &rows, false)
     };
     let foot = pol.access.as_ref().map(|_| "The three dots: let a device reach the server, or block it from the network. Every change rolls back by itself unless you confirm it. The whole server list: Server access. Internet times and content filters: Parental controls.");
-    out.push_str(&group(&format!("{n} devices"), &body, foot));
+    out.push_str(&group(&ui::count(n, "device"), &body, foot));
     out.push_str(&sheets);
     out
 }
@@ -651,7 +672,7 @@ pub fn wifi(ap: Option<&DocumentMut>, keys: &Keys, s: &Snapshot, csrf: &str, err
     let ssid = edit::get_str(doc, &keys.ap_ssid).unwrap_or_default();
     let country = edit::get_str(doc, "country").unwrap_or_else(|| "-".into());
     let running = s.apd.ok().map(|a| a.aps.iter().map(|x| format!("{} on ch {} ({} MHz)", x.ssid, x.channel, x.width)).collect::<Vec<_>>().join("; "));
-    out.push_str(&group("Now", &kv(&[("Country", country), ("Running", running.unwrap_or_else(|| "apd status not available".into()))]), None));
+    out.push_str(&group("Now", &kv(&[("Country", country), ("Running", running.unwrap_or_else(|| "Wi-Fi status not available".into()))]), None));
     out.push_str(&band_section(doc, keys, s, csrf));
     out.push_str(&group("Schedule", &card(&ui::link_row("/wifi-schedule", "calendar-clock", "Wi-Fi schedule", Some("Turn the Wi-Fi off at night, the guest network for a few hours"))), None));
     let name_form = form(
@@ -660,7 +681,7 @@ pub fn wifi(ap: Option<&DocumentMut>, keys: &Keys, s: &Snapshot, csrf: &str, err
         "card",
         &format!(
             "{}{}",
-            field("Network name", &ui::input("text", "ssid", &ssid, " maxlength=\"32\" required autocomplete=\"off\""), Some("1 to 32 bytes; devices see the new name after apd restarts.")),
+            field("Network name", &ui::input("text", "ssid", &ssid, " maxlength=\"32\" required autocomplete=\"off\""), Some("1 to 32 bytes; the Wi-Fi restarts with it, so join it again under the new name.")),
             ui::actions(&ui::button("Save name", Btn::Primary, Some("save"), false))
         ),
     );
@@ -679,7 +700,7 @@ pub fn wifi(ap: Option<&DocumentMut>, keys: &Keys, s: &Snapshot, csrf: &str, err
     let g_on = edit::get_bool(doc, &keys.guest_enabled).unwrap_or(false);
     if let Some(u) = doc.get("guest").and_then(|g| g.get("until")).and_then(|v| v.as_integer()) {
         if g_on && u <= s.now as i64 {
-            out.push_str(&warn("The guest network's time limit is over, so apd keeps it off. Save the guest settings with \"Guest network on\" to turn it on again (without a limit), or start a new limit on the Wi-Fi schedule page."));
+            out.push_str(&warn("The guest network's time limit is over, so it stays off. Save the guest settings with \"Guest network on\" to turn it on again (without a limit), or start a new limit on the Wi-Fi schedule page."));
         } else if g_on {
             out.push_str(&note(&format!("The guest network turns off by itself in {} (Wi-Fi schedule page).", dur((u - s.now as i64).max(0) as u64))));
         }
@@ -727,7 +748,7 @@ fn band_section(doc: &DocumentMut, keys: &Keys, s: &Snapshot, csrf: &str) -> Str
     let now = s.apd.ok().and_then(|a| a.aps.first()).map(|a| (a.band.clone(), a.channel, a.width));
     let detail = match &now {
         Some((b, ch, w)) => format!("Running on {} GHz, channel {ch}, {w} MHz", if b == "2.4" { "2.4" } else { b }),
-        None => "apd status not available".into(),
+        None => "Wi-Fi status not available".into(),
     };
     let inner = format!(
         "{}{}{}{}",
@@ -739,7 +760,7 @@ fn band_section(doc: &DocumentMut, keys: &Keys, s: &Snapshot, csrf: &str) -> Str
     group(
         "Band",
         &form("/wifi/band", csrf, "card", &inner),
-        Some("The radio uses one band at a time: the main and the guest network share one channel. Saving restarts the access point, so every device reconnects after a few seconds. If the chosen band cannot start, apd falls back to the other one."),
+        Some("The radio uses one band at a time: the main and the guest network share one channel. Saving restarts the access point, so every device reconnects after a few seconds. If the chosen band cannot start, the other one is used."),
     )
 }
 
@@ -853,10 +874,10 @@ pub fn firewall_lapsed(results: &[ResultRec], now: u64) -> Option<&ResultRec> {
 /// The warning for `firewall_lapsed`, with "Apply again" (rfw's rollback once more).
 pub fn lapsed_card(csrf: &str, r: &ResultRec) -> String {
     let mut out = warn(&format!(
-        "A firewall change was not confirmed in time, so rfw put back the firewall from before it: \"{}\". firewall.toml still has it, and this page shows it as saved, but it is not in force until the firewall is applied again (any firewall change, or a reboot). Apply it again and confirm it, or undo it here.",
+        "\"{}\" was not confirmed in time, so the firewall from before it is back. The change is still saved, and comes into force with the next firewall change or reboot. Apply it again and confirm it, or change it back.",
         r.summary
     ));
-    out.push_str(&form("/firewall/reapply", csrf, "card", &format!("{}{}", ui::row(Some("refresh-cw"), "Apply the saved firewall again", Some("It rolls back again unless you confirm it."), None), ui::actions(&ui::button("Apply again", Btn::Primary, Some("refresh-cw"), false)))));
+    out.push_str(&form("/firewall/reapply", csrf, "card lapsed", &format!("{}{}", ui::row(Some("refresh-cw"), "Apply the saved firewall again", Some("It rolls back again unless you confirm it."), None), ui::actions(&ui::button("Apply again", Btn::Primary, Some("refresh-cw"), false)))));
     out
 }
 
@@ -865,30 +886,56 @@ fn sheet_id(prefix: &str, name: &str) -> String {
     format!("{prefix}-{}", name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' }).collect::<String>())
 }
 
-/// The firewall change waiting for Confirm (Firewall, UPnP and Changes pages).
-pub fn confirm_card(csrf: &str, p: &ResultRec, now: u64) -> String {
-    let left = dur(p.rollback_deadline.unwrap_or(now).saturating_sub(now));
-    let mut out = warn(&format!("A firewall change is waiting for confirmation: it rolls back in {left} unless you confirm. Only confirm if this page still loads normally."));
-    out.push_str(&group(
-        "Pending firewall change",
-        &form("/firewall/confirm", csrf, "card", &format!("{}{}", ui::row(Some("shield-check"), "Keep the new firewall", Some(&format!("{} · rolls back in {left}", p.summary)), None), ui::actions(&ui::button("Confirm the new firewall", Btn::Primary, Some("check"), false)))),
-        None,
-    ));
-    out
+/// The firewall change waiting for Confirm: a bar at the bottom of every page, with the time left
+/// (the script counts it down). `back`: the page to return to.
+pub fn confirm_bar(csrf: &str, p: &ResultRec, now: u64, back: &str) -> String {
+    let left = p.rollback_deadline.unwrap_or(now).saturating_sub(now);
+    form(
+        "/firewall/confirm",
+        csrf,
+        "hold",
+        &format!(
+            "{}<span class=\"ic solid\">{}</span><span class=\"rl\"><b>{}</b><small>Undone in <span data-left=\"{left}\">{}</span> unless you confirm</small></span>{}",
+            ui::hidden("back", back),
+            icon("shield-check"),
+            esc(&p.summary),
+            clock_left(left),
+            ui::button("Confirm", Btn::Primary, None, false)
+        ),
+    )
 }
 
-#[cfg(test)]
-pub fn firewall(fw: Option<&DocumentMut>, csrf: &str, err: Option<&str>, pending: Option<&ResultRec>, now: u64) -> String {
-    firewall_with(fw, csrf, err, pending, None, now)
+/// "1:52", as the script writes it too.
+fn clock_left(s: u64) -> String {
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
-pub fn firewall_with(fw: Option<&DocumentMut>, csrf: &str, err: Option<&str>, pending: Option<&ResultRec>, lapsed: Option<&ResultRec>, now: u64) -> String {
+/// The answer of /api/change: is it done, did it work, and the line to show. `stay`: the line stays
+/// until it is read (an error, what to do after a shut down).
+pub fn change_json(r: Option<&ResultRec>, now: u64) -> String {
+    let Some(r) = r else { return "{\"done\":false}".into() };
+    let sentence = |m: &str| {
+        let mut c = m.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+    };
+    let power = matches!(r.summary.as_str(), "Reboot" | "Shut down");
+    let text = if !r.ok {
+        format!("Not done: {}", r.message)
+    } else if r.rollback_deadline.is_some_and(|d| d > now) {
+        // the bar that comes with it says what it is
+        "Applied. Confirm it to keep it.".into()
+    } else if power || r.summary.starts_with("Confirm firewall") {
+        sentence(&r.message)
+    } else {
+        format!("Done. {}", r.summary)
+    };
+    serde_json::json!({ "done": true, "ok": r.ok, "text": text, "stay": !r.ok || power }).to_string()
+}
+
+pub fn firewall(fw: Option<&DocumentMut>, csrf: &str, err: Option<&str>, lapsed: Option<&ResultRec>) -> String {
     let mut out = String::new();
     if let Some(e) = err {
         out.push_str(&error_box(e));
-    }
-    if let Some(p) = pending {
-        out.push_str(&confirm_card(csrf, p, now));
     }
     if let Some(l) = lapsed {
         out.push_str(&lapsed_card(csrf, l));
@@ -1080,11 +1127,11 @@ pub fn system(s: &Snapshot, csrf: &str, err: Option<&str>) -> String {
     }
     let now = s.now;
     let services = [
-        ("wifi", "apd (Wi-Fi)", fresh(&s.apd, s.apd.ok().map(|a| a.updated), now)),
-        ("server", "routerd (DHCP/DNS)", fresh(&s.routerd, s.routerd.ok().map(|r| r.updated), now)),
-        ("network", "wand (uplinks, clock)", fresh(&s.wand, None, now)),
-        ("globe-lock", "wgd (VPN)", fresh(&s.wgd, s.wgd.ok().map(|w| w.updated), now)),
-        ("thermometer", "alertd (temperature alerts)", alertd(&s.alertd, now).map(|_| "running".to_string()).unwrap_or_else(|e| e)),
+        ("wifi", "Wi-Fi (apd)", fresh(&s.apd, s.apd.ok().map(|a| a.updated), now)),
+        ("server", "DHCP and DNS (routerd)", fresh(&s.routerd, s.routerd.ok().map(|r| r.updated), now)),
+        ("network", "Uplinks and clock (wand)", fresh(&s.wand, None, now)),
+        ("globe-lock", "VPN (wgd)", fresh(&s.wgd, s.wgd.ok().map(|w| w.updated), now)),
+        ("thermometer", "Temperature alerts (alertd)", alertd(&s.alertd, now).map(|_| "running".to_string()).unwrap_or_else(|e| e)),
     ];
     let mut c = String::from("<div class=\"card\">");
     for (ic, name, state) in &services {
@@ -1360,12 +1407,8 @@ fn group_with_gap(title: &str, inner: &str, foot: Option<&str>) -> String {
 
 pub fn changes(queued: &[String], results: &[ResultRec], now: u64) -> String {
     let mut out = String::new();
-    if let Some(p) = firewall_pending(results, now) {
-        out.push_str(&warn(&format!("{}: the firewall rolls back in {} unless you press Confirm on the Firewall page.", p.summary, dur(p.rollback_deadline.unwrap_or(now).saturating_sub(now)))));
-        out.push_str(&format!("<div class=\"grp\">{}</div>", ui::link_button("/firewall", "Confirm on the Firewall page", Btn::Primary, Some("shield-check"), false)));
-    }
     if !queued.is_empty() {
-        out.push_str(&note(&format!("{} change(s) waiting to be applied.", queued.len())));
+        out.push_str(&note(&format!("{} waiting to be applied.", ui::count(queued.len(), "change"))));
     }
     let body = if results.is_empty() {
         card(&empty("history", "No changes yet", Some("Changes made on these pages are listed here with their result.")))
@@ -1375,11 +1418,12 @@ pub fn changes(queued: &[String], results: &[ResultRec], now: u64) -> String {
             let when = format!("{} ago", dur(now.saturating_sub(r.finished)));
             let tag = if r.ok { badge("done", Tone::Plain, false) } else { badge("FAILED", Tone::Solid, false) };
             c.push_str(&format!(
-                "<div class=\"row\"><span class=\"ic{}\">{}</span><span class=\"rl\"><b>{}</b><small>{}</small></span><span class=\"rv\">{tag}<small>{}</small></span></div>",
+                "<div class=\"row\"><span class=\"ic{}\">{}</span><span class=\"rl\"><b>{}</b>{}</span><span class=\"rv\">{tag}<small>{}</small></span></div>",
                 if r.ok { "" } else { " solid" },
                 icon(if r.ok { "check" } else { "x" }),
                 esc(&r.summary),
-                esc(&r.message),
+                // what went wrong is always shown; what was written where, only when asked for
+                if r.ok { format!("<details class=\"more\"><summary>Details</summary><small>{}</small></details>", esc(&r.message)) } else { format!("<small>{}</small>", esc(&r.message)) },
                 esc(&when)
             ));
         }
@@ -1697,7 +1741,7 @@ pub(crate) mod tests {
     pub fn assert_clean_page(html: &str, h: &str) {
         let v = crate::html::ASSET_V;
         let logo = format!("<img src=\"/logo.png?v={v}\"");
-        let script = format!("<script src=\"/app.js?v={v}\" defer></script>");
+        let script = format!("<script src=\"/app.js?v={v}\" defer blocking=\"render\"></script>");
         assert_eq!(html.matches("<script").count(), 1, "{html}");
         assert_clean(&html.replace(&logo, "<logo").replace(&script, ""), h);
     }
@@ -1721,7 +1765,8 @@ pub(crate) mod tests {
                 wifi(Some(&ap_doc), &keys, &s, csrf, Some(h)),
                 network(Ok(&wan_doc), Some(&rd_doc), &keys, &s, csrf, Some(h)),
                 network(Err(Some(h)), Some(&rd_doc), &keys, &s, csrf, None),
-                firewall(Some(&fw_doc), csrf, Some(h), res.first(), 1000),
+                firewall(Some(&fw_doc), csrf, Some(h), res.first()),
+                confirm_bar(csrf, &res[0], 1000, h),
                 dns(Some(&rd_doc), &keys, &s, csrf, Some(h)),
                 vpn(&s),
                 system(&s, csrf, Some(h)),
@@ -1762,8 +1807,8 @@ pub(crate) mod tests {
         assert!(clients(&s, &no_policy(&tz)).contains("0 devices") && clients(&s, &no_policy(&tz)).contains("No devices yet"));
         assert!(vpn(&s).contains("wgd"));
         let sys = system(&s, "t", None);
-        assert!(sys.contains("<b>alertd (temperature alerts)</b><small>not running (no status file)</small>"), "{sys}");
-        assert!(!sys.contains("Temperature alerts"));
+        assert!(sys.contains("<b>Temperature alerts (alertd)</b><small>not running (no status file)</small>"), "{sys}");
+        assert!(!sys.contains("<h2 class=\"grp-h\">Temperature alerts"));
         assert!(wifi(None, &Keys::default(), &s, "t", None).contains("not readable"));
         // Network: wan.toml absent = NetworkManager runs the WAN (calm); present but broken = error
         let rd: DocumentMut = "[dns]\nupstreams = \"resolv.conf\"\n".parse().unwrap();
@@ -1850,7 +1895,8 @@ pub(crate) mod tests {
         assert!(html.contains("action=\"/clients/block\"") && html.contains("this device"), "{html}");
         assert_eq!(html.matches("action=\"/clients/block\"").count(), 1, "the admin's own device has no Block button");
         assert!(!clients(&s, &no_policy(&tz)).contains("/clients/block"), "no rfw: no buttons");
-        assert!(!clients(&s, &no_policy(&tz)).contains("#sheet-dev-"), "no rfw: no menu");
+        let plain = clients(&s, &no_policy(&tz));
+        assert!(plain.contains("#sheet-dev-") && plain.contains("class=\"facts\"") && !plain.contains("<form"), "no rfw: the details only");
     }
 
     #[test]
@@ -1891,7 +1937,7 @@ pub(crate) mod tests {
         };
         let tz = rtime::Tz::utc();
         let html = clients(&s, &no_policy(&tz));
-        assert!(html.contains("1 devices") && html.contains("phone") && html.contains("-60 dBm"), "{html}");
+        assert!(html.contains(">1 device</h2>") && html.contains("phone") && html.contains("-60 dBm"), "{html}");
         assert!(html.contains("<tr data-row>") && html.contains("data-filter=\"devices\""), "{html}");
     }
 
@@ -2115,7 +2161,7 @@ pub(crate) mod tests {
         snap.now = now;
         snap.alertd = Loaded::Ok(AlertdStatus { discord: Some("not configured".into()), ..hot(Some("error: bad token"), Some(now - 120)) }, None);
         let sys = system(&snap, "t", None);
-        assert!(sys.contains("<b>alertd (temperature alerts)</b><small>running</small>"), "{sys}");
+        assert!(sys.contains("<b>Temperature alerts (alertd)</b><small>running</small>"), "{sys}");
         let ov = overview(&snap);
         assert!(ov.contains(">hot for 3 min · alert above 45 °C · Telegram error: bad token · Discord not configured</small>"), "{ov}");
         for item in ["<dd>47.2 °C (cpuss1-thermal)</dd>", "<dd>45 °C</dd>", "<dd>hot for 3 min</dd>", "<dt>Telegram</dt><dd>error: bad token</dd>", "<dt>Discord</dt><dd>not configured</dd>", "<dd>2 min ago</dd>"] {
@@ -2123,7 +2169,7 @@ pub(crate) mod tests {
         }
         snap.alertd = stale;
         let sys = system(&snap, "t", None);
-        assert!(sys.contains("<small>not running (last update 5 min ago)</small>") && !sys.contains("Temperature alerts"), "{sys}");
+        assert!(sys.contains("<small>not running (last update 5 min ago)</small>") && !sys.contains("<h2 class=\"grp-h\">Temperature alerts"), "{sys}");
         let ov = overview(&snap);
         assert!(!ov.contains("Telegram ok") && !ov.contains("Telegram error") && !ov.contains("alert above"), "stale: the overview says nothing about alerts");
     }

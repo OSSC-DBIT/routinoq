@@ -94,6 +94,11 @@ pub fn link_button(href: &str, label: &str, kind: Btn, icon_name: Option<&str>, 
     )
 }
 
+/// "1 device", "3 devices".
+pub fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
 pub fn csrf_field(token: &str) -> String {
     format!("<input type=\"hidden\" name=\"csrf\" value=\"{}\">", esc(token))
 }
@@ -454,9 +459,10 @@ pub fn sheet(id: &str, title: &str, text: &str, form_html: &str) -> String {
     format!(
         "<div class=\"sheet\" id=\"sheet-{id}\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"sheet-{id}-t\">\
 <a class=\"sheet-bg\" href=\"#close\" tabindex=\"-1\" aria-label=\"Cancel\"></a><div class=\"sheet-card\">\
-<h2 id=\"sheet-{id}-t\">{}</h2><p>{}</p><div class=\"sheet-acts\">{form_html}<a class=\"btn\" href=\"#close\">Cancel</a></div></div></div>",
+<h2 id=\"sheet-{id}-t\">{}</h2>{}<div class=\"sheet-acts\">{form_html}<a class=\"btn\" href=\"#close\">{}</a></div></div></div>",
         esc(title),
-        esc(text),
+        if text.is_empty() { String::new() } else { format!("<p>{}</p>", esc(text)) },
+        if form_html.contains("<form") { "Cancel" } else { "Close" },
         id = esc(id)
     )
 }

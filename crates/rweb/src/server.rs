@@ -190,6 +190,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/logout", post(logout))
         .route("/theme", post(theme))
         .route("/api/live", get(api_live))
+        .route("/api/change", get(api_change))
         .route("/more", get(more))
         .route("/ui", get(components))
         .route("/ui/demo", post(components_demo))
@@ -268,6 +269,10 @@ async fn guard_headers(State(app): S, req: axum::extract::Request, next: Next) -
     set(h, header::X_FRAME_OPTIONS, "DENY");
     set(h, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(h, header::REFERRER_POLICY, "no-referrer");
+    // each request comes over a connection of its own: after a firewall change, a page that loads
+    // and a Confirm that arrives mean that new connections still get in (one opened before the
+    // change would get through anyway)
+    set(h, header::CONNECTION, "close");
     if !h.contains_key(header::CACHE_CONTROL) {
         set(h, header::CACHE_CONTROL, "no-store");
     }
@@ -351,15 +356,20 @@ struct Opts<'a> {
 /// admin's theme.
 fn render(app: &App, headers: &HeaderMap, csrf: Option<&str>, o: Opts, body: &str) -> Response {
     let host = app.host();
-    let alert = pages::alert_banner(&status::load(&app.cfg.status.alertd), now_unix());
+    let now = now_unix();
+    let alert = pages::alert_banner(&status::load(&app.cfg.status.alertd), now);
+    let path = o.path.unwrap_or(if o.active.is_empty() { "/" } else { o.active });
+    // on every page: a firewall change that waits for its Confirm must not be missed
+    let hold = csrf.and_then(|t| pages::firewall_pending(&pending::results(&app.state_dir, 30), now).map(|r| pages::confirm_bar(t, r, now, path))).unwrap_or_default();
     let chrome = Chrome {
         host: &host,
         alert: alert.as_deref(),
         theme: theme_of(headers),
         toast: o.toast,
         live: o.live,
-        path: o.path.unwrap_or(if o.active.is_empty() { "/" } else { o.active }),
+        path,
         title_extra: "",
+        hold: &hold,
         refresh: o.refresh,
     };
     (o.code.unwrap_or(StatusCode::OK), [(header::CONTENT_TYPE, "text/html; charset=utf-8")], layout(&chrome, o.title, o.active, csrf, body)).into_response()
@@ -426,7 +436,8 @@ async fn login(State(app): S, ConnectInfo(peer): ConnectInfo<SocketAddr>, header
     let (token, _) = st.sessions.create(Instant::now());
     eprintln!("rweb: login from {ip}");
     let cookie = format!("{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/");
-    ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
+    // back to the page the script remembered; without it the Overview
+    ([(header::SET_COOKIE, cookie)], Redirect::to(safe_next(field(&form, "next")))).into_response()
 }
 
 async fn logout(State(app): S, headers: HeaderMap, Form(form): F) -> Response {
@@ -489,6 +500,18 @@ async fn api_live(State(app): S, headers: HeaderMap) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], pages::live_json(&app.snapshot())).into_response()
 }
 
+/// How a queued change went, for the script that keeps the page where it is (GET, the session
+/// cookie; changes nothing, and like /api/live it is not activity).
+async fn api_change(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
+    let ok = cookie_value(&headers, COOKIE).and_then(|t| app.lock().sessions.check(t, Instant::now())).is_some();
+    let (code, body) = match q.get("id") {
+        _ if app.passwd_hash.is_none() || !ok => (StatusCode::UNAUTHORIZED, "{\"error\":\"log in\"}".to_string()),
+        Some(id) if pending::valid_id(id) => (StatusCode::OK, pages::change_json(pending::result(&app.state_dir, id).as_ref(), now_unix())),
+        _ => (StatusCode::BAD_REQUEST, "{\"error\":\"id\"}".to_string()),
+    };
+    (code, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+}
+
 async fn more(State(app): S, headers: HeaderMap) -> Response {
     let csrf = auth_or_return!(app, headers);
     page(&app, &headers, StatusCode::OK, "More", "/more", Some(&csrf), &pages::more(&csrf, theme_of(&headers)))
@@ -533,32 +556,52 @@ fn code_for(err: Option<&str>) -> StatusCode {
 }
 
 fn wifi_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
+    wifi_view(app, h, csrf, err, None)
+}
+
+fn wifi_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let body = pages::wifi(app.doc(Target::Ap).as_ref(), &app.cfg.keys, &app.snapshot(), csrf, err);
-    page(app, h, code_for(err), "Wi-Fi", "/wifi", Some(csrf), &body)
+    render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "Wi-Fi", active: "/wifi", toast, ..Default::default() }, &body)
 }
 
 fn network_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
+    network_view(app, h, csrf, err, None)
+}
+
+fn network_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let wan = app.doc_state(Target::Wand);
     let body = pages::network(wan.as_ref().map_err(Option::as_deref), app.doc(Target::Routerd).as_ref(), &app.cfg.keys, &app.snapshot(), csrf, err);
-    page(app, h, code_for(err), "Network", "/network", Some(csrf), &body)
+    render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "Network", active: "/network", toast, ..Default::default() }, &body)
 }
 
 fn firewall_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
+    firewall_view(app, h, csrf, err, None)
+}
+
+fn firewall_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let now = now_unix();
     let results = pending::results(&app.state_dir, 30);
-    let body = pages::firewall_with(app.doc(Target::Firewall).as_ref(), csrf, err, pages::firewall_pending(&results, now), pages::firewall_lapsed(&results, now), now);
-    page(app, h, code_for(err), "Firewall", "/firewall", Some(csrf), &body)
+    let body = pages::firewall(app.doc(Target::Firewall).as_ref(), csrf, err, pages::firewall_lapsed(&results, now));
+    render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "Firewall", active: "/firewall", toast, ..Default::default() }, &body)
 }
 
 fn dns_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
+    dns_view(app, h, csrf, err, None)
+}
+
+fn dns_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let body = pages::dns(app.doc(Target::Routerd).as_ref(), &app.cfg.keys, &app.snapshot(), csrf, err);
-    page(app, h, code_for(err), "DNS blocking", "/dns", Some(csrf), &body)
+    render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "DNS blocking", active: "/dns", toast, ..Default::default() }, &body)
 }
 
 fn system_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Response {
+    system_view(app, h, csrf, err, None)
+}
+
+fn system_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let mut body = pages::system(&app.snapshot(), csrf, err);
     body.push_str(&crate::syspages::reboot_card(sys::reboot_now(app).as_ref(), csrf));
-    page(app, h, code_for(err), "System", "/system", Some(csrf), &body)
+    render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "System", active: "/system", toast, ..Default::default() }, &body)
 }
 
 fn telegram_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
@@ -575,30 +618,30 @@ fn telegram_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Res
     telegram_view(app, h, csrf, err, None)
 }
 
-async fn wifi(State(app): S, headers: HeaderMap) -> Response {
+async fn wifi(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    wifi_page(&app, &headers, &csrf, None)
+    wifi_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some(QUEUED))
 }
-async fn network(State(app): S, headers: HeaderMap) -> Response {
+async fn network(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    network_page(&app, &headers, &csrf, None)
+    network_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some(QUEUED))
 }
-async fn firewall(State(app): S, headers: HeaderMap) -> Response {
+async fn firewall(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    firewall_page(&app, &headers, &csrf, None)
+    firewall_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some(QUEUED))
 }
-async fn dns(State(app): S, headers: HeaderMap) -> Response {
+async fn dns(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    dns_page(&app, &headers, &csrf, None)
+    dns_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some(QUEUED))
 }
-async fn system(State(app): S, headers: HeaderMap) -> Response {
+async fn system(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    system_page(&app, &headers, &csrf, None)
+    system_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some(QUEUED))
 }
 async fn telegram_get(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
     let toast = if q.contains_key("queued") {
-        Some("Change queued. It is applied within a few seconds (botd or alertd restarts); see Changes for the result.")
+        Some("Change queued. It is applied within a few seconds; see Changes for the result.")
     } else if q.contains_key("ignored") {
         Some("Request hidden. It shows again if that chat asks again.")
     } else {
@@ -622,20 +665,16 @@ fn enqueue(app: &App, summary: String, request: Request) -> Result<String, Strin
     enqueue_id(app, pending::new_id(now_unix()), summary, request)
 }
 
+/// Back to the page a change was made on, with the change's id: the script follows it from there.
+fn back_with(back: &str, id: &str) -> Response {
+    Redirect::to(&format!("{back}{}queued={id}", if back.contains('?') { '&' } else { '?' })).into_response()
+}
+
 fn queue_to(app: &App, summary: String, request: Request, back: &str) -> Result<Response, String> {
-    enqueue(app, summary, request)?;
-    Ok(Redirect::to(back).into_response())
+    enqueue(app, summary, request).map(|id| back_with(back, &id))
 }
 
-fn queue(app: &App, summary: String, request: Request) -> Result<Response, String> {
-    queue_to(app, summary, request, "/changes?queued=1")
-}
-
-/// Edit the current file of `t` and queue it.
-fn queue_edit(app: &App, t: Target, summary: String, f: impl FnOnce(&mut DocumentMut) -> Result<(), String>) -> Result<Response, String> {
-    queue_edit_to(app, t, summary, "/changes?queued=1", f)
-}
-
+/// Edit the current file of `t` and queue it; `back`: the page to return to.
 fn queue_edit_to(app: &App, t: Target, summary: String, back: &str, f: impl FnOnce(&mut DocumentMut) -> Result<(), String>) -> Result<Response, String> {
     let path = app.file(t);
     let text = std::fs::read_to_string(path).map_err(|e| format!("{} is not readable: {e}", path.display()))?;
@@ -673,7 +712,7 @@ macro_rules! post_handler {
 post_handler!(wifi_ssid, wifi_page, |app, form| {
     let ssid = edit::ssid(field(form, "ssid"))?;
     let key = app.cfg.keys.ap_ssid.clone();
-    queue_edit(app, Target::Ap, format!("Wi-Fi name set to {ssid}"), |d| edit::set_value(d, &key, Value::from(ssid.as_str())))
+    queue_edit_to(app, Target::Ap, format!("Wi-Fi name set to {ssid}"), "/wifi", |d| edit::set_value(d, &key, Value::from(ssid.as_str())))
 });
 
 fn psk_pair(form: &HashMap<String, String>) -> Result<String, String> {
@@ -686,12 +725,12 @@ fn psk_pair(form: &HashMap<String, String>) -> Result<String, String> {
 
 post_handler!(wifi_password, wifi_page, |app, form| {
     let psk = psk_pair(form)?;
-    queue(app, "Wi-Fi password changed".into(), Request::Psk { which: PskWhich::Lan, psk })
+    queue_to(app, "Wi-Fi password changed".into(), Request::Psk { which: PskWhich::Lan, psk }, "/wifi")
 });
 
 post_handler!(wifi_guest_password, wifi_page, |app, form| {
     let psk = psk_pair(form)?;
-    queue(app, "Guest Wi-Fi password changed".into(), Request::Psk { which: PskWhich::Guest, psk })
+    queue_to(app, "Guest Wi-Fi password changed".into(), Request::Psk { which: PskWhich::Guest, psk }, "/wifi")
 });
 
 post_handler!(wifi_guest, wifi_page, |app, form| {
@@ -701,7 +740,7 @@ post_handler!(wifi_guest, wifi_page, |app, form| {
     let k = app.cfg.keys.clone();
     let summary = format!("Guest Wi-Fi {}", if on { "on" } else { "off" });
     let now = now_unix() as i64;
-    queue_edit(app, Target::Ap, summary, |d| {
+    queue_edit_to(app, Target::Ap, summary, "/wifi", |d| {
         edit::set_value(d, &k.guest_enabled, Value::from(on))?;
         if let Some(s) = &ssid {
             edit::set_value(d, &k.guest_ssid, Value::from(s.as_str()))?;
@@ -725,13 +764,13 @@ post_handler!(wan_move, network_page, |app, form| {
         "down" => false,
         _ => return Err("bad direction".into()),
     };
-    queue_edit(app, Target::Wand, format!("Uplink {name} moved {}", if up { "up" } else { "down" }), |d| edit::move_named(d, "wan", &name, up))
+    queue_edit_to(app, Target::Wand, format!("Uplink {name} moved {}", if up { "up" } else { "down" }), "/network", |d| edit::move_named(d, "wan", &name, up))
 });
 
 post_handler!(wan_enable, network_page, |app, form| {
     let name = edit::entry_name(field(form, "name"))?;
     let on = field(form, "enabled") == "1";
-    queue_edit(app, Target::Wand, format!("Uplink {name} {}", if on { "enabled" } else { "disabled" }), |d| {
+    queue_edit_to(app, Target::Wand, format!("Uplink {name} {}", if on { "enabled" } else { "disabled" }), "/network", |d| {
         edit::set_named_field(d, "wan", &name, "enabled", Value::from(on))
     })
 });
@@ -742,12 +781,12 @@ post_handler!(network_dns, network_page, |app, form| {
         edit::Upstreams::ResolvConf => (Value::from("resolv.conf"), "DNS servers: follow the uplink".to_string()),
         edit::Upstreams::List(l) => (edit::str_array(&l), format!("DNS servers set to {}", l.join(", "))),
     };
-    queue_edit(app, Target::Routerd, summary, |d| edit::set_value(d, &key, v))
+    queue_edit_to(app, Target::Routerd, summary, "/network", |d| edit::set_value(d, &key, v))
 });
 
 post_handler!(firewall_ssh, firewall_page, |app, form| {
     let on = field(form, "enabled") == "1";
-    queue_edit(app, Target::Firewall, format!("Firewall: SSH from WAN {}", if on { "allowed" } else { "blocked" }), |d| {
+    queue_edit_to(app, Target::Firewall, format!("Firewall: SSH from WAN {}", if on { "allowed" } else { "blocked" }), "/firewall", |d| {
         edit::remove_named(d, "rule", guard::SSH_RULE);
         if on {
             let mut t = Table::new();
@@ -774,7 +813,7 @@ post_handler!(forward_add, firewall_page, |app, form| {
     let (net, prefix) = guard::lan_subnet(&table)?;
     let ip = edit::ipv4_in(field(form, "dest_ip"), net, prefix)?;
     let proto = proto.to_string();
-    queue_edit(app, Target::Firewall, format!("Port forward {name} added ({sport} -> {ip}:{dport})"), |d| {
+    queue_edit_to(app, Target::Firewall, format!("Port forward {name} added ({sport} -> {ip}:{dport})"), "/firewall", |d| {
         if edit::array_of_tables(d, "redirect").iter().any(|t| edit::table_name(t) == Some(name.as_str())) {
             return Err(format!("a port forward called {name} already exists"));
         }
@@ -792,7 +831,7 @@ post_handler!(forward_add, firewall_page, |app, form| {
 
 post_handler!(forward_del, firewall_page, |app, form| {
     let name = edit::entry_name(field(form, "name"))?;
-    queue_edit(app, Target::Firewall, format!("Port forward {name} removed"), |d| {
+    queue_edit_to(app, Target::Firewall, format!("Port forward {name} removed"), "/firewall", |d| {
         if edit::remove_named(d, "redirect", &name) == 0 {
             return Err(format!("no port forward called {name}"));
         }
@@ -801,8 +840,12 @@ post_handler!(forward_del, firewall_page, |app, form| {
 });
 
 post_handler!(firewall_confirm, firewall_page, |app, form| {
-    let _ = form;
-    queue(app, "Confirm firewall change".into(), Request::FirewallConfirm)
+    // back to the page the bar was on
+    let back = match field(form, "back") {
+        "" => "/firewall",
+        b => safe_next(b),
+    };
+    queue_to(app, "Confirm firewall change".into(), Request::FirewallConfirm, back)
 });
 
 post_handler!(firewall_reapply, firewall_page, |app, form| {
@@ -810,13 +853,13 @@ post_handler!(firewall_reapply, firewall_page, |app, form| {
     if !app.file(Target::Firewall).exists() {
         return Err("rfw is not installed".into());
     }
-    queue(app, "Firewall applied again".into(), Request::FirewallReapply)
+    queue_to(app, "Firewall applied again".into(), Request::FirewallReapply, "/firewall")
 });
 
 post_handler!(dns_adblock, dns_page, |app, form| {
     let (lan, guest) = (field(form, "lan") == "1", field(form, "guest") == "1");
     let k = app.cfg.keys.clone();
-    queue_edit(app, Target::Routerd, format!("DNS blocking: main {}, guest {}", on_off(lan), on_off(guest)), |d| {
+    queue_edit_to(app, Target::Routerd, format!("DNS blocking: main {}, guest {}", on_off(lan), on_off(guest)), "/dns", |d| {
         // routerd: enabled = any LAN filtered; lans = the filtered LANs
         edit::set_value(d, &k.adblock_enabled, Value::from(lan || guest))?;
         if lan || guest {
@@ -836,7 +879,7 @@ post_handler!(dns_lists, dns_page, |app, form| {
     let deny = edit::domain_list(field(form, "deny"))?;
     let k = app.cfg.keys.clone();
     let summary = format!("DNS lists: {} allowed, {} blocked", allow.len(), deny.len());
-    queue_edit(app, Target::Routerd, summary, |d| {
+    queue_edit_to(app, Target::Routerd, summary, "/dns", |d| {
         edit::set_value(d, &k.adblock_allow, edit::str_array(&allow))?;
         edit::set_value(d, &k.adblock_deny, edit::str_array(&deny))
     })
@@ -851,14 +894,14 @@ post_handler!(reboot, system_page, |app, form| {
     if field(form, "confirm") != "yes" {
         return Err("confirm the reboot first".into());
     }
-    queue(app, "Reboot".into(), Request::Reboot { boot_id: boot_id() })
+    queue_to(app, "Reboot".into(), Request::Reboot { boot_id: boot_id() }, "/system")
 });
 
 post_handler!(poweroff, system_page, |app, form| {
     if field(form, "confirm") != "shut down" {
         return Err("type \"shut down\" to confirm".into());
     }
-    queue(app, "Shut down".into(), Request::PowerOff { boot_id: boot_id() })
+    queue_to(app, "Shut down".into(), Request::PowerOff { boot_id: boot_id() }, "/system")
 });
 
 // ---- Telegram access: queued for `rweb apply`, which edits botd.toml / alertd.toml itself
@@ -876,7 +919,7 @@ fn queue_chat(app: &App, op: ChatOp, id: i64) -> Result<Response, String> {
         ChatOp::Allow => format!("Telegram: chat {id} allowed"),
         ChatOp::Remove => format!("Telegram: chat {id} removed"),
     };
-    queue_to(app, summary, Request::TelegramChat { op, chat_id: id }, "/telegram?queued=1")
+    queue_to(app, summary, Request::TelegramChat { op, chat_id: id }, "/telegram")
 }
 
 fn alert_chat_now(app: &App) -> Option<i64> {
@@ -915,7 +958,7 @@ post_handler!(tg_alerts, telegram_page, |app, form| {
         return Err(format!("chat {id} is not an allowed chat: allow it first"));
     }
     edit::set_alert_chat(&current(app, Target::Alertd)?, id)?;
-    queue_to(app, format!("Temperature alerts go to chat {id}"), Request::AlertChat { chat_id: id }, "/telegram?queued=1")
+    queue_to(app, format!("Temperature alerts go to chat {id}"), Request::AlertChat { chat_id: id }, "/telegram")
 });
 
 // ------------------------------------------------------------------ Wi-Fi band, SQM, UPnP
@@ -928,7 +971,7 @@ post_handler!(wifi_band, wifi_page, |app, form| {
         _ => return Err("choose 5 GHz or 2.4 GHz".into()),
     };
     let key = app.cfg.keys.ap_bands.clone();
-    queue_edit(app, Target::Ap, format!("Wi-Fi band: {band} GHz preferred"), |d| {
+    queue_edit_to(app, Target::Ap, format!("Wi-Fi band: {band} GHz preferred"), "/wifi", |d| {
         if pages::preferred_band(d, &app.cfg.keys) == band {
             return Err(format!("{band} GHz is already the preferred band"));
         }
@@ -962,7 +1005,7 @@ post_handler!(sqm_save, sqm_page, |app, form| {
         return Err("with both rates at 0 nothing would be shaped: set at least one, or switch SQM off".into());
     }
     let summary = if on { format!("SQM on: {} down, {} up", netpages::kbit_text(down as u64), netpages::kbit_text(up as u64)) } else { "SQM off".into() };
-    queue_edit_to(app, Target::Sqm, summary, "/sqm?queued=1", |d| {
+    queue_edit_to(app, Target::Sqm, summary, "/sqm", |d| {
         edit::set_value(d, "enabled", Value::from(on))?;
         edit::set_value(d, "download_kbit", Value::from(down))?;
         edit::set_value(d, "upload_kbit", Value::from(up))
@@ -975,16 +1018,15 @@ fn upnp_page(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>) -> Respons
 
 fn upnp_view(app: &App, h: &HeaderMap, csrf: &str, err: Option<&str>, toast: Option<&str>) -> Response {
     let now = now_unix();
-    let results = pending::results(&app.state_dir, 30);
     let doc = app.doc_state(Target::Upnp);
     let fw = app.doc(Target::Firewall);
-    let body = netpages::upnp(doc.as_ref().map_err(Option::as_deref), fw.as_ref(), &status::load(&app.cfg.status.upnpd), pages::firewall_pending(&results, now), now, csrf, err);
+    let body = netpages::upnp(doc.as_ref().map_err(Option::as_deref), fw.as_ref(), &status::load(&app.cfg.status.upnpd), now, csrf, err);
     render(app, h, Some(csrf), Opts { code: Some(code_for(err)), title: "UPnP", active: "/upnp", toast, ..Default::default() }, &body)
 }
 
 async fn upnp_get(State(app): S, headers: HeaderMap, Query(q): Q) -> Response {
     let csrf = auth_or_return!(app, headers);
-    upnp_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some("Change queued. If the firewall changes too, confirm it here within two minutes."))
+    upnp_view(&app, &headers, &csrf, None, q.contains_key("queued").then_some("Change queued. If the firewall changes too, reload this page and confirm it within two minutes."))
 }
 
 post_handler!(upnp_switch, upnp_page, |app, form| {
@@ -998,7 +1040,7 @@ post_handler!(upnp_switch, upnp_page, |app, form| {
     if edit::get_bool(&doc, "enabled").unwrap_or(false) == on && (fw_on == on || !app.file(Target::Firewall).exists()) {
         return Err(format!("UPnP is already {}", on_off(on)));
     }
-    queue_to(app, format!("UPnP {}", on_off(on)), Request::Upnp { enabled: on }, "/upnp?queued=1")
+    queue_to(app, format!("UPnP {}", on_off(on)), Request::Upnp { enabled: on }, "/upnp")
 });
 
 // ------------------------------------------------------------------ Diagnostics
@@ -1206,7 +1248,7 @@ fn stage(app: &App, data: &[u8]) -> Result<String, String> {
     pending::ensure_dirs(&app.state_dir).map_err(|e| format!("cannot keep the upload: {e}"))?;
     let id = pending::new_id(now_unix());
     pending::write_atomic(&pending::restore_dir(&app.state_dir).join(format!("{id}.json")), data, 0o600).map_err(|e| format!("cannot keep the upload: {e}"))?;
-    let summary = format!("Backup check: {} file(s) from {}", items.len(), backup::shown(&b.host));
+    let summary = format!("Backup check: {} from {}", crate::ui::count(items.len(), "file"), backup::shown(&b.host));
     enqueue_id(app, id, summary, Request::RestoreCheck)
 }
 
@@ -1327,8 +1369,8 @@ async fn restore_apply(State(app): S, ConnectInfo(peer): ConnectInfo<SocketAddr>
         return restore_view(&app, &headers, &csrf, &id, Some(&e));
     }
     let n = rows.iter().filter(|r| r.skip.is_none() && r.diff.as_ref().is_some_and(|d| d.change != backup::Change::Unchanged)).count();
-    match enqueue(&app, format!("Restore of the backup from {} ({n} file(s))", backup::shown(&b.host)), Request::Restore { staged: id.clone(), password: field(&form, "password").to_string() }) {
-        Ok(_) => Redirect::to("/changes?queued=1").into_response(),
+    match enqueue(&app, format!("Restore of the backup from {} ({})", backup::shown(&b.host), crate::ui::count(n, "file")), Request::Restore { staged: id.clone(), password: field(&form, "password").to_string() }) {
+        Ok(id) => back_with("/changes", &id),
         Err(e) => restore_view(&app, &headers, &csrf, &id, Some(&e)),
     }
 }

@@ -114,7 +114,7 @@ fn check_all(cfg: &Config, sys: &mut dyn Sys, id: &str, planned: &[Planned]) -> 
 fn summary(planned: &[Planned], notes: &[String], checks: &[String]) -> String {
     let mut parts: Vec<String> = checks.to_vec();
     parts.extend(notes.iter().filter(|n| !n.ends_with(": unchanged")).cloned());
-    format!("{} file(s) to restore. {}", planned.len(), parts.join("; "))
+    format!("{} to restore. {}", crate::ui::count(planned.len(), "file"), parts.join("; "))
 }
 
 /// `RestoreCheck`: the checks only (this request's id is the staged bundle's).
@@ -222,7 +222,7 @@ pub fn restore(cfg: &Config, sys: &mut dyn Sys, id: &str, staged: &str, password
     let mut fx: Vec<Effect> = planned.iter().flat_map(|p| effects(cfg, p)).collect();
     fx.sort();
     fx.dedup();
-    let mut msgs = vec![format!("restored {} file(s) (previous versions: <file>.prev)", planned.len())];
+    let mut msgs = vec![format!("restored {} (previous versions: <file>.prev)", crate::ui::count(planned.len(), "file"))];
     let mut failed = Vec::new();
     for e in fx {
         let r = match &e {

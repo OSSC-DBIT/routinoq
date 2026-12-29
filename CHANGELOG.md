@@ -2,6 +2,20 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## 2026-12-29
+- Admin page: a change keeps you where you are. The page does not reload or jump to Changes or Firewall any more: it says
+  "Applying the change", then what happened, and renews its content in place; a refused value is explained next to its button and
+  what you typed stays.
+- Admin page: a firewall change that waits for its Confirm shows as a bar with the time left at the bottom of every page, and
+  Confirm leaves you on that page.
+- Admin page: every request comes over a new connection, so a Confirm really shows that the new firewall lets you in; after
+  logging in again you are back on the page you were on.
+- Admin page: the More list and the sidebar stay where they were scrolled to; "< More" leads back on a phone; tapping the tab
+  you are on goes to its top.
+- Admin page, look: devices take two lines each on a phone (everything else behind the three dots) and the table fits on a
+  desktop, connected devices first; device names instead of MAC addresses in messages; plain words instead of the names of the
+  router's programs; the technical details of a change folded away; no title shown twice on short pages.
+
 ## 2026-12-28
 - Berserk mode (admin page, Security): for one hour every device and guest gets much stricter blocking (283,000 more
   names, HaGeZi's lists) and no way around the router's DNS: other DNS servers, Private DNS and the well-known

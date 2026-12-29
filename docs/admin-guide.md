@@ -45,9 +45,10 @@ flowchart LR
 
 ## How saving works
 
-Every **Save** queues a change; the router applies it within a few seconds and the **Changes** page shows the
-result. Changes to the firewall show a banner: **press Confirm within two minutes**, otherwise the router rolls the
-change back by itself (so a mistake cannot lock you out). The page also refuses changes that would lock out the
+Every **Save** queues a change; the router applies it within a few seconds. You stay on the page: it says "Applying the
+change", then what happened, and shows the new state by itself (the **Changes** page keeps the history). Changes to the
+firewall show a bar with the time left at the bottom of every page: **press Confirm within two minutes**, otherwise the
+router rolls the change back by itself (so a mistake cannot lock you out). The page also refuses changes that would lock out the
 device you are using (blocking yourself, binding your IP to another MAC, an allow list without you).
 
 ## Pages
@@ -55,7 +56,7 @@ device you are using (blocking yourself, binding your IP to another MAC, an allo
 | Page | What you can do |
 |---|---|
 | **Overview** | internet status, CPU temperature, clients, live traffic |
-| **Devices** | every device (name, IP, MAC, signal); **Block / Unblock** |
+| **Devices** | every device (name, IP, MAC, signal); the three dots: details, let it reach the server, **Block / Unblock** |
 | **Statistics** | traffic per device: last 10 minutes, 24 hours, 30 days |
 | **Wi-Fi** | network names and passwords, guest network on/off, **2.4 / 5 GHz switch**, channel |
 | **Wi-Fi schedule** | switch the guest network or all Wi-Fi off at set times; **guest Wi-Fi for N hours** |

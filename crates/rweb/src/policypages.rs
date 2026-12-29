@@ -3,7 +3,7 @@
 //! value escaped (host names come from DHCP clients).
 
 use crate::html::esc;
-use crate::pages::{Snapshot, confirm_card};
+use crate::pages::Snapshot;
 use crate::pending::{AccessList, ResultRec};
 use crate::policy::{self, AccessConf, ProfileConf};
 use crate::status::{Loaded, RouterdStatus};
@@ -97,9 +97,6 @@ impl Ctx<'_> {
         if let Some(e) = self.err {
             out.push_str(&error_box(e));
         }
-        if let Some(p) = self.pending {
-            out.push_str(&confirm_card(self.csrf, p, self.now.max(0) as u64));
-        }
         if let Some(l) = self.lapsed {
             out.push_str(&crate::pages::lapsed_card(self.csrf, l));
         }
@@ -152,8 +149,8 @@ pub fn access(c: &Ctx) -> String {
     let a = policy::access(fw);
     let known = c.known();
     let state = match a.enforced() {
-        Some((AccessList::Block, l)) => format!("On: the {} device(s) on the block list have no network at all", l.len()),
-        Some((AccessList::Allow, l)) => format!("On: only the {} device(s) on the allow list may use the network", l.len()),
+        Some((AccessList::Block, l)) => format!("On: no network at all for {} on the block list", ui::count(l.len(), "device")),
+        Some((AccessList::Allow, l)) => format!("On: network only for {} on the allow list", ui::count(l.len(), "device")),
         None => "Off: every device may use the network".into(),
     };
     let tag = if a.enforced().is_some() { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) };
@@ -323,7 +320,7 @@ pub fn parental(c: &Ctx) -> String {
 fn filter_label(f: &policy::DnsFilter) -> String {
     let mut parts: Vec<String> = f.categories.iter().map(|c| policy::CATEGORIES.iter().find(|(k, _)| k == c).map(|(_, l)| l.to_string()).unwrap_or_else(|| c.clone())).collect();
     if !f.block.is_empty() {
-        parts.push(format!("{} blocked site(s)", f.block.len()));
+        parts.push(ui::count(f.block.len(), "blocked site"));
     }
     if f.safesearch {
         parts.push("SafeSearch".into());
@@ -497,14 +494,14 @@ pub fn ipmac(c: &Ctx) -> String {
             "Import from current devices",
             &card(&format!(
                 "{}{}",
-                row(Some("download"), &format!("Bind {} device(s) to their current address", cand.len()), Some(&list), None),
+                row(Some("download"), &format!("Bind {} to the current address", ui::count(cand.len(), "device")), Some(&list), None),
                 ui::actions(&ui::sheet_link("ipm-import", "Import", Btn::Secondary, Some("download"), false))
             )),
             None,
         ));
         out.push_str(&ui::sheet(
             "ipm-import",
-            &format!("Bind {} device(s)?", cand.len()),
+            &format!("Bind {}?", ui::count(cand.len(), "device")),
             &format!("Each address will only work for its device: {list}."),
             &form("/ipmac/import", c.csrf, "", &ui::button("Bind them", Btn::Primary, Some("link"), false)),
         ));
@@ -567,7 +564,7 @@ pub fn server_access(c: &Ctx) -> String {
     let sv = policy::server(fw);
     let known = c.known();
     let on = sv.on();
-    let state = if on { format!("On: only the {} device(s) below reach the server", sv.allow.len()) } else { "Off: every device and guest reaches the server's open ports".into() };
+    let state = if on { format!("On: the server is open only to {} below", ui::count(sv.allow.len(), "device")) } else { "Off: every device and guest reaches the server's open ports".into() };
     let inner = format!(
         "{}{}{}",
         row_html(Some("server"), "Server access", Some(&state), &if on { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }),
@@ -647,9 +644,9 @@ pub fn berserk(c: &Ctx, secs: u64) -> String {
     let saved = policy::berserk(fw).filter(|t| *t > c.now);
     let state = match (&live, saved) {
         (Some(s), _) => format!("On until {} ({} min left), then it ends by itself. {} names blocked on top of the usual list.", policy::local_when(c.tz, s.until, c.now), (s.until - c.now + 59) / 60, s.domains),
-        (None, Some(_)) if c.pending.is_some() => "Waiting for your Confirm above".into(),
+        (None, Some(_)) if c.pending.is_some() => "Waiting for your Confirm below".into(),
         (None, Some(_)) if c.lapsed.is_some() => "Off: it was not confirmed in time. Stop now drops it for good; otherwise it comes back with the next firewall change you confirm.".into(),
-        (None, Some(_)) => "Starting: the router's DNS is loading its lists. Reload this page in a few seconds.".into(),
+        (None, Some(_)) => "Starting: the router's DNS is loading its lists, which takes a few seconds.".into(),
         (None, None) => match policy::berserk(fw) {
             Some(t) => format!("Off: the last one ended {}. It lasts {} and ends by itself.", policy::local_when(c.tz, t, c.now), lasts(secs)),
             None => format!("Off. It lasts {} and ends by itself.", lasts(secs)),
@@ -657,7 +654,9 @@ pub fn berserk(c: &Ctx, secs: u64) -> String {
     };
     let on = live.is_some();
     let mut buttons = String::new();
-    if !on {
+    // it waits for its Confirm (the bar), or for the lists
+    let starting = !on && saved.is_some() && c.lapsed.is_none();
+    if !on && !starting {
         buttons.push_str(&form("/berserk/start", c.csrf, "", &ui::button(&format!("Go Berserk for {}", lasts(secs)), Btn::Primary, Some("zap"), false)));
     }
     if saved.is_some() {
@@ -665,6 +664,10 @@ pub fn berserk(c: &Ctx, secs: u64) -> String {
     } else if !on && policy::berserk(fw).is_some() {
         // only its old end is still in the files; an older rfw or routerd (deploy rollback) refuses it
         buttons.push_str(&form("/berserk/stop", c.csrf, "", &ui::button("Clear the old end", Btn::Ghost, Some("trash-2"), false)));
+    }
+    if starting && c.pending.is_none() {
+        // the script renews the page until the lists are in
+        out.push_str("<span data-renew=\"3\" hidden></span>");
     }
     let inner = format!("{}{}", row_html(Some("zap"), "Berserk mode", Some(&state), &if on { badge("On", Tone::Solid, true) } else { badge("Off", Tone::Line, false) }), ui::actions(&buttons));
     out.push_str(&group("Everyone on the Wi-Fi", &card(&inner), Some("Starting and stopping are firewall changes: confirm them within two minutes, or they roll back.")));
@@ -679,7 +682,7 @@ pub fn berserk(c: &Ctx, secs: u64) -> String {
     out.push_str(&group("What it does", &card(&what.iter().map(|(i, l, d)| ui::row(Some(i), l, Some(d), None)).collect::<String>()), None));
     let sv = policy::server(fw);
     let (text, right) = if sv.on() {
-        (format!("Closed to everyone but the {} device(s) you listed, with or without Berserk mode", sv.allow.len()), badge("Locked", Tone::Solid, true))
+        (format!("Closed to everyone but {} you listed, with or without Berserk mode", ui::count(sv.allow.len(), "device")), badge("Locked", Tone::Solid, true))
     } else {
         ("Open to every device: Berserk mode does not change that. Switch Server access on.".into(), ui::link_button("/server-access", "Server access", Btn::Secondary, Some("server"), true))
     };
@@ -753,7 +756,7 @@ pub fn reservations(c: &Ctx) -> String {
             ui::actions(&ui::button("Reserve", Btn::Primary, Some("plus"), false))
         ),
     );
-    out.push_str(&group("Add a reservation", &add, Some("Saving restarts routerd (DHCP and DNS pause for a moment).")));
+    out.push_str(&group("Add a reservation", &add, Some("Saving restarts DHCP and DNS; they pause for a moment.")));
     out
 }
 
@@ -818,7 +821,7 @@ pub fn routes(c: &Ctx, kernel: &[KRoute]) -> String {
         .enumerate()
         .map(|(i, r)| {
             let id = format!("rt-{i}");
-            sheets.push_str(&ui::sheet(&id, &format!("Remove the route to {}?", r.dest), "routerd removes it from the kernel within seconds.", &form("/routes/remove", c.csrf, "", &format!("{}{}", ui::hidden("dest", &r.dest), ui::button("Remove", Btn::Destructive, Some("trash-2"), false)))));
+            sheets.push_str(&ui::sheet(&id, &format!("Remove the route to {}?", r.dest), "It is gone within seconds.", &form("/routes/remove", c.csrf, "", &format!("{}{}", ui::hidden("dest", &r.dest), ui::button("Remove", Btn::Destructive, Some("trash-2"), false)))));
             let st = live.iter().find(|x| x.dest == r.dest);
             let state = match st.map(|x| x.state.as_str()) {
                 Some("installed") => badge("installed", Tone::Solid, true),
@@ -831,7 +834,7 @@ pub fn routes(c: &Ctx, kernel: &[KRoute]) -> String {
         })
         .collect();
     let list = if rows.is_empty() { card(&empty("route", "No static routes", Some("Add one for a network behind another router on the LAN."))) } else { ui::table_html("", &["Network", "Gateway", "Metric", "State", ""], &rows, true) };
-    out.push_str(&group(&format!("Static routes ({})", rs.len()), &list, Some("routerd installs them (protocol 82) and puts them back when the LAN address is recreated (a Wi-Fi restart).")));
+    out.push_str(&group(&format!("Static routes ({})", rs.len()), &list, Some("They come back by themselves after a Wi-Fi restart.")));
     out.push_str(&sheets);
     let add = form(
         "/routes/add",
@@ -904,7 +907,7 @@ mod tests {
         let s = snap("phone");
         let c = ctx(&s, &fw, &rd, &tz, "tok", None);
         let a = access(&c);
-        assert!(a.contains("On: the 1 device(s) on the block list") && a.contains("Block list (1), in force") && a.contains("Allow list (1)") && a.contains("action=\"/access/remove\""), "{a}");
+        assert!(a.contains("On: no network at all for 1 device on the block list") && a.contains("Block list (1), in force") && a.contains("Allow list (1)") && a.contains("action=\"/access/remove\""), "{a}");
         assert!(a.contains("this device"), "the admin's own device is marked");
         let p = parental(&c);
         assert!(p.contains("href=\"/parental/profile?name=kids\"") && p.contains("No internet now: paused until 23:40") && p.contains("Filter: Adult content, SafeSearch"), "{p}");
@@ -914,7 +917,7 @@ mod tests {
         assert!(d.contains("name=\"cat_adult\" value=\"1\" checked") && d.contains("name=\"safesearch\" value=\"1\" checked") && d.contains("Resume now"), "{d}");
         assert!(profile(&c, "nobody").contains("No such profile"));
         let i = ipmac(&c);
-        assert!(i.contains("10.42.0.105") && i.contains("matches") && i.contains("Import from current devices") && i.contains("Bind 2 device(s)"), "{i}");
+        assert!(i.contains("10.42.0.105") && i.contains("matches") && i.contains("Import from current devices") && i.contains("Bind 2 devices to the current address"), "{i}");
         let z = dmz(&c);
         assert!(z.contains("On: unsolicited traffic goes to 10.42.0.106") && z.contains("n-warn") && z.contains("name=\"enabled\" value=\"1\" checked"), "{z}");
         let r = reservations(&c);

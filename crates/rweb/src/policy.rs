@@ -747,7 +747,7 @@ pub fn plan(fw: Option<&str>, rd: Option<&str>, change: &Change) -> Result<Plan,
                 aot_mut(d, &["ipmac"])?.push(t);
                 n += 1;
             }
-            format!("IP-MAC binding: {n} current device(s) bound")
+            format!("IP-MAC binding: {} bound", crate::ui::count(n, "current device"))
         }
         Change::IpMacRemove { ip } => {
             let d = f.as_mut().ok_or("no firewall")?;
@@ -824,7 +824,7 @@ pub fn plan(fw: Option<&str>, rd: Option<&str>, change: &Change) -> Result<Plan,
                 return Err(if *enabled { "server access is already on".into() } else { "server access is already off".into() });
             }
             edit::set_value_in(server_table(d)?, "enabled", Value::from(*enabled));
-            if *enabled { format!("Server access on: only the {} listed device(s) reach the server", cur.allow.len()) } else { "Server access off: every device reaches the server".into() }
+            if *enabled { format!("Server access on: only {} the server", if cur.allow.len() == 1 { "the 1 listed device reaches".to_string() } else { format!("the {} listed devices reach", cur.allow.len()) }) } else { "Server access off: every device reaches the server".into() }
         }
         Change::ServerHosts { hosts } => {
             let d = f.as_mut().ok_or("no firewall")?;

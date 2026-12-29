@@ -37,6 +37,11 @@ code{padding:.1em .4em;font:inherit;font-size:.92em;background:var(--fill);borde
 .bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;min-height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));background:var(--glass);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--hair);view-transition-name:bar}
 .bb{display:flex;align-items:center;gap:9px;min-width:0;color:var(--ink);text-decoration:none;font-weight:600;letter-spacing:-.02em}
 .bb img{width:28px;height:28px;border-radius:7px}
+/* the way back to More (or to the page above) on a phone; the sidebar does this on a desktop */
+.bk{display:inline-flex;align-items:center;gap:2px;min-height:44px;margin-left:-8px;padding-right:6px;color:var(--ink);font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.bk .i{width:22px;height:22px}
+.bk:active{opacity:.5}
+.bk+.bb{display:none}
 .bt{display:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;letter-spacing:-.02em}
 .bar-x{display:flex;align-items:center;gap:6px;margin-left:auto}
 .page{flex:1;width:100%;max-width:960px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right)) 28px max(16px,env(safe-area-inset-left))}
@@ -53,7 +58,7 @@ code{padding:.1em .4em;font:inherit;font-size:.92em;background:var(--fill);borde
 .tabs a.on .i{stroke-width:2.1}
 .tabs span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @supports (animation-timeline:scroll()){
-  .bt{display:block;animation:fade-in linear both;animation-timeline:scroll(root);animation-range:8px 56px}
+  .bt{display:block;opacity:0;animation:fade-in linear both;animation-timeline:scroll(root);animation-range:8px 56px}
   .bb{animation:fade-out linear both;animation-timeline:scroll(root);animation-range:8px 56px}
   .bar .bt{position:absolute;left:50%;transform:translateX(-50%);max-width:52%}
 }
@@ -76,7 +81,7 @@ code{padding:.1em .4em;font:inherit;font-size:.92em;background:var(--fill);borde
 @media (min-width:800px){
   body.in{display:grid;grid-template-columns:256px minmax(0,1fr)}
   .side{position:sticky;top:0;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) 12px 14px max(12px,env(safe-area-inset-left));background:var(--side);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-right:1px solid var(--hair);view-transition-name:side}
-  .tabs,.bb{display:none}
+  .tabs,.bb,.bk{display:none}
   .shell{padding-bottom:0}
   .bar{min-height:52px;padding:0 20px}
   .bar .bt{position:static;transform:none;max-width:none}
@@ -94,6 +99,10 @@ details.disc>summary{cursor:pointer;list-style:none;justify-content:flex-start}
 details.disc>summary::-webkit-details-marker{display:none}
 details.disc>summary::before{content:"+";display:inline-block;width:1em;font-weight:600}
 details.disc[open]>summary::before{content:"\2212"}
+/* a result's technical details, folded away */
+details.more>summary{display:inline-block;padding:4px 0;color:var(--muted);font-size:12.5px;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;list-style:none}
+details.more>summary::-webkit-details-marker{display:none}
+.lapsed{margin-bottom:28px}
 details.disc>summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:6px}
 .card{position:relative;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
 .card :focus-visible{outline-offset:-2px}
@@ -103,6 +112,8 @@ details.disc>summary:focus-visible{outline:2px solid var(--ink);outline-offset:2
 a.row{transition:background .15s}
 a.row:hover{background:var(--fill)}
 a.row:active{background:var(--fill2)}
+/* the row you came back from */
+a.row.was{animation:flash 1.2s var(--ease)}
 .ic{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:9px;background:var(--fill2);color:var(--ink)}
 .ic .i{width:17px;height:17px}
 .ic.solid{background:var(--ink);color:var(--on)}
@@ -196,9 +207,27 @@ label.row{cursor:pointer}
 .toast{display:flex;align-items:center;gap:10px;margin:0 0 18px;padding:12px 16px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);font-weight:500}
 .toast p{flex:1}
 .toast a{font-weight:600}
-.js .toast{position:fixed;z-index:60;left:50%;bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 14px);width:max-content;max-width:calc(100vw - 32px);margin:0;color:var(--on);background:var(--ink);box-shadow:var(--lift);transform:translateX(-50%);animation:toast-in .4s var(--ease)}
-.js .toast.out{animation:toast-out .3s var(--ease) forwards}
-@media (min-width:800px){.js .toast{bottom:28px;left:calc(50% + 128px)}}
+/* the script's status line: above the tab bar, and above the Confirm bar while that shows */
+.toasts{position:fixed;z-index:60;left:0;right:0;bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 14px);display:flex;justify-content:center;padding:0 16px;pointer-events:none}
+.toasts .toast{max-width:min(100%,520px);margin:0;color:var(--on);background:var(--ink);box-shadow:var(--lift);pointer-events:auto;animation:toast-in .35s var(--ease)}
+.toasts .toast.same{animation:none}
+.toasts .toast.out{animation:toast-out .3s var(--ease) forwards}
+.toasts .toast[data-kind=ok],.toasts .toast[data-kind=stay],.toasts .toast[data-kind=err]{cursor:pointer}
+.spin{flex:none;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+/* a firewall change that waits for its Confirm: on every page, above the tab bar */
+.hold{position:fixed;z-index:40;left:16px;right:16px;bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 10px);display:flex;align-items:center;gap:12px;max-width:560px;margin:0 auto;padding:12px 12px 12px 14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--lift);animation:rise .35s var(--ease)}
+.hold.same{animation:none}
+.hold .rl{flex:1;min-width:0}
+.hold .rl b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.hold .btn{flex:none}
+body:has(.hold) .shell{padding-bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 112px)}
+body:has(.hold) .toasts{bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 118px)}
+@media (min-width:800px){
+  .toasts{left:256px;bottom:28px}
+  .hold{left:276px;right:20px;bottom:24px}
+  body:has(.hold) .shell{padding-bottom:110px}
+  body:has(.hold) .toasts{bottom:118px}
+}
 .empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:34px 20px;text-align:center}
 .ei{display:grid;place-items:center;width:54px;height:54px;margin-bottom:6px;border-radius:50%;background:var(--fill)}
 .ei .i{width:26px;height:26px;color:var(--muted)}
@@ -210,6 +239,7 @@ label.row{cursor:pointer}
 /* ---- tiles, meters, the hero ---------------------------------------------------------------- */
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 28px}
 @media (min-width:720px) and (max-width:799px),(min-width:1056px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.tiles.t2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tile{position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;padding:14px 16px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
 .tl{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase}
 .tl .i{width:15px;height:15px}
@@ -227,11 +257,24 @@ label.row{cursor:pointer}
 .hero .tile{background:var(--fill);box-shadow:none}
 .hero .tile.hot{background:var(--ink)}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:560px){.quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 .stackc{display:grid;gap:12px}
 .dev{display:inline-flex;align-items:center;gap:8px;font-weight:600}
 .dev .i{width:18px;height:18px;color:var(--muted)}
 .dev-m{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
 .dev-m .btn-ic{flex:none;margin:-8px 0}
+.dev-m>span{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.dev-m .badge{margin:0}
+#devices th,#devices td{padding-left:11px;padding-right:11px}
+#devices th:first-child,#devices td:first-child{padding-left:16px}
+#devices .cv{display:grid;justify-items:start;gap:3px;font-size:11.5px;color:var(--muted)}
+@media (min-width:641px) and (max-width:1180px){#devices th:nth-child(n+6),#devices td:nth-child(n+6){display:none}}
+.two{display:grid;line-height:1.4}
+.two small{color:var(--muted);font-size:11.5px}
+.facts{display:grid;gap:6px;margin:6px 0 12px;font-size:13.5px}
+.facts div{display:flex;justify-content:space-between;gap:16px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .hero-top .badge{height:24px}
 .orb{position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;margin-left:auto;border-radius:50%;background:var(--ink);color:var(--on)}
 .orb::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:1.5px solid var(--ink);opacity:.25;animation:halo 2.8s var(--ease) infinite}
@@ -246,7 +289,7 @@ progress.pbar::-moz-progress-bar{background:var(--ink);border-radius:999px}
 .tile.hot progress.pbar,.tile.hot progress.pbar::-webkit-progress-bar{background:rgba(128,128,128,.45)}
 .tile.hot progress.pbar::-webkit-progress-value{background:var(--on)}
 .tile.hot progress.pbar::-moz-progress-bar{background:var(--on)}
-.meter{display:grid;gap:7px;width:min(240px,44vw)}
+.meter{display:grid;gap:7px;width:min(150px,22vw)}
 .meter small{color:var(--muted);font-size:12px;text-align:right}
 .ring{position:relative;display:inline-grid;place-items:center;flex:none;width:58px;height:58px}
 .ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
@@ -299,6 +342,14 @@ td .badge{margin-right:6px}
   .stack td:first-child::before{content:none}
   .stack td.acts-c{justify-content:flex-end;padding-top:8px}
   .stack td.acts-c::before{content:none}
+  /* devices: two short lines each; the three dots show the rest */
+  #devices tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:13px 16px 13px 42px}
+  #devices td{display:block;padding:0;font-size:12.5px;color:var(--muted)}
+  #devices td::before,#devices td:nth-child(n+5),#devices .two small{display:none}
+  #devices td:first-child{flex:0 0 calc(100% + 26px);margin-left:-26px;color:var(--ink);font-size:14.5px}
+  #devices td .badge{margin-right:0}
+  #devices .cv{display:inline-flex;align-items:center;gap:8px;font-size:12.5px}
+  #devices td:nth-child(3) .badge:not(.b-line){display:none}
 }
 
 /* ---- radio rows, file field, program output, a bar for "running" ------------------------------ */
@@ -350,8 +401,8 @@ body.gate{display:flex;flex-direction:column;align-items:center;min-height:100vh
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes halo{0%{transform:scale(.9);opacity:.35}70%,100%{transform:scale(1.35);opacity:0}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}
-@keyframes toast-in{from{transform:translate(-50%,16px);opacity:0}}
-@keyframes toast-out{to{transform:translate(-50%,16px);opacity:0}}
+@keyframes toast-in{from{transform:translateY(16px);opacity:0}}
+@keyframes toast-out{to{transform:translateY(16px);opacity:0}}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:-100% 0}}
 @keyframes flash{from{background:var(--fill3)}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}

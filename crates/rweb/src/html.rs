@@ -258,6 +258,8 @@ pub struct Chrome<'a> {
     pub path: &'a str,
     /// Trusted markup at the right of the large title (a badge, a button).
     pub title_extra: &'a str,
+    /// Trusted markup of the bar at the bottom (a firewall change waiting for Confirm).
+    pub hold: &'a str,
     /// Reload the page after this many seconds (a diagnostic or a check still running): a
     /// `<noscript>` meta refresh without the script, `data-reload` for the script.
     pub refresh: Option<u32>,
@@ -310,6 +312,16 @@ fn tabbar(active: &str) -> String {
     o
 }
 
+/// Where a phone's back link goes: from a page behind another one (a profile, a restore) to that
+/// one, from a page of the More list to the list. None on the tabs themselves.
+fn back_link(path: &str, active: &str) -> Option<(&'static str, &'static str)> {
+    let n = NAV.iter().find(|n| n.href == active)?;
+    if path.split('?').next() != Some(active) {
+        return Some((n.href, n.label));
+    }
+    (!n.tab).then_some(("/more", "More"))
+}
+
 /// The page's sprite: a hidden <svg> with a <symbol> for each icon the markup references.
 pub fn sprite(markup: &str) -> String {
     let mut used: Vec<&str> = Vec::new();
@@ -351,8 +363,11 @@ pub fn layout(c: &Chrome, title: &str, active: &str, csrf: Option<&str>, body: &
     let foot = format!("<footer class=\"foot\"><p>{FOOTER}</p><p class=\"club\">{CLUB}</p></footer>");
     let inner = match csrf {
         Some(token) => {
+            let back = back_link(c.path, active)
+                .map(|(href, label)| format!("<a class=\"bk\" href=\"{href}\">{}<span>{}</span></a>", icon("chevron-left"), esc(label)))
+                .unwrap_or_default();
             let bar = format!(
-                "<header class=\"bar\"><a class=\"bb\" href=\"/\"><img src=\"/logo.png?v={v}\" width=\"28\" height=\"28\" alt=\"\"><span>{BRAND}</span></a>\
+                "<header class=\"bar\">{back}<a class=\"bb\" href=\"/\"><img src=\"/logo.png?v={v}\" width=\"28\" height=\"28\" alt=\"\"><span>{BRAND}</span></a>\
 <span class=\"bt\">{t}</span><div class=\"bar-x\"><form method=\"post\" action=\"/theme\" class=\"theme\">{}{}\
 <button class=\"btn btn-g btn-ic btn-sm\" name=\"theme\" value=\"{}\" data-theme-cycle aria-label=\"Appearance: {}\" title=\"Appearance\">{}</button></form></div></header>",
                 ui::csrf_field(token),
@@ -362,9 +377,10 @@ pub fn layout(c: &Chrome, title: &str, active: &str, csrf: Option<&str>, body: &
                 icon(c.theme.icon())
             );
             format!(
-                "{}<div class=\"shell\">{bar}<main id=\"main\" class=\"page\">{alert}{toast}<div class=\"head\"><h1 class=\"title\">{t}</h1>{}</div>\n{body}\n</main>{foot}</div>{}",
+                "{}<div class=\"shell\">{bar}<main id=\"main\" class=\"page\">{alert}{toast}<div class=\"head\"><h1 class=\"title\">{t}</h1>{}</div>\n{body}\n</main>{foot}</div>{}{}",
                 sidebar(c, active, token, &host),
                 c.title_extra,
+                c.hold,
                 tabbar(active)
             )
         }
@@ -388,7 +404,8 @@ pub fn layout(c: &Chrome, title: &str, active: &str, csrf: Option<&str>, body: &
         Theme::Light => "<meta name=\"theme-color\" content=\"#f5f5f7\">".into(),
         Theme::Dark => "<meta name=\"theme-color\" content=\"#000000\">".into(),
     };
-    let sprite = sprite(&inner);
+    // the script's own status lines need the last two on every page
+    let sprite = sprite(&format!("{inner}{}{}", icon("circle-check"), icon("circle-alert")));
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\"{theme}><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
@@ -396,7 +413,7 @@ pub fn layout(c: &Chrome, title: &str, active: &str, csrf: Option<&str>, body: &
 <title>{t} · {BRAND}</title><link rel=\"icon\" type=\"image/png\" href=\"/favicon.png?v={v}\">\
 <link rel=\"apple-touch-icon\" href=\"/logo.png?v={v}\">\
 <link rel=\"preload\" href=\"/font/geist-mono.woff2?v={FONT_V}\" as=\"font\" type=\"font/woff2\" crossorigin>\
-<link rel=\"stylesheet\" href=\"/style.css?v={v}\"><script src=\"/app.js?v={v}\" defer></script>{}</head>\
+<link rel=\"stylesheet\" href=\"/style.css?v={v}\"><script src=\"/app.js?v={v}\" defer blocking=\"render\"></script>{}</head>\
 <body class=\"{}\"{}{}>{sprite}<a class=\"skip\" href=\"#main\">Skip to content</a>{inner}</body></html>\n",
         c.refresh.map(|n| format!("<noscript><meta http-equiv=\"refresh\" content=\"{n}\"></noscript>")).unwrap_or_default(),
         if csrf.is_some() { "in" } else { "gate" },
@@ -472,7 +489,7 @@ mod tests {
             assert!(p.contains("<p>Managed by Pavan Gowda S K, Mithun Gowda B.</p>"), "{p}");
             assert!(p.contains("OpenSource Students Club DBIT") && p.contains(">OSSC Router<") && p.contains("ossc"));
             assert!(p.contains(&format!("<img src=\"/logo.png?v={ASSET_V}\"")) && p.contains(&format!("href=\"/style.css?v={ASSET_V}\"")));
-            assert!(p.contains(&format!("<script src=\"/app.js?v={ASSET_V}\" defer></script>")));
+            assert!(p.contains(&format!("<script src=\"/app.js?v={ASSET_V}\" defer blocking=\"render\"></script>")));
             assert!(p.contains(&format!("href=\"/font/geist-mono.woff2?v={FONT_V}\"")));
             assert!(!p.contains("style=") && !p.contains("role=\"alert\""));
             // the only script is the external one

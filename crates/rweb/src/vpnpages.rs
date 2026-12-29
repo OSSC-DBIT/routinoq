@@ -128,7 +128,7 @@ fn manual_form(cur: Option<&Current>, csrf: &str, guest_zone: bool) -> String {
     inner.push_str(&field("Server public key", &text("peer_public_key", v(&|s| s.peer_public_key.clone()), "44 characters ending in ="), None));
     inner.push_str(&field("Endpoint", &text("endpoint", v(&|s| s.endpoint.clone()), "vpn.example.org:51820"), Some("A name is looked up again when the handshake stalls or the uplink changes.")));
     inner.push_str(&field("Allowed IPs", &text("allowed_ips", v(&|s| s.allowed_ips.join(", ")), "172.30.0.0/24, 10.77.0.0/24"), Some("The remote networks; 0.0.0.0/0 for the whole internet (full mode).")));
-    inner.push_str(&field("DNS (optional)", &text("dns", v(&|s| s.dns.join(", ")), "10.77.0.1"), Some("Shown for reference: routerd keeps answering the LAN's lookups.")));
+    inner.push_str(&field("DNS (optional)", &text("dns", v(&|s| s.dns.join(", ")), "10.77.0.1"), Some("Shown for reference: the router keeps answering your devices' lookups.")));
     let keep = s.as_ref().map_or(25, |s| s.persistent_keepalive);
     let mtu = s.as_ref().map_or(1420, |s| s.mtu);
     inner.push_str(&field("Keepalive (s)", &ui::input("number", "keepalive", &keep.to_string(), " min=\"0\" max=\"65535\" inputmode=\"numeric\""), Some("25 keeps NAT mappings open; 0 = off.")));
