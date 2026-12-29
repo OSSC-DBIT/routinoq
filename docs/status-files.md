@@ -55,6 +55,10 @@ Wi-Fi schedule (added later; only with `[[schedule]]` or `[guest] until` in ap.t
 
 ## /run/wand/state.json  (wand) — format defined in crates/wand/src/state.rs
 
+Slow, not dead (added later): a WAN with `"healthy":false` has `"late_rtt_ms":6800.0` while its pings are answered, but
+after wand's time limit: a jammed line. The number is how long the newest answer took. Absent while healthy, and when
+nothing answers at all ("no internet"). Readers: rweb's overview and rdash.
+
 IPv6 (added later; only with `[ipv6]` in wan.toml, absent otherwise): every IPv6 WAN in `wans`
 gets an `ipv6` object, and the document a top-level `ipv6` (routerd reads `ipv6.delegated`):
  "wans":[{"name":"server",...,"ipv6":{"dhcp6":"bound"|null,"addresses":["2001:db8::5/64"],

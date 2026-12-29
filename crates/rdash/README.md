@@ -53,6 +53,7 @@ there is partly real:
 | a spaceship from the left | the page was just opened or loaded again: Tux lands in the middle, and the ship flies home without him (7 s; a click skips it) |
 | "TUX LV11" and its bar | all ads blocked since the router started: level n starts at 20 (n - 1)² |
 | broken line with a red sign | no internet; Tux works on it |
+| "internet is slow" in yellow, the line stays whole | pings are answered, but too late: a jammed line |
 | Tux with a fan | the router is hot |
 | everything grey, Tux turned away | the router does not answer |
 

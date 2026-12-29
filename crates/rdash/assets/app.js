@@ -240,6 +240,7 @@ function state(kind, name, words) {
 
 const NET = {
   online: ["good", "check", "online"],
+  slow: ["slow", "alert", "internet is slow"],
   offline: ["bad", "alert", "no internet"],
   no_uplink: ["bad", "alert", "no uplink"],
   unknown: ["", "wait", "internet state unknown"],
@@ -287,7 +288,7 @@ function deviceRow(d) {
 }
 
 function show(v) {
-  state(...NET[v.net.state]);
+  state(...(NET[v.net.state] ?? NET.unknown));
   text("ping", v.net.ping_ms == null ? dash : `${num(v.net.ping_ms)} ms`);
   text("count", v.devices ? String(v.devices.length) : dash);
   text("uptime", span(v.uptime_s));

@@ -1,0 +1,28 @@
+"The internet is slow" instead of "No internet" on a jammed line, 2026-12-29 (tested on the board in namespaces, installed the same evening, 22:31 IST)
+
+Cause: wand pings every 10 s and gives up on an answer after 1.5 s. On a full line the answers do come, but late (up to 6.8 s
+measured on 2026-12-28), so the admin page and the dashboard called a jammed line "No internet".
+Now wand goes on listening for 10 s from each ping, between its rounds, and writes how long the late answers take.
+
+On the board's kernel (30 checks in wand-netns-test.sh; 11 are new), answers held back for 1.5 s with a limit of 0.5 s:
+                                                   installed wand      new wand
+  the WAN counts as down (as before)               yes                 yes
+  state.json tells slow from dead                  no                  yes: 1637 ms
+  6 s of jam, looked at 24 times                   -                   slow every time
+  then no answers at all                           -                   "slow" gone after 7.8 s, still down
+  back from a real outage                          -                   never "slow" on the way up
+  whole suite                                      25 pass, 5 fail     30 pass
+Failover and failback in the same suite: as before.
+The suite now uses pings like the board; until today its namespace refused them and it tested wand's TCP fallback.
+
+Other suites with the new programs: rweb 69, rdash 22, router 33, ipv6 55, server access 28, berserk 46, deploy-dashboard 19: all pass.
+deploy-powercut 30 (4 new, for `deploy wand`): a new wand that does not get online is replaced by the old one and started again; one that
+refuses the config changes nothing.
+Workspace: 1059 tests pass; a new one lets node parse the pages' scripts (a name used twice had silently
+removed the dashboard's whole scene while this was built).
+Looked at in a browser with a made-up router: slow, no internet, slow, online. Tux repairs the line only when it is cut.
+
+On the live router after `deploy web`, `deploy dashboard`, `deploy wand`: 14 programs and units equal the stage, the versions before are
+kept as .prev, 0 failed units, wand online 200 ms after its start with the same address, both pages answer.
+
+Not shown yet: a real jam on the real line.

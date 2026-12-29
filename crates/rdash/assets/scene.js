@@ -251,7 +251,8 @@ const Scene = (() => {
     const big = () => suit || T.form === "berserk";
 
     const mbit = () => (v?.down ?? 0) / 1e6;
-    const online = () => v?.net.state === "online";
+    const reached = x => x?.net.state === "online" || x?.net.state === "slow"; // a jammed line is not a cut one
+    const online = () => reached(v);
     const broken = () => v && (v.net.state === "offline" || v.net.state === "no_uplink");
 
     function say(text, seconds = 4) {
@@ -1894,7 +1895,7 @@ const Scene = (() => {
         blocked = b;
         if (was && live.net.state === "unknown" && was.net.state !== "unknown") drop();
         if (was && broken() && !["offline", "no_uplink"].includes(was.net.state)) { drop(); todo.length = 0; }
-        if (was && online() && was.net.state !== "online") { drop(); todo.unshift(["back"]); }
+        if (was && online() && !reached(was)) { drop(); todo.unshift(["back"]); }
         while (todo.length > 4) todo.shift();
       },
       /** The busiest minute so far (bit/s) and how to say it. */

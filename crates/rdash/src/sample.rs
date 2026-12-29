@@ -240,6 +240,7 @@ impl Sampler {
             (None, _) => "unknown",
             (_, None) => "no_uplink",
             (_, Some(w)) if w.state == "bound" && w.healthy => "online",
+            (_, Some(w)) if w.state == "bound" && w.late_rtt_ms.is_some() => "slow",
             _ => "offline",
         };
         let apd = self.apd.get(mono);
@@ -266,7 +267,7 @@ impl Sampler {
             uptime_s: self.uptime,
             net: Internet {
                 state,
-                ping_ms: active.filter(|w| w.healthy).and_then(|w| w.probe_rtt_ms),
+                ping_ms: active.and_then(|w| if w.healthy { w.probe_rtt_ms } else { w.late_rtt_ms.filter(|_| state == "slow") }),
                 via: active.and_then(|w| w.interface.as_deref()).map(|i| if i == "usb0" { "USB cable" } else { "USB Ethernet" }),
             },
             down: self.now.0.map(|v| v.round() as u64),
@@ -372,6 +373,10 @@ fn alerts(l: &Live) -> Vec<Alert> {
     let mut add = |level, text: String| v.push(Alert { level, text });
     match l.net.state {
         "offline" => add("critical", "No internet: the uplink is connected, but the internet does not answer".into()),
+        "slow" => {
+            let took = l.net.ping_ms.map(|ms| format!(": answers take {:.1} s", ms / 1000.0)).unwrap_or_default();
+            add("warning", format!("The internet is slow{took}. The line is probably busy with a big upload or download"));
+        }
         "no_uplink" => add("critical", "No internet: the router has no uplink".into()),
         "unknown" => add("warning", "The uplink service is not reporting".into()),
         _ => {}

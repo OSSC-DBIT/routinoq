@@ -168,16 +168,49 @@ fn icmp_checksum(b: &[u8]) -> u16 {
     !(acc as u16)
 }
 
-/// Is `target` reachable through `ifname`? Round-trip time on success. Uses an ICMP "ping"
+/// How long a ping may still be answered after its round is over (from sending it).
+const LATE: Duration = Duration::from_secs(10);
+
+/// A ping without an answer in time. Its socket stays open, so a late answer is still seen.
+pub struct Unanswered {
+    s: Socket,
+    seq: u16,
+    t0: Instant,
+}
+
+impl Unanswered {
+    /// The answer, if it is there now (never waits). The time is as exact as the calls are frequent.
+    pub fn late(&self) -> Option<Duration> {
+        self.s.set_nonblocking(true).ok()?;
+        let mut buf = [0u8; 256];
+        while let Ok(n) = (&self.s).read(&mut buf) {
+            if is_reply(&buf[..n], self.seq) {
+                return Some(self.t0.elapsed());
+            }
+        }
+        None
+    }
+    pub fn expired(&self) -> bool {
+        self.t0.elapsed() >= LATE
+    }
+}
+
+/// Ping sockets deliver only replies to our identifier; check type and sequence.
+fn is_reply(p: &[u8], seq: u16) -> bool {
+    p.len() >= 8 && p[0] == 0 && p[6..8] == seq.to_be_bytes()
+}
+
+/// Is `target` reachable through `ifname`? Round-trip time on success; without an answer in time the
+/// ping itself, if it was sent (a TCP connect is given up at the limit). Uses an ICMP "ping"
 /// socket (no raw-socket privilege needed when net.ipv4.ping_group_range allows it); if that is
 /// not allowed, a TCP connect to port 53 (an answer, even a refusal, proves the path).
-pub fn probe(ifname: &str, target: Ipv4Addr, timeout: Duration, seq: u16) -> io::Result<Duration> {
+pub fn probe(ifname: &str, target: Ipv4Addr, timeout: Duration, seq: u16) -> Result<Duration, Option<Unanswered>> {
     match Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::ICMPV4)) {
         Ok(s) => ping(s, ifname, target, timeout, seq),
         Err(e) if matches!(e.raw_os_error(), Some(libc::EACCES) | Some(libc::EPERM)) => {
-            tcp_probe(ifname, target, 53, timeout)
+            tcp_probe(ifname, target, 53, timeout).map_err(|_| None)
         }
-        Err(e) => Err(e),
+        Err(_) => Err(None),
     }
 }
 
@@ -187,7 +220,15 @@ fn ping(
     target: Ipv4Addr,
     timeout: Duration,
     seq: u16,
-) -> io::Result<Duration> {
+) -> Result<Duration, Option<Unanswered>> {
+    let t0 = send_ping(&s, ifname, target, seq).map_err(|_| None)?;
+    match wait_reply(&s, t0, timeout, seq) {
+        Ok(d) => Ok(d),
+        Err(e) => Err((e.kind() == io::ErrorKind::TimedOut).then_some(Unanswered { s, seq, t0 })),
+    }
+}
+
+fn send_ping(s: &Socket, ifname: &str, target: Ipv4Addr, seq: u16) -> io::Result<Instant> {
     s.bind_device(Some(ifname.as_bytes()))?;
     let mut pkt = vec![8u8, 0, 0, 0, 0, 0]; // echo request; the kernel sets the identifier
     pkt.extend_from_slice(&seq.to_be_bytes());
@@ -196,6 +237,10 @@ fn ping(
     pkt[2..4].copy_from_slice(&c.to_be_bytes());
     let t0 = Instant::now();
     s.send_to(&pkt, &SocketAddrV4::new(target, 0).into())?;
+    Ok(t0)
+}
+
+fn wait_reply(s: &Socket, t0: Instant, timeout: Duration, seq: u16) -> io::Result<Duration> {
     let mut buf = [0u8; 256];
     loop {
         let left = timeout.saturating_sub(t0.elapsed());
@@ -203,11 +248,8 @@ fn ping(
             return Err(io::Error::new(io::ErrorKind::TimedOut, "no echo reply"));
         }
         s.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
-        match (&s).read(&mut buf) {
-            // ping sockets deliver only replies to our identifier; check type and sequence
-            Ok(n) if n >= 8 && buf[0] == 0 && buf[6..8] == seq.to_be_bytes() => {
-                return Ok(t0.elapsed());
-            }
+        match (&*s).read(&mut buf) {
+            Ok(n) if is_reply(&buf[..n], seq) => return Ok(t0.elapsed()),
             Ok(_) => continue,
             Err(e)
                 if matches!(
@@ -258,6 +300,15 @@ mod tests {
         assert!(!checksum_checkable(&cmsg(SOL_PACKET, PACKET_AUXDATA, TP_STATUS_CSUM_VALID)));
         assert!(checksum_checkable(&cmsg(1, 2, TP_STATUS_CSUMNOTREADY)));
         assert!(checksum_checkable(&[0xff; 7]));
+    }
+
+    #[test]
+    fn only_the_reply_to_this_ping_counts() {
+        let r = |t: u8, seq: u16| [&[t, 0, 0, 0, 9, 9][..], &seq.to_be_bytes(), b"wand-probe"].concat();
+        assert!(is_reply(&r(0, 513), 513));
+        assert!(!is_reply(&r(0, 512), 513), "an older ping's");
+        assert!(!is_reply(&r(3, 513), 513), "destination unreachable");
+        assert!(!is_reply(&r(0, 513)[..7], 513) && !is_reply(&[], 0));
     }
 
     #[test]

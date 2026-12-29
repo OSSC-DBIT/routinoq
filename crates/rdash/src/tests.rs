@@ -288,6 +288,13 @@ fn trouble_is_said_and_old_numbers_are_dropped() {
     let t = texts(&v);
     assert_eq!(t.len(), 3, "{t:?}");
     assert!(t[0].starts_with("critical: No internet") && t[1] == "warning: The router is hot: 47.2 °C (alert above 45 °C)" && t[2].contains("kill switch"), "{t:?}");
+    // a jammed line: pings are answered, but late
+    f.put("wand.json", r#"{"active":"server","wans":[{"name":"server","interface":"usb0","state":"bound","healthy":false,"probe_rtt_ms":null,"late_rtt_ms":6800.0}]}"#);
+    tick(&mut s, 2.5);
+    let v = live(&s);
+    assert_eq!((v["net"]["state"].as_str(), v["net"]["ping_ms"].as_f64()), (Some("slow"), Some(6800.0)));
+    let t = texts(&v);
+    assert!(t[0] == "warning: The internet is slow: answers take 6.8 s. The line is probably busy with a big upload or download" && !t.iter().any(|t| t.contains("No internet")), "{t:?}");
     f.put("wand.json", r#"{"active":null,"wans":[]}"#);
     tick(&mut s, 3.0);
     assert_eq!(live(&s)["net"]["state"], "no_uplink");
@@ -420,4 +427,16 @@ fn the_unit_and_the_firewall_say_the_same() {
     let fw = std::fs::read_to_string(root.join("../../system/router/firewall-dashboard.toml")).unwrap();
     assert!(unit.contains("\nIPAddressAllow=localhost 10.55.0.1\n") && unit.contains("\nIPAddressDeny=any\n"));
     assert!(fw.contains("src_ip = \"10.55.0.1\"") && fw.contains(&format!("dest_port = {}", Config::default().listen.port())));
+}
+
+/// A slip in a script (a name used twice) takes the whole scene away, and nothing else notices. Needs
+/// node, which the CI machines have; without it there is nothing to check with.
+#[test]
+fn the_scripts_parse() {
+    for f in ["app.js", "scene.js", "knight.js"] {
+        match std::process::Command::new("node").arg("--check").arg(format!("{}/assets/{f}", env!("CARGO_MANIFEST_DIR"))).output() {
+            Ok(o) => assert!(o.status.success(), "{f}: {}", String::from_utf8_lossy(&o.stderr)),
+            Err(e) => eprintln!("skipped {f}: node: {e}"),
+        }
+    }
 }

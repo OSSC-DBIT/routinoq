@@ -34,6 +34,7 @@ h1 img{border-radius:4px}
 .fact b,time{color:var(--ink);font-weight:500}
 .state{display:inline-flex;align-items:center;gap:7px}
 .state.good{color:var(--good)}
+.state.slow{color:var(--warn)}
 .state.bad{color:#fff;background:var(--bad);border-radius:5px}
 button{border:0;font:inherit;color:var(--muted);cursor:pointer}
 button::before{content:"[ "}

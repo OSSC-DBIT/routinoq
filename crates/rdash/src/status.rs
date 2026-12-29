@@ -84,6 +84,8 @@ pub struct Wan {
     pub state: String,
     pub healthy: bool,
     pub probe_rtt_ms: Option<f64>,
+    /// While not `healthy`: pings are answered, but too late (a jammed line).
+    pub late_rtt_ms: Option<f64>,
     pub active: bool,
 }
 

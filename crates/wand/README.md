@@ -113,6 +113,12 @@ Set `WAND_DEBUG=1` for packet-level logging.
     are not allowed.
   - **Fresh leases count as healthy**, so boot is not delayed. A WAN goes down after
     `failures_down` failed rounds and comes back after `successes_up` good ones.
+  - **Slow or dead:** a ping without an answer after `timeout_ms` is lost for the health of the WAN, but wand
+    listens for its answer for 10 s from sending it, between the rounds. While late answers come, state.json has
+    `late_rtt_ms` (how long the newest took), `wand status` says SLOW and the log "slow, not dead". It is only
+    said: which WAN is active does not depend on it. After `failures_down` rounds without any answer it
+    is gone. Not with the TCP fallback. The time is read when wand looks, so with two probe targets it can be up to
+    one `timeout_ms` too long.
 - **Taking over from NetworkManager.**
   - **Same address:** wand asks for the address already on the interface first (INIT-REBOOT), so
     the address and open SSH sessions survive the switch.

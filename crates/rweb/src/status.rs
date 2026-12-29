@@ -305,6 +305,8 @@ pub struct Wan {
     pub healthy: bool,
     pub probe_failures: u32,
     pub probe_rtt_ms: Option<f64>,
+    /// While not `healthy`: pings are answered, but too late (a jammed line).
+    pub late_rtt_ms: Option<f64>,
     pub metric: Option<u32>,
     pub active: bool,
     pub ipv6: Option<WanV6>,

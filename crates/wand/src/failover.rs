@@ -4,6 +4,8 @@
 //! lowest metric (`failover.active_metric`), the others keep their configured backup metric,
 //! so failing over is a metric swap and the backups' routes stay ready.
 
+use std::time::Duration;
+
 /// Probe hysteresis. A fresh lease starts "up" (optimistic: no 20 s wait at boot); it goes down
 /// after `down_after` failures in a row and comes back after `up_after` successes in a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,34 @@ impl Health {
     }
     pub fn failures(&self) -> u32 {
         self.fails
+    }
+}
+
+/// Tells a jammed line from a dead one: pings that are answered, but after the time limit. It only
+/// describes a WAN; `Health` and the choice of the active WAN never look at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Late {
+    rtt: Option<Duration>,
+    /// Rounds in a row without any answer, late ones included.
+    silent: u32,
+}
+
+impl Late {
+    /// Record one probe round: was there an answer in time, and is the WAN up after it?
+    pub fn record(&mut self, in_time: bool, up: bool, patience: u32) {
+        self.silent = if in_time { 0 } else { self.silent.saturating_add(1) };
+        if (up && in_time) || self.silent >= patience {
+            self.rtt = None;
+        }
+    }
+    /// An answer to an earlier round came in after all, `rtt` after its ping.
+    pub fn answer(&mut self, rtt: Duration) {
+        self.rtt = Some(rtt);
+        self.silent = 0;
+    }
+    /// How long the newest late answer took, while late answers keep coming.
+    pub fn rtt(&self) -> Option<Duration> {
+        self.rtt
     }
 }
 
@@ -98,6 +128,63 @@ pub fn choose_v6_uplink(active: Option<usize>, c: &[V6Candidate], prev: Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_answers_tell_a_jammed_line_from_a_dead_one() {
+        let ms = Duration::from_millis;
+        // jammed: every round misses the limit, its answer comes later
+        let (mut h, mut l) = (Health::default(), Late::default());
+        for _ in 0..5 {
+            h.record(false, 3, 2);
+            l.record(false, h.up, 3);
+            l.answer(ms(6800));
+        }
+        assert!(!h.up);
+        assert_eq!(l.rtt(), Some(ms(6800)));
+        // the next rounds are still open: no flicker; one answer in time does not make it "dead" either
+        h.record(false, 3, 2);
+        l.record(false, h.up, 3);
+        assert_eq!(l.rtt(), Some(ms(6800)));
+        h.record(true, 3, 2);
+        l.record(true, h.up, 3);
+        assert_eq!((h.up, l.rtt()), (false, Some(ms(6800))));
+        // then nothing comes back at all: after as many silent rounds as a WAN needs to go down
+        for want in [Some(ms(6800)), Some(ms(6800)), None, None] {
+            h.record(false, 3, 2);
+            l.record(false, h.up, 3);
+            assert_eq!(l.rtt(), want);
+        }
+        // back from a real outage: never "slow" on the way up
+        for up in [false, true] {
+            h.record(true, 3, 2);
+            l.record(true, h.up, 3);
+            assert_eq!((h.up, l.rtt()), (up, None));
+        }
+        // a line that dies right after one late answer is dead, not slow, when it goes down
+        l.answer(ms(1600));
+        for _ in 0..3 {
+            h.record(false, 3, 2);
+            l.record(false, h.up, 3);
+        }
+        assert_eq!((h.up, l.rtt()), (false, None));
+        // the usual way to die: the first missed ping is still answered late. Said to be slow for one round more
+        for (n, want) in [(1, None), (2, None), (3, Some(ms(1600))), (4, None)] {
+            h = if n == 1 { Health::default() } else { h };
+            h.record(false, 3, 2);
+            l.record(false, h.up, 3);
+            if n == 1 {
+                l.answer(ms(1600));
+            }
+            assert_eq!(l.rtt().filter(|_| !h.up), want, "round {n}");
+        }
+        // up again after a jam: forgotten
+        l.answer(ms(3000));
+        for _ in 0..2 {
+            h.record(true, 3, 2);
+            l.record(true, h.up, 3);
+        }
+        assert_eq!((h.up, l.rtt()), (true, None));
+    }
 
     #[test]
     fn hysteresis_table() {

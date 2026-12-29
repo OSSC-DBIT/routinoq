@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the workers need from the main loop.
 #[derive(Default, Clone)]
@@ -25,6 +25,11 @@ pub enum WorkerEvent {
     Probe {
         wan: usize,
         rtt: Option<Duration>,
+    },
+    /// A ping of an earlier round was answered after its time limit.
+    Late {
+        wan: usize,
+        rtt: Duration,
     },
     Time {
         server: String,
@@ -54,6 +59,28 @@ fn nap(d: Duration, term: &AtomicBool) -> bool {
     !term.load(Ordering::Relaxed)
 }
 
+/// `nap` between two rounds that also hears late answers to the pings still open, so the rounds keep
+/// their pace. Each ping is reported at most once.
+fn listen(d: Duration, term: &AtomicBool, open: &mut Vec<(usize, sockets::Unanswered)>, mut late: impl FnMut(usize, Duration)) -> bool {
+    let until = Instant::now() + d;
+    loop {
+        open.retain(|(wan, p)| match p.late() {
+            Some(rtt) => {
+                late(*wan, rtt);
+                false
+            }
+            None => !p.expired(),
+        });
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return !term.load(Ordering::Relaxed);
+        }
+        if !nap(left.min(Duration::from_millis(200)), term) {
+            return false;
+        }
+    }
+}
+
 pub fn spawn_probes<E: Send + 'static>(
     cfg: Failover,
     shared: Arc<Mutex<Shared>>,
@@ -65,14 +92,20 @@ pub fn spawn_probes<E: Send + 'static>(
         .name("wand-probe".into())
         .spawn(move || {
             let mut seq: u16 = 1;
-            while nap(cfg.interval, &term) {
+            let mut open: Vec<(usize, sockets::Unanswered)> = Vec::new();
+            while listen(cfg.interval, &term, &mut open, |wan, rtt| {
+                let _ = tx.send(wrap(WorkerEvent::Late { wan, rtt }));
+            }) {
                 for (wan, ifname) in lock(&shared).probe {
                     let mut rtt = None;
                     for t in &cfg.probes {
                         seq = seq.wrapping_add(1);
-                        if let Ok(r) = sockets::probe(&ifname, *t, cfg.timeout, seq) {
-                            rtt = Some(r);
-                            break;
+                        match sockets::probe(&ifname, *t, cfg.timeout, seq) {
+                            Ok(r) => {
+                                rtt = Some(r);
+                                break;
+                            }
+                            Err(p) => open.extend(p.map(|p| (wan, p))),
                         }
                     }
                     if tx.send(wrap(WorkerEvent::Probe { wan, rtt })).is_err() {

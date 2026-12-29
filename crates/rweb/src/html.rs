@@ -481,6 +481,16 @@ mod tests {
         assert!(!layout(&c, "<script>", "/", None, "").contains("<script>"));
     }
 
+    /// A slip in the script (a name used twice) takes all of the page's behaviour away, and nothing else
+    /// notices. Needs node, which the CI machines have; without it there is nothing to check with.
+    #[test]
+    fn the_script_parses() {
+        match std::process::Command::new("node").args(["--check", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.js")]).output() {
+            Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+            Err(e) => eprintln!("skipped: node: {e}"),
+        }
+    }
+
     #[test]
     fn chrome_footer_and_assets() {
         let c = Chrome::new("ossc");

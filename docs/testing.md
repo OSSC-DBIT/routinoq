@@ -45,7 +45,7 @@ bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
 |---|---|---|
 | rfw | 20 | zones, NAT, forwards, rollback |
 | rfw-devices | 60 | access control, parental schedules, IP-MAC binding, DMZ |
-| wand | 16 | WAN DHCP, failover |
+| wand | 30 | WAN DHCP, failover, a jammed line told from a dead one, clock files |
 | router | 26 | the whole router: DHCP, DNS, guest isolation |
 | routerd-profiles | 32 | per-device DNS filtering, SafeSearch |
 | rweb | 69 | admin page and the root apply path |
@@ -57,7 +57,7 @@ bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
 | upnpd | 70 | UPnP IGD, NAT-PMP, PCP |
 | deploy-vpn | 59 | the deploy tool's VPN steps on a fake root |
 | deploy-dashboard | 19 | the deploy tool's dashboard steps on a fake root |
-| deploy-powercut | 26 | a power cut at every step of `deploy web` and `deploy rollback`: no empty file, no lost `.prev` |
+| deploy-powercut | 30 | a power cut at every step of `deploy web` and `deploy rollback`: no empty file, no lost `.prev` |
 | ddnsd | 40 | DDNS against a fake provider |
 
 Run long suites detached (`setsid nohup ...`) when working over a tunnel. Results of each run are kept in

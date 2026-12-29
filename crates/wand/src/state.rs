@@ -70,6 +70,10 @@ pub struct WanStatus {
     pub healthy: bool,
     pub probe_failures: u32,
     pub probe_rtt_ms: Option<f64>,
+    /// Only while not `healthy`: pings are answered, but after the time limit (a jammed line, not a
+    /// dead one), and this is how long the newest answer took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub late_rtt_ms: Option<f64>,
     pub metric: Option<u32>,
     pub active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,7 +133,10 @@ pub fn render(s: &Status) -> String {
         let probes = match (w.probe_rtt_ms, w.healthy) {
             (Some(r), true) => format!("probes ok ({r:.1} ms)"),
             (_, true) => "probes ok".into(),
-            (_, false) => format!("probes FAILING ({} in a row)", w.probe_failures),
+            (_, false) => match w.late_rtt_ms {
+                Some(ms) => format!("probes SLOW (answers take {:.1} s)", ms / 1000.0),
+                None => format!("probes FAILING ({} in a row)", w.probe_failures),
+            },
         };
         out.push_str(&format!(
             "{} {:<10} {:<10} {:<10} {}{}\n",
@@ -226,6 +233,7 @@ mod tests {
                     healthy: true,
                     probe_failures: 0,
                     probe_rtt_ms: Some(3.2),
+                    late_rtt_ms: None,
                     metric: Some(10),
                     active: true,
                     ipv6: None,
@@ -263,6 +271,19 @@ mod tests {
         );
         assert!(r.contains("ethernet   -          no-link"));
         assert!(r.contains("synced with 10.55.0.1 (offset -1.5 ms)"));
+    }
+
+    #[test]
+    fn a_slow_line_is_told_from_a_dead_one() {
+        let mut s = sample();
+        assert!(!serde_json::to_string(&s).unwrap().contains("late_rtt_ms"), "healthy: the document is unchanged");
+        (s.wans[0].healthy, s.wans[0].probe_failures, s.wans[0].probe_rtt_ms) = (false, 4, None);
+        assert!(render(&s).contains("probes FAILING (4 in a row)"));
+        s.wans[0].late_rtt_ms = Some(6800.0);
+        let j = serde_json::to_string(&s).unwrap();
+        assert!(j.contains("\"late_rtt_ms\":6800.0"), "{j}");
+        assert_eq!(serde_json::from_str::<Status>(&j).unwrap(), s);
+        assert!(render(&s).contains("probes SLOW (answers take 6.8 s)"));
     }
 
     #[test]

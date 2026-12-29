@@ -17,7 +17,8 @@ fi
 
 TMP=$(mktemp -d)
 PIDS=()
-cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; sleep 0.3; rm -rf "$TMP"; }
+PONG=()
+cleanup() { for p in "${PIDS[@]}" "${PONG[@]}"; do kill "$p" 2>/dev/null; done; sleep 0.3; rm -rf "$TMP"; }
 trap cleanup EXIT
 FAILS=0
 pass() { echo "PASS  $1"; }
@@ -40,7 +41,8 @@ active_dev() { ip -4 route show default | sort -t' ' -k1 | awk '{for (i=1;i<=NF;
 
 # --- topology ---------------------------------------------------------------------------------------
 ip link set lo up
-sysctl -q -w net.ipv4.ping_group_range="0 2147483647"
+# ping sockets, as on the board (only group 0 exists in this user namespace); without this wand falls back to TCP
+sysctl -q -w net.ipv4.ping_group_range="0 0"
 peer wan1; peer wan2
 ip link add usb0 type veth peer name up1;      ip link set up1 netns "$NS_wan1"
 ip link add enxtest0 type veth peer name up2;  ip link set up2 netns "$NS_wan2"
@@ -98,6 +100,44 @@ waitfor 10 "resolv.conf follows the failover (192.168.7.1)" grep -q "nameserver 
 # --- failback ---------------------------------------------------------------------------------------
 in_ns "$NS_wan1" ip addr add 1.1.1.1/32 dev lo
 waitfor 20 "failback: usb0 active again when its internet returns" sh -c "[ \"\$($(declare -f active_dev); active_dev)\" = usb0 ]"
+# --- a jammed line: both WANs' pings are answered, but after the limit (0.5 s): "slow", not "dead" ------
+late() { grep -o '"late_rtt_ms": *[0-9.]*' "$RUNTIME_DIRECTORY/state.json"; }
+unhealthy() { grep -q '"healthy": *false' "$RUNTIME_DIRECTORY/state.json"; }
+late > /dev/null && fail "late_rtt_ms on a healthy line" || pass "healthy line: no late_rtt_ms in state.json"
+cat > "$TMP/latepong.py" <<'PY'
+import heapq, select, socket, struct, sys, time
+delay, q = float(sys.argv[1]), []
+s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+def csum(b):
+    n = sum(struct.unpack("!%dH" % (len(b) // 2), b)); n = (n >> 16) + (n & 0xffff); return ~(n + (n >> 16)) & 0xffff
+while True:
+    if select.select([s], [], [], max(0, q[0][0] - time.time()) if q else None)[0]:
+        p, a = s.recvfrom(2048); p = p[(p[0] & 15) * 4:]
+        if p[0] == 8: heapq.heappush(q, (time.time() + delay, a[0], p[4:]))
+    while q and q[0][0] <= time.time():
+        _, a, rest = heapq.heappop(q); rest += b"\0" * (len(rest) % 2)
+        s.sendto(struct.pack("!BBH", 0, 0, csum(b"\0\0\0\0" + rest)) + rest, (a, 0))
+PY
+for n in "$NS_wan1" "$NS_wan2"; do
+  in_ns "$n" sysctl -q -w net.ipv4.icmp_echo_ignore_all=1
+  { exec nsenter --target "$n" --net python3 "$TMP/latepong.py" 1.5; } & PONG+=("$!")
+done
+waitfor 20 "jammed: usb0 counts as down, as before"        unhealthy
+waitfor 10 "jammed: state.json says how late the answers are" late
+sleep 1; ms=$(late | head -1 | grep -o '[0-9.]*$'); ms=${ms%.*}
+[ "${ms:-0}" -ge 1400 ] && [ "${ms:-0}" -le 1900 ] && pass "the late answers' time is right ($ms ms, sent after 1500)" || fail "late_rtt_ms '$ms', want about 1500"
+"$WAND" status | grep -q "probes SLOW (answers take 1\.[4-9] s)" && pass "wand status says SLOW" || fail "wand status: $("$WAND" status)"
+lost=0; for i in $(seq 24); do late > /dev/null || lost=$((lost + 1)); sleep 0.25; done
+[ "$lost" = 0 ] && pass "it stays slow for 6 s of jam (no flicker)" || fail "slow went away in $lost of 24 looks"
+grep -q "slow, not dead" "$TMP/wand.log" && pass "the log says: slow, not dead" || fail "nothing about slow in the log"
+# then nothing answers at all: that is "no internet" again
+kill "${PONG[@]}"
+waitfor 15 "no answers at all: no longer slow"             sh -c "! grep -q late_rtt_ms '$RUNTIME_DIRECTORY/state.json'"
+unhealthy && pass "and still down" || fail "healthy without any answer"
+for n in "$NS_wan1" "$NS_wan2"; do in_ns "$n" sysctl -q -w net.ipv4.icmp_echo_ignore_all=0; done
+back=0; slow=0; for i in $(seq 80); do late > /dev/null && slow=1; unhealthy || { back=1; break; }; sleep 0.25; done
+[ "$back" = 1 ] && [ "$slow" = 0 ] && pass "back from a real outage without a moment of slow" || fail "back=$back slow=$slow"
+waitfor 20 "usb0 is the active one again"                  sh -c "[ \"\$($(declare -f active_dev); active_dev)\" = usb0 ]"
 # --- link loss: unplug the USB cable (peer side down) -------------------------------------------------
 in_ns "$NS_wan1" ip link set up1 down
 waitfor 20 "usb0 link down: enx* takes over"               sh -c "[ \"\$($(declare -f active_dev); active_dev)\" = enxtest0 ]"

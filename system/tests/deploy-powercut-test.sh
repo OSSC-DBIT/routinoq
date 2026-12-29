@@ -48,7 +48,7 @@ case $me in
   systemctl)
     # the first call after the files were written: which of them exist only in memory?
     [ -e "$DT/ask" ] && { /usr/bin/rm "$DT/ask"; for f in /usr/local/bin/* /etc/systemd/system/*; do filefrag -v "$f" | grep -q delalloc && echo "$f"; done > "$DT/inmemory"; }
-    case "$*" in *WatchdogUSec*) echo 30s ;; *MainPID*) echo "$n" ;; *NRestarts*) echo 0 ;; esac; exit 0 ;;
+    case "$*" in *WatchdogUSec*) [ -e "$DT/nodog" ] && echo 0 || echo 30s ;; *MainPID*) echo "$n" ;; *NRestarts*) echo 0 ;; esac; exit 0 ;;
   *) exec "/usr/bin/$me" "$@" ;;
 esac
 EOS
@@ -147,6 +147,22 @@ run 0 routerd; rc=$?
 [ $rc != 0 ] && cmp -s "$DT/old/routerd" $B/routerd && pass "a new routerd that keeps restarting: back to the old one" || { fail "routerd: exit $rc"; tail -4 "$DT/out"; }
 cp "$DT/stage/routerd" $B/routerd; run 0 routerd; rc=$?
 [ $rc != 0 ] && cmp -s "$DT/stage/routerd" $B/routerd && grep -q "nothing is rolled back" "$DT/out" && pass "  the same version again: not replaced by an older one" || { fail "  same version: exit $rc"; tail -4 "$DT/out"; }
+
+# --- 5b: wand carries the uplink (and the ssh session that installs it): the new one stays only if it gets online --------
+for v in before old stage; do
+  printf '#!/bin/sh\n# %s of wand\necho "$1" >> $DT/asked.%s\ncase $1 in --check-config) [ ! -e $DT/refuse ] ;; wait-online) [ ! -e $DT/offline.%s ] ;; esac\n' $v $v $v > "$DT/$v/wand"
+  echo "# $v of wand.service" > "$DT/$v/wand.service"; done; chmod 0755 "$DT"/{before,old,stage}/wand
+wands() { reset; rm -f "$DT"/asked.* "$DT"/offline.* "$DT/refuse"; for f in wand wand.service; do install -m 0755 "$DT/old/$f" "$(at $f)"; cp "$DT/before/$f" "$(at $f).prev"; done; }
+is() { cmp -s "$DT/$1/wand" "$B/wand$2" && cmp -s "$DT/$1/wand.service" "$U/wand.service$2"; }
+: > "$DT/nodog"   # the installed unit has no service watchdog
+wands; run 0 wand; rc=$?
+[ $rc = 0 ] && is stage "" && is old .prev && grep -q wait-online "$DT/asked.stage" && pass "deploy wand: the new one is online and stays, the old one is its .prev" || { fail "deploy wand: exit $rc"; tail -4 "$DT/out"; }
+wands; : > "$DT/offline.stage"; run 0 wand; rc=$?
+[ $rc != 0 ] && is old "" && grep -q "systemctl.*restart wand" "$DT/steps" && pass "  a new wand that does not get online: the old one is back" || { fail "  offline wand: exit $rc"; tail -4 "$DT/out"; }
+[ "$(grep -n 'systemctl.*restart wand' "$DT/steps" | tail -1 | cut -d: -f1)" -gt "$(grep -n ' mv ' "$DT/steps" | tail -1 | cut -d: -f1)" ] && pass "  and wand is started again after the old one is back" || fail "  no restart after going back"
+wands; : > "$DT/refuse"; run 0 wand; rc=$?
+[ $rc != 0 ] && is old "" && is before .prev && ! grep -q "systemctl.*restart" "$DT/steps" && pass "  a new wand that refuses the config: nothing changed, nothing restarted" || { fail "  refused config: exit $rc"; tail -4 "$DT/out"; }
+rm "$DT/nodog"
 
 # --- 6: ext4 itself ---------------------------------------------------------------------------------------------------
 if [ "$(stat -f -c %T "$DT")" = ext2/ext3 ] && command -v filefrag > /dev/null; then

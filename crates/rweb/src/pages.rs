@@ -160,6 +160,8 @@ fn alert_state(a: &AlertdStatus, now: u64) -> String {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Net {
     Online,
+    /// The internet answers, but too late for wand's probes: a jammed line.
+    Slow,
     /// An uplink exists but the internet does not answer (wand's probes), or none is up.
     Offline,
     /// No wand and no uplink interface.
@@ -170,6 +172,7 @@ impl Net {
     pub fn label(self) -> &'static str {
         match self {
             Net::Online => "Online",
+            Net::Slow => "Internet is slow",
             Net::Offline => "No internet",
             Net::NoUplink => "No uplink",
         }
@@ -181,6 +184,9 @@ pub fn uplink(s: &Snapshot) -> (Net, String) {
     match &s.wand {
         Loaded::Ok(w, _) => match w.wans.iter().find(|x| x.active || w.active.as_deref() == Some(x.name.as_str())) {
             Some(x) if x.state == "bound" && x.healthy => (Net::Online, format!("via {}{}", x.name, x.interface.as_deref().map(|i| format!(" ({i})")).unwrap_or_default())),
+            Some(x) if x.state == "bound" && x.late_rtt_ms.is_some() => {
+                (Net::Slow, format!("answers take {:.1} s: the line is probably busy with a big upload or download", x.late_rtt_ms.unwrap_or(0.0) / 1000.0))
+            }
             Some(x) if x.state == "bound" => (Net::Offline, format!("{} is up, but the internet does not answer", x.name)),
             Some(x) => (Net::Offline, format!("{} is {}", x.name, x.state)),
             None => (Net::Offline, "no uplink is up".into()),
@@ -312,6 +318,7 @@ pub fn overview(s: &Snapshot) -> String {
     // ---- hero: the state in one glance, the key numbers, quick actions
     let headline = match net {
         Net::Online => format!("{} is online", s.host),
+        Net::Slow => "The internet is slow right now".into(),
         Net::Offline => "No internet right now".into(),
         Net::NoUplink => "Waiting for an uplink".into(),
     };
@@ -319,8 +326,8 @@ pub fn overview(s: &Snapshot) -> String {
         out,
         "<section class=\"hero\" aria-label=\"Router status\"><div class=\"hero-top\">{2}{3}<span class=\"orb{0}\">{1}</span></div>\
 <h2>{4}</h2><p class=\"lead\" data-live-k=\"how\">{5}</p>{6}<div class=\"quick\">{7}{8}{9}{10}</div></section>",
-        if net == Net::Online { "" } else { " off" },
-        icon(if net == Net::Online { "router" } else { "cloud-off" }),
+        if matches!(net, Net::Online | Net::Slow) { "" } else { " off" },
+        icon(if matches!(net, Net::Online | Net::Slow) { "router" } else { "cloud-off" }),
         badge(net.label(), if net == Net::Online { Tone::Solid } else { Tone::Line }, true),
         if matches!(s.wand, Loaded::Ok(..)) { String::new() } else { badge("NetworkManager", Tone::Plain, false) },
         esc(&headline),
@@ -362,6 +369,8 @@ pub fn overview(s: &Snapshot) -> String {
                     x.state.clone()
                 } else if x.healthy {
                     format!("up, probes ok{}", x.probe_rtt_ms.map(|r| format!(" ({r:.0} ms)")).unwrap_or_default())
+                } else if let Some(ms) = x.late_rtt_ms {
+                    format!("up, but slow (answers take {:.1} s)", ms / 1000.0)
                 } else {
                     format!("up, probes failing ({})", x.probe_failures)
                 };
@@ -2077,6 +2086,20 @@ pub(crate) mod tests {
         assert!(html.contains("href=\"/stats\"") && html.contains("href=\"/telegram\"") && html.contains("href=\"/clients\""), "quick actions");
         // wand healthy: online via its uplink
         assert!(html.contains("<h2>ossc is online</h2>") && html.contains("via x (x)") && html.contains("<i class=\"dot\"></i>Online"), "{html}");
+        // a jammed line is slow, a dead one is not there
+        let mut wan = |healthy: bool, late: Option<f64>| {
+            if let Loaded::Ok(w, _) = &mut s.wand {
+                (w.wans[0].healthy, w.wans[0].late_rtt_ms, w.wans[0].probe_failures) = (healthy, late, 4);
+            }
+            let j: serde_json::Value = serde_json::from_str(&live_json(&s)).unwrap();
+            (overview(&s), j["state"].as_str().unwrap().to_string())
+        };
+        let (h, state) = wan(false, Some(6800.0));
+        assert!(state == "Internet is slow" && h.contains("<h2>The internet is slow right now</h2>") && h.contains("answers take 6.8 s: the line is probably busy"), "{h}");
+        assert!(h.contains("up, but slow (answers take 6.8 s)") && !h.contains("No internet") && !h.contains("orb off"), "{h}");
+        let (h, state) = wan(false, None);
+        assert!(state == "No internet" && h.contains("<h2>No internet right now</h2>") && h.contains("up, probes failing (4)") && h.contains("orb off"), "{h}");
+        wan(true, None);
         // no alertd: the CPU sensor (not the hotter GPU), no alert words, no error
         assert!(html.contains("data-live-k=\"temp\">44.5 °C</b><small class=\"td\" data-live-k=\"temp_d\">CPU sensor</small>"), "{html}");
         assert!(!html.contains("alertd") && !html.contains("Telegram ok"));

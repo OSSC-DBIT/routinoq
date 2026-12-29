@@ -56,7 +56,7 @@ back; seen 2026-12-14 04:46 when the Mac was the upstream). Now that the server 
 | `rtime` | (none) | library: system time zone, local weekly windows to UTC ranges (DST-aware, 400 days ahead) for rfw/apd/rweb/ledd | lib | — | 18 |
 | `alertd` | (new) | Telegram/Discord alert after 2 min ≥ 45 °C, repeat ≤ every 30 min, "back to normal" < 42 °C | 2.19 MB | **deployed**; Telegram alerts to chat <chat-id-1> (test message delivered 2026-12-14) | 47 unit; smoke run on the board |
 | `botd` (was `discordd`) | (new) | Discord + Telegram bot: /status /temp /clients /network /dns /vpn /alerts /help /id (+ /bot for admins); notifications (online, WAN, temperature, optional daily summary / new devices) | 3.0 MB | **deployed** Telegram-only: @OSSCRTBot, allowed chats <chat-id-1> and <chat-id-2>; Discord waits for IDs | 95 unit (incl. real board captures) |
-| `wand` | NetworkManager (WAN), timesyncd | WAN DHCP client, routes, resolv.conf, failover (usb0 → USB Ethernet), SNTP; saves the time every 5 min and keeps systemd's boot epoch file (`/var/lib/systemd/timesync/clock`) current, so each boot starts at the last known time | 1.1 MB | **deployed** 2026-12-14 (+ IPv6); boot-clock version **deployed** 2026-12-16 22:16 IST (`deploy wand`; reboot test 22:33: the boot started 3 s after the shutdown instead of at 2026-12-14 20:45) | 77 unit on the Mac, 82 on the board (incl. Linux-only clock tests); netns 19/19 on the board 2026-12-16 (3 new: clock files at stop) |
+| `wand` | NetworkManager (WAN), timesyncd | WAN DHCP client, routes, resolv.conf, failover (usb0 → USB Ethernet), SNTP; saves the time every 5 min and keeps systemd's boot epoch file (`/var/lib/systemd/timesync/clock`) current, so each boot starts at the last known time | 1.1 MB | **deployed** 2026-12-14 (+ IPv6); boot-clock version **deployed** 2026-12-16 22:16 IST (`deploy wand`; reboot test 22:33: the boot started 3 s after the shutdown instead of at 2026-12-14 20:45) | 77 unit on the Mac, 82 on the board (incl. Linux-only clock tests); netns 30/30 on the board 2026-12-29 (11 new: a jammed line) |
 | `wgd` | (kernel has no WireGuard) | user-space WireGuard (boringtun protocol), peer add/remove/QR, status file | 0.99 MB | **deployed** 2026-12-14 (wg0 10.44.0.1) | 27 unit; 39 netns; 29 deploy-test |
 | `mdnsd` | avahi-daemon | `OSSC.local`, DNS-SD (_ssh, _http, Arduino's `_arduino._tcp`), conflicts, goodbye | 0.71 MB | **deployed** 2026-12-14 (avahi off) | 36 unit; 39 netns |
 | `sqmd` | sqm-scripts | cake SQM on the active WAN (egress + ingress via ifb), htb/fq_codel fallback, follows failover | 0.70 MB | **deployed + on** (108/5.4 Mbit/s at home; upload ping 313 → 40 ms) | 32 + 43 netns |
@@ -402,7 +402,13 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    internet rose from 37 ms to 6.8 s meanwhile and fell back after it, while the cable to the VM answered in 0.7 ms.
    wand's probes are pings that count as lost after `timeout_ms = 1500`, so a full line looks like a dead one after three
    rounds. With one WAN nothing is switched: the route stays, the internet is slow, not cut. The router's SQM cannot help:
-   it only shapes what goes through the router. Idea, not decided: call it "slow" when late answers still come.
+   it only shapes what goes through the router. So the pages now say "the internet is slow" while late answers still come, and
+   "no internet" only when nothing answers: wand listens for late answers and writes `late_rtt_ms` (docs/status-files.md), rweb and
+   rdash read it. What counts as down and the failover stay as they were. **Deployed** 2026-12-29 22:31 IST
+   (`deploy web`, `deploy dashboard`, `deploy wand`; without the new wand the pages behave as before);
+   results/2026-12-29-slow-internet.txt. The character display and the Telegram bot still say offline.
+   On 2026-12-29 the router had no internet at all from 10:44 to 13:49 and from 18:08 to 21:23 (the bot could not
+   connect either): real outages in front of the router, cause not known.
 0c. Found while measuring (2026-12-16, read-only, nothing changed): the USB gadget exports `adb` (ffs.adb) and a
    serial port (acm.GS0, Arduino's monitor proxy, no login) next to the network function, so the machine at the
    other end of the cable (server or Mac) can open an adb shell on the router, past its firewall and SSH. Arduino's

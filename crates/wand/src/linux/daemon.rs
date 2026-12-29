@@ -10,7 +10,7 @@ use super::workers::{self, Shared, WorkerEvent};
 use crate::config::{self, Config, Method, Wan};
 use crate::dhcp::client::Lease;
 use crate::dhcp6::client::{self as dhcp6, Binding};
-use crate::failover::{Candidate, Health, V6Candidate, choose_active, choose_v6_uplink, metric_for};
+use crate::failover::{Candidate, Health, Late, V6Candidate, choose_active, choose_v6_uplink, metric_for};
 use crate::route::{LinkInfo, RTPROT_DHCP, RTPROT_STATIC, RouteSpec};
 use crate::state::{self, Delegated6, Ipv6Summary, Status, TimeStatus, Wan6Status, WanStatus};
 use crate::{error, info, resolv, warn};
@@ -54,6 +54,7 @@ struct WanRt {
     installed: Option<Installed>,
     health: Health,
     rtt: Option<Duration>,
+    late: Late,
     hint: Option<Ipv4Addr>,
     acquiring_since: Option<Instant>,
     /// When the link was claimed: a link without carrier gets a few seconds (Ethernet autoneg)
@@ -521,6 +522,7 @@ impl Daemon {
         w.hint = Some(lease.ip);
         if !renewed {
             w.health = Health::default();
+            w.late = Late::default();
         }
         w.acquiring_since = None;
         w.lease = Some(lease.clone());
@@ -1069,19 +1071,38 @@ impl Daemon {
                     return;
                 }
                 w.rtt = rtt;
-                if let Some(now_up) = w.health.record(rtt.is_some(), down, up) {
+                let changed = w.health.record(rtt.is_some(), down, up);
+                w.late.record(rtt.is_some(), w.health.up, down);
+                if let Some(now_up) = changed {
                     if now_up {
                         info!("wan {} ({}): probes answer again", w.cfg.name, w.ifname());
                     } else {
                         warn!(
-                            "wan {} ({}): {} probe rounds failed; treating it as down",
+                            "wan {} ({}): {} probe rounds failed; treating it as down{}",
                             w.cfg.name,
                             w.ifname(),
-                            w.health.failures()
+                            w.health.failures(),
+                            w.late.rtt().map(|d| format!(" (slow, not dead: a ping was answered after {:.1} s)", d.as_secs_f64())).unwrap_or_default()
                         );
                     }
                     self.reconcile();
                 }
+                self.dirty = true;
+            }
+            Ev::Worker(WorkerEvent::Late { wan, rtt }) => {
+                let w = &mut self.wans[wan];
+                if w.lease.is_none() {
+                    return;
+                }
+                if !w.health.up && w.late.rtt().is_none() {
+                    info!(
+                        "wan {} ({}): slow, not dead: a ping was answered after {:.1} s",
+                        w.cfg.name,
+                        w.ifname(),
+                        rtt.as_secs_f64()
+                    );
+                }
+                w.late.answer(rtt);
                 self.dirty = true;
             }
             Ev::Worker(WorkerEvent::Time {
@@ -1172,6 +1193,7 @@ impl Daemon {
                         healthy: w.health.up,
                         probe_failures: w.health.failures(),
                         probe_rtt_ms: w.rtt.map(|d| d.as_secs_f64() * 1000.0),
+                        late_rtt_ms: w.late.rtt().filter(|_| !w.health.up).map(|d| (d.as_secs_f64() * 1000.0).round()),
                         metric: w.installed.and_then(|x| x.route).map(|r| r.metric),
                         active: self.active == Some(i),
                         ipv6: self.status6(w, now),
@@ -1290,6 +1312,7 @@ pub fn run(cfg: Config) -> ExitCode {
             installed: None,
             health: Health::default(),
             rtt: None,
+            late: Late::default(),
             hint: None,
             acquiring_since: None,
             link_seen: None,
