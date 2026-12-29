@@ -15,6 +15,11 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
 - Admin page, look: devices take two lines each on a phone (everything else behind the three dots) and the table fits on a
   desktop, connected devices first; device names instead of MAC addresses in messages; plain words instead of the names of the
   router's programs; the technical details of a change folded away; no title shown twice on short pages.
+- `deploy` survives a power cut: programs and units are written beside the old ones, forced to the disk and then renamed, so a cut
+  leaves the old or the new version and never an empty file (this morning a cut 17 s after `deploy web` emptied ten files).
+  The previous version for `deploy rollback` is no longer lost to an empty file or to running a step twice; an empty file in
+  the stage is refused; `deploy status` names empty files and a step that stopped halfway. A step run twice
+  with the same version no longer goes back by itself (routerd, wand): it says how to. New suite: deploy-powercut (26 checks).
 
 ## 2026-12-28
 - Berserk mode (admin page, Security): for one hour every device and guest gets much stricter blocking (283,000 more

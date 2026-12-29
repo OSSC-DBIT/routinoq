@@ -32,7 +32,7 @@ Not testable without you: anything that needs `sudo`, and the Wi-Fi radio (apd v
 ## Before you start
 - Board plugged into the Mac (USB-C), Internet Sharing on, Mac on `dragons_lair5G`. You reach the board at
   `ssh arduino@192.168.2.24` (USB) and, from the Wi-Fi, at `ssh arduino@10.42.0.1`.
-- Install the deploy tool once:  `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`
+- Install the deploy tool once:  `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync`
 - `/usr/local/sbin/deploy status` (no sudo needed; plain `deploy` is not on your user's PATH) shows what runs.
   Each step below prints how to undo it. Run each step as ONE line from the Mac, e.g.
   `ssh -t arduino@192.168.2.24 'sudo deploy apd'`: lines pasted after a bare `ssh` get swallowed at login.

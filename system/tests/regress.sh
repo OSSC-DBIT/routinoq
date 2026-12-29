@@ -22,5 +22,6 @@ run wgd-client   wgd-client-netns-test.sh "$D/wgd" "$D/rfw" "$D/firewall.toml.ex
 run ddnsd        ddnsd-netns-test.sh "$D/ddnsd"
 run rdash        rdash-netns-test.sh "$D/rdash" "$D/rfw" "$D/firewall.toml.example" "$D/firewall-dashboard.toml"
 run deploydash   deploy-dashboard-test.sh "$D/deploy" "$D"
+run powercut     deploy-powercut-test.sh "$D/deploy"
 echo "leftovers: $(pgrep -u "$(id -u)" -f "bin/rc3/|unshare|netbench|dnsmasq" | grep -vc "^$$\$")"
 cat /tmp/suite-*.log | grep -E "^(PASS|FAIL|SKIP)" | awk '{c[$1]++} END {printf "total: %d PASS, %d FAIL, %d SKIP\n", c["PASS"], c["FAIL"], c["SKIP"]}'

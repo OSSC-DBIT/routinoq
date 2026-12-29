@@ -112,7 +112,7 @@ drawn for this page.
 
 On the router (stage `rdash`, `rdash.service`, `rdash.toml.example`, `firewall-dashboard.toml` and `deploy` first):
 
-    sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy
+    sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync
     sudo deploy dashboard          # then, from a new ssh session:
     sudo deploy firewall-commit
 

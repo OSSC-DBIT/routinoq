@@ -1,0 +1,25 @@
+deploy: safe against power cuts, 2026-12-29 (tested on the board in namespaces, installed the same evening, 21:34 IST)
+
+Cause: `install` removed the old file and wrote a new one under its name without waiting for the disk. ext4 keeps such a file in
+memory for up to about 30 s. This morning the power went 17 s after a `deploy web`: 3 programs and 7 units had 0 bytes.
+Asked on the board's own ext4 (filefrag, "delalloc" = only in memory): with the old deploy 10 of the 10 files of
+`deploy web` are still only in memory when the services are started; with the new one 0 of 10.
+
+deploy-powercut-test.sh (new, 34 s; deploy is killed at the Nth command, everything not handed to sync becomes empty):
+                                                              old deploy            new deploy
+  cuts at every step of `deploy web`                          25 of 26 damage       0 of 57 damage
+  the same step again completes it, old version as .prev      24 of 26 do not       57 of 57 do
+  cuts at every step of `deploy rollback rweb`                files damaged         0 of 9 damage
+  cuts at every step of `deploy alerts` with a new token      token lost at 6       0 of 23 lose it
+  whole suite                                                 17 of 26 checks fail  26 of 26 pass
+Other suites with the new deploy: deploy-dashboard 19/19, deploy-vpn 57 passed, 0 failed, 1 skipped (its rollback guard needs an
+older wgd in the stage). Unit tests of the workspace: 1055 passed.
+On the live router (`deploy web` with the same panel version, 21:34): 3 programs and 7 units equal the stage, no temporary files
+left, no empty files, 0 failed units, the panel answers. The previous panel version is still there for `deploy rollback rweb`
+(the old deploy would have replaced it with a copy of the current one).
+Time it adds: `sync` of the whole system took 0.02 s on the idle board.
+
+Changed but not run by a test: the same replacement in deploy bot (its token and botd.toml), mdns, harden (fstab) and
+harden-commit.
+Not shown by these tests: a real power cut (the cuts are simulated: a killed process and files emptied by the rule above),
+and a cut in the middle of a disk write (the file system's journal is responsible for that).

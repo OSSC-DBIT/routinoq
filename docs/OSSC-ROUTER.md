@@ -221,8 +221,15 @@ bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) sho
 Rollback: `deploy rollback NAME` (previous binary + unit) for routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd
 alertd botd sqmd upnpd ledd rdash (refused while the config uses a key the previous binary does not know: `[server]` for rfw,
 `[[dns.host]]` for routerd, `[client]` for wgd, `full_tunnel` for rfw) (the previous staging directory is `~/bin/stage.prev`; the previous deploy script `/usr/local/sbin/deploy.prev`).
-Install a new `deploy` from the stage before using its new steps: `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`;
+Install a new `deploy` from the stage before using its new steps: `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync`;
 rfw and wand changes revert by themselves unless committed from a new session.
+
+**Power cuts** (since the `deploy` of 2026-12-29): a program and its units are written beside the old ones as
+`NAME.deploy-new`, forced to the disk and then renamed, and every step ends with a `sync`, so a cut leaves the old or the new
+version, never an empty file. `NAME.prev` is not replaced by an empty file, by the same version (a step run twice) or by half a
+step. After a cut: `deploy status` names empty files and a step that stopped halfway; run that step again. Not covered: a config line that a step
+appends (`[guest]`, the VPN or dashboard zone, `[dns.blocking]`) is safe from the next restart of a service or the end of the
+step, not from the moment it is written.
 
 ## 6. Operating it
 
@@ -385,10 +392,11 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    Checks: results/2026-12-29-panel-polish.txt.
 0g. Power cuts, 2026-12-29 08:43-08:50 and once at 09:21: the router restarted again and again because it lost its power
    on the USB cable (the Mac's port lost the connection, no overload counted; the journal just stops). It began when the
-   cable was plugged in again; no cut from 09:21 to 09:39. One cut came 17 s after a `deploy web` and left every file that had
+   cable was plugged in again; no cut from 09:21 to 21:36. One cut came 17 s after a `deploy web` and left every file that had
    just been written empty (3 programs, 7 units): they were not on the disk yet. Repair: delete the empty files, then
    `deploy web && sync`. Deleting comes first, because deploy copies the installed file to `.prev` and would replace the
-   good old version with an empty one. **Open:** make `deploy` write to disk before it goes on, and never keep an empty file as `.prev`.
+   good old version with an empty one. The new `deploy` (§5) ends this: **installed** 2026-12-29 21:34
+   IST and used once, for the panel; results/2026-12-29-deploy-powercut.txt.
 0e. "No internet" on the panel and the dashboard, several times on the evening of 2026-12-28: not the router. The home
    internet line behind the Mac and the Fedora VM was full: one program on the Mac uploaded 3 to 7 MB at a time, the delay to the
    internet rose from 37 ms to 6.8 s meanwhile and fell back after it, while the cable to the VM answered in 0.7 ms.

@@ -57,14 +57,59 @@ FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
 
 die() { echo "deploy: $*" >&2; exit 1; }
 say() { echo "== $*"; }
-need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo deploy ${1:-}"; }
-need_stage() { local f; for f in "$@"; do [ -e "$S/$f" ] || die "missing $S/$f (stage it from the Mac first)"; done; }
+# (every step that changes something calls need_root: whatever it wrote is on the disk when it ends)
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo deploy ${1:-}"; trap sync EXIT; }
+need_stage() { local f; for f in "$@"; do [ -s "$S/$f" ] || die "$S/$f is missing or empty (stage it from the Mac first)"; done; }
 safe_text() { case "$1" in *\\*|*\"*|*$'\n'*) return 1;; esac; [ -n "$1" ]; }
 
-# install a binary/unit, keeping the previous version as NAME.prev for `deploy rollback`
-put_bin() { local n=$1; [ -e "$BIN/$n" ] && cp -p "$BIN/$n" "$BIN/$n.prev"; install -m 0755 "$S/$n" "$BIN/$n"; }
-put_unit() { local u=$1; [ -e "$UNITS/$u" ] && cp -p "$UNITS/$u" "$UNITS/$u.prev"; install -m 0644 "$S/$u" "$UNITS/$u"; }
-put_conf() { local src=$1 dst=$2; [ -e "$dst" ] || { install -D -m 0644 "$S/$src" "$dst"; echo "   wrote $dst from $src"; }; }
+# Power cuts are how this board usually stops, and a file that was just written is only in memory for up to half a
+# minute: `install` straight onto its name left 0-byte programs and units behind (2026-12-29). So a new file is written
+# beside the old one as NAME.deploy-new, forced to the disk and only then renamed: a cut leaves the old or the new one.
+swap_in() { # swap_in FILE.deploy-new...: put each in the place of FILE
+  local t dirs=()
+  sync "$@" || { rm -f "$@"; die "could not write to the disk (full?); nothing changed"; }
+  for t in "$@"; do mv -fT "$t" "${t%.deploy-new}" || die "could not replace ${t%.deploy-new}"; dirs+=("${t%/*}"); done
+  sync "${dirs[@]}"
+}
+place() { # place SRC DST INSTALL-OPTIONS...: `install`, safe against a power cut
+  local src=$1 dst=$2; shift 2
+  install "$@" "$src" "$dst.deploy-new" || { rm -f "$dst.deploy-new"; die "could not write $dst; it is unchanged"; }
+  swap_in "$dst.deploy-new"
+}
+
+# put NAME [UNIT...]: install a program and its units as one set; the set it replaces stays as FILE.prev for
+# `deploy rollback`. FILE.prev is left alone when what is installed is no version to go back to: a file emptied by a
+# power cut, the very same version (a step run twice), or half a set (a step stopped between two renames: the
+# FILE.prev go first, so new files without theirs are left over). PUT says what was installed: new | same.
+PUT=new
+put() {
+  local n=$1 f d prev=() new=() keep=yes left=""
+  PUT=same
+  for f in "$@"; do
+    d=$UNITS/$f; [ "$f" = "$n" ] && d=$BIN/$f
+    [ -s "$S/$f" ] || die "$S/$f is missing or empty (stage it from the Mac first)"
+    if [ -e "$d" ] && [ ! -s "$d" ]; then echo "   $d was empty (a power cut?): replacing it"; keep=no; fi
+    cmp -s "$S/$f" "$d" && [ -s "$d.prev" ] || PUT=new
+    [ -e "$d.deploy-new" ] && left+=n; [ -e "$d.prev.deploy-new" ] && left+=p
+  done
+  case "$left" in *p*|"") ;; *) keep=no ;; esac
+  if [ "$PUT" = same ] || [ ! -e "$BIN/$n" ]; then keep=no; fi
+  for f in "$@"; do
+    d=$UNITS/$f; [ "$f" = "$n" ] && d=$BIN/$f
+    [ -z "$left" ] || rm -f "$d.deploy-new" "$d.prev.deploy-new"
+    if [ $keep = yes ] && [ -e "$d" ]; then prev+=("$d.prev.deploy-new"); cp -p "$d" "$d.prev.deploy-new" || break; fi
+    new+=("$d.deploy-new"); install -m "$([ "$f" = "$n" ] && echo 0755 || echo 0644)" "$S/$f" "$d.deploy-new" || break
+    f=
+  done
+  [ -z "$f" ] || { rm -f "${prev[@]}" "${new[@]}"; die "could not write $f (disk full?); nothing changed"; }
+  swap_in "${prev[@]}" "${new[@]}"
+}
+put_conf() { local src=$1 dst=$2; [ -e "$dst" ] || { place "$S/$src" "$dst" -D -m 0644; echo "   wrote $dst from $src"; }; }
+# undo NAME: a step's own way back when the new version does not work
+undo() {
+  [ "$PUT" = new ] || die "$1 is the version that ran before, so nothing is rolled back; see journalctl -u $1 (to go back anyway: sudo deploy rollback $1)"
+  echo "deploy: rolling $1 back" >&2; deploy_rollback "$1"; exit 1
+}
 
 # (pipelines here never stop reading early, e.g. `| head` or `| grep -q`: under pipefail the writer's SIGPIPE
 #  would turn a success into a failure)
@@ -85,12 +130,16 @@ deploy_status() {
   echo "vpn client: ${vc:-none}$(grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && echo ' (configured)')$(ip -4 route show proto 83 2>/dev/null | grep -q unreachable && echo ', kill switch route present')"
   dd=$(grep -m1 -o '"state": *"[a-z]*"' /run/ddnsd/status.json 2>/dev/null | sed 's/.*: *//; s/"//g') || true
   echo "ddns: ${dd:-not running}"
+  local empty; empty=$(find "$BIN" "$UNITS" -maxdepth 1 -type f -size 0 -printf '%f ' 2>/dev/null) || true
+  [ -z "$empty" ] || echo "EMPTY FILES (a power cut while they were written?): ${empty}- run the deploy step that installs them"
+  empty=$(find "$BIN" "$UNITS" -maxdepth 1 -name '*.deploy-new' -printf '%f ' 2>/dev/null) || true
+  [ -z "$empty" ] || echo "UNFINISHED STEP (stopped or a power cut): ${empty}- run that deploy step again"
   [ -e "$FLAG" ] && echo "MCU flag: present" || echo "MCU flag: MISSING (do not reboot; tell Claude)"
 }
 
 deploy_firewall() {
   need_root firewall; need_stage rfw rfw.service firewall.toml.example
-  put_bin rfw; put_unit rfw.service; put_conf firewall.toml.example "$ETC/firewall.toml"
+  put rfw rfw.service; put_conf firewall.toml.example "$ETC/firewall.toml"
   systemctl daemon-reload
   rfw check "$ETC/firewall.toml"
   rfw sysctl >/dev/null
@@ -116,6 +165,7 @@ deploy_firewall_commit() {
 
 restart_checked() { # restart_checked UNIT REGEX SECONDS
   local since; since=$(date '+%Y-%m-%d %H:%M:%S')
+  sync   # a restart is when things go wrong: the edited configs are on the disk first
   systemctl daemon-reload
   systemctl restart "$1"
   if wait_log "$1" "$since" "$2" "$3"; then journalctl -u "$1" --since "$since" -o cat --no-pager | tail -6; return 0; fi
@@ -147,16 +197,16 @@ watchdog_settles() {
 deploy_routerd() {
   need_root routerd; need_stage routerd routerd.service
   "$S/routerd" --check-config /etc/routerd.toml
-  put_bin routerd; put_unit routerd.service
+  put routerd routerd.service
   restart_checked routerd.service 'ready in' 15
   sleep 6; [ -s /run/routerd/status.json ] && echo "   status.json: $(head -c 160 /run/routerd/status.json)..." || echo "   (no status.json yet)"
-  watchdog_settles routerd.service || { echo "deploy: rolling routerd back" >&2; deploy_rollback routerd; exit 1; }
+  watchdog_settles routerd.service || undo routerd
 }
 
 deploy_apd() {
   need_root apd; need_stage apd wifictl apd.service
   "$S/apd" --check-config "$ETC/ap.toml"
-  put_bin apd; put_bin wifictl; put_unit apd.service
+  put wifictl; put apd apd.service
   say "restarting the access point (Wi-Fi clients reconnect in a few seconds)"
   # a start inside a Wi-Fi off time (ap.toml [[schedule]]) logs "schedule: Wi-Fi off" instead
   restart_checked apd.service 'AP up on ch|schedule: Wi-Fi off' 45
@@ -166,11 +216,11 @@ deploy_web() {
   need_root web; need_stage rweb rweb.service rweb-apply.service rweb-apply.path rweb.toml.example rweb-diag rweb-diag.socket rweb-diag@.service rweb-log rweb-log.socket rweb-log@.service
   # rweb.service joins this group for the System log's helper socket (root:rweb-logs 0660): create it first
   getent group rweb-logs >/dev/null || groupadd --system rweb-logs
-  put_bin rweb; put_unit rweb.service; put_unit rweb-apply.service; put_unit rweb-apply.path
+  put rweb rweb.service rweb-apply.service rweb-apply.path
   # the Diagnostics page's helper: one unprivileged rweb-diag (CAP_NET_RAW only) per request
-  put_bin rweb-diag; put_unit rweb-diag.socket; put_unit rweb-diag@.service
+  put rweb-diag rweb-diag.socket rweb-diag@.service
   # the System log page's helper: one rweb-log (group systemd-journal, no network) per request
-  put_bin rweb-log; put_unit rweb-log.socket; put_unit rweb-log@.service
+  put rweb-log rweb-log.socket rweb-log@.service
   put_conf rweb.toml.example "$ETC/rweb.toml"
   rweb check-config "$ETC/rweb.toml"
   if [ ! -s "$ETC/rweb.passwd" ]; then say "set the admin password for the router page"; rweb passwd; fi
@@ -313,7 +363,7 @@ EOF
 deploy_wan() {
   need_root wan; need_stage wand wand.service wan.toml.example
   systemctl is-active -q apd || die "apd must be running first: its Wi-Fi is the way back in if the WAN breaks"
-  put_bin wand; put_unit wand.service; put_conf wan.toml.example "$ETC/wan.toml"
+  put wand wand.service; put_conf wan.toml.example "$ETC/wan.toml"
   wand --check-config "$ETC/wan.toml"
   systemctl daemon-reload
   say "automatic revert to NetworkManager in 5 minutes unless 'sudo deploy wan-commit' runs"
@@ -360,11 +410,11 @@ deploy_wan_revert() {
 deploy_vpn() {
   need_root vpn; need_stage wgd wgd.service wireguard.toml.example firewall-vpn.toml
   [ -c /dev/net/tun ] || die "/dev/net/tun is missing (wgd needs TUN)"
-  put_bin wgd; put_unit wgd.service
+  put wgd wgd.service
   put_conf wireguard.toml.example "$ETC/wireguard.toml"
   # the router's private key: made here once, 0600 root, read by the unit as the credential wg-key
   if [ ! -s "$ETC/wg.key" ]; then
-    ( umask 077; wgd genkey > "$ETC/wg.key.new" && mv "$ETC/wg.key.new" "$ETC/wg.key" )
+    ( umask 077; wgd genkey > "$ETC/wg.key.deploy-new" && swap_in "$ETC/wg.key.deploy-new" )
     echo "   new private key in $ETC/wg.key (0600)"
   fi
   chown root:root "$ETC/wg.key"; chmod 0600 "$ETC/wg.key"
@@ -429,7 +479,7 @@ deploy_vpn_client() {
     fi
     rm -f "$t"
   fi
-  put_bin wgd; put_unit wgd.service
+  put wgd wgd.service
   wgd --check-config "$ETC/wireguard.toml"
   restart_checked wgd.service 'wgd ready' 15
   systemctl enable wgd.service
@@ -445,11 +495,11 @@ deploy_vpn_client_off() {
   if [ -e "$f" ] && grep -q '^\[client\]' "$f"; then
     cp -p "$f" "$f.prev"
     # replace `enabled = ...` inside [client]; without one (enabled by default) add it after the header
-    awk '/^\[/ {inc = ($0 == "[client]")} inc && /^enabled *=/ {print "enabled = false"; next} {print}' "$f" > "$f.new"
-    grep -q '^enabled = false' "$f.new" || awk '{print} $0 == "[client]" {print "enabled = false"}' "$f" > "$f.new"
-    chmod 0644 "$f.new"
-    if ! wgd --check-config "$f.new" >/dev/null; then rm -f "$f.new"; die "the edited $f does not pass wgd --check-config; nothing changed"; fi
-    mv "$f.new" "$f"
+    awk '/^\[/ {inc = ($0 == "[client]")} inc && /^enabled *=/ {print "enabled = false"; next} {print}' "$f" > "$f.deploy-new"
+    grep -q '^enabled = false' "$f.deploy-new" || awk '{print} $0 == "[client]" {print "enabled = false"}' "$f" > "$f.deploy-new"
+    chmod 0644 "$f.deploy-new"
+    if ! wgd --check-config "$f.deploy-new" >/dev/null; then rm -f "$f.deploy-new"; die "the edited $f does not pass wgd --check-config; nothing changed"; fi
+    swap_in "$f.deploy-new"
     echo "   [client] enabled = false in $f (previous: wireguard.toml.prev)"
     systemctl reload wgd.service 2>/dev/null || true
     sleep 1
@@ -462,14 +512,13 @@ deploy_vpn_client_off() {
 
 deploy_ddns() {
   need_root ddns; need_stage ddnsd ddnsd.service ddns.toml.example
-  put_bin ddnsd
   put_conf ddns.toml.example "$ETC/ddns.toml"
   # the unit loads the secret with LoadCredential=, which fails without the file: create it (empty = not
   # configured) BEFORE the unit is installed; an existing secret is never touched
   [ -e "$ETC/ddns.secret" ] || install -m 0600 -o root -g root /dev/null "$ETC/ddns.secret"
   chown root:root "$ETC/ddns.secret"; chmod 0600 "$ETC/ddns.secret"
-  ddnsd --check-config "$ETC/ddns.toml"
-  put_unit ddnsd.service
+  "$S/ddnsd" --check-config "$ETC/ddns.toml"
+  put ddnsd ddnsd.service
   systemctl daemon-reload
   if config_on ddnsd "$ETC/ddns.toml"; then
     systemctl enable ddnsd.service
@@ -493,7 +542,7 @@ config_on() { local out; out=$("$1" --check-config "$2") || die "$2 is not valid
 
 deploy_sqm() {
   need_root sqm; need_stage sqmd sqmd.service sqm.toml.example
-  put_bin sqmd; put_unit sqmd.service
+  put sqmd sqmd.service
   put_conf sqm.toml.example "$ETC/sqm.toml"
   sqmd --check-config "$ETC/sqm.toml"
   sqmd probe || true
@@ -511,7 +560,7 @@ deploy_sqm() {
 deploy_upnp() {
   need_root upnp; need_stage upnpd upnpd.service upnp.toml.example
   command -v nft >/dev/null || die "nft is missing (upnpd loads its own table with it)"
-  put_bin upnpd; put_unit upnpd.service
+  put upnpd upnpd.service
   put_conf upnp.toml.example "$ETC/upnp.toml"
   upnpd --check-config "$ETC/upnp.toml"
   upnpd ruleset usb0 | nft -c -f - || die "nft refuses upnpd's table"
@@ -533,7 +582,7 @@ DROPIN=/etc/systemd/system/arduino-router.service.d/90-rrouter.conf
 deploy_mcu_link() {
   need_root mcu-link; need_stage rrouter
   [ -e "$FLAG" ] || die "MCU flag $FLAG missing; refusing"
-  put_bin rrouter
+  put rrouter
   mkdir -p "$(dirname "$DROPIN")"
   printf '%s\n' \
     '# rrouter (Rust) instead of the Go arduino-router: same arguments as 10-imola.conf.' \
@@ -578,10 +627,10 @@ avahi_services_as_toml() {
 
 deploy_mdns() {
   need_root mdns; need_stage mdnsd mdnsd.service mdnsd.toml.example
-  put_bin mdnsd; put_unit mdnsd.service
+  put mdnsd mdnsd.service
   if [ ! -e "$ETC/mdnsd.toml" ]; then
-    { cat "$S/mdnsd.toml.example"; avahi_services_as_toml; } > "$ETC/mdnsd.toml.new"
-    chmod 0644 "$ETC/mdnsd.toml.new"; mv "$ETC/mdnsd.toml.new" "$ETC/mdnsd.toml"
+    { cat "$S/mdnsd.toml.example"; avahi_services_as_toml; } > "$ETC/mdnsd.toml.deploy-new"
+    chmod 0644 "$ETC/mdnsd.toml.deploy-new"; swap_in "$ETC/mdnsd.toml.deploy-new"
     echo "   wrote $ETC/mdnsd.toml (example + avahi's services: $(grep -c '^# from /etc/avahi' "$ETC/mdnsd.toml"))"
   fi
   mdnsd --check-config "$ETC/mdnsd.toml"
@@ -595,7 +644,7 @@ deploy_mdns() {
 
 deploy_alerts() {
   need_root alerts; need_stage alertd alertd.service alertd.toml.example
-  put_bin alertd; put_unit alertd.service
+  put alertd alertd.service
   put_conf alertd.toml.example "$ETC/alertd.toml"
   # The unit loads both secrets with LoadCredential=, which needs the files to exist: an empty file means
   # "channel not configured". Existing files (a saved token or webhook) are never touched.
@@ -603,7 +652,7 @@ deploy_alerts() {
   local f
   for f in telegram.token discord.webhook; do
     if [ -s "/home/arduino/.$f.new" ]; then
-      install -m 0600 -o root -g root "/home/arduino/.$f.new" "$ETC/$f" && rm -f "/home/arduino/.$f.new"
+      place "/home/arduino/.$f.new" "$ETC/$f" -m 0600 -o root -g root && rm -f "/home/arduino/.$f.new"
       echo "   installed $ETC/$f (from /home/arduino/.$f.new, now removed)"
     fi
     [ -e "$ETC/$f" ] || install -m 0600 /dev/null "$ETC/$f"
@@ -620,12 +669,12 @@ deploy_alerts() {
 
 deploy_bot() {
   need_root bot; need_stage botd botd.service botd.toml.example
-  put_bin botd; put_unit botd.service
+  put botd botd.service
   # Config handed over from the Mac (IDs only, no secrets) as /home/arduino/botd.toml.new: check, then install.
   if [ -s /home/arduino/botd.toml.new ]; then
     botd --check-config /home/arduino/botd.toml.new || die "/home/arduino/botd.toml.new is not valid; nothing changed"
     [ -e "$ETC/botd.toml" ] && cp -p "$ETC/botd.toml" "$ETC/botd.toml.prev"
-    install -m 0644 -o root -g root /home/arduino/botd.toml.new "$ETC/botd.toml" && rm -f /home/arduino/botd.toml.new
+    place /home/arduino/botd.toml.new "$ETC/botd.toml" -m 0644 -o root -g root && rm -f /home/arduino/botd.toml.new
     echo "   installed $ETC/botd.toml (previous: botd.toml.prev)"
   fi
   [ -s "$ETC/botd.toml" ] || die "no $ETC/botd.toml: Claude hands one over as /home/arduino/botd.toml.new (the example's placeholder IDs never pass the check)"
@@ -633,7 +682,7 @@ deploy_bot() {
   local f
   for f in discord-bot.token telegram.token; do
     if [ -s "/home/arduino/.$f.new" ]; then
-      install -m 0600 -o root -g root "/home/arduino/.$f.new" "$ETC/$f" && rm -f "/home/arduino/.$f.new"
+      place "/home/arduino/.$f.new" "$ETC/$f" -m 0600 -o root -g root && rm -f "/home/arduino/.$f.new"
       echo "   installed $ETC/$f (from /home/arduino/.$f.new, now removed)"
     fi
     [ -e "$ETC/$f" ] || install -m 0600 /dev/null "$ETC/$f"
@@ -659,7 +708,7 @@ deploy_mdns_revert() {
 
 deploy_tools() {
   need_root tools; need_stage bootprof pkgplan wifictl netbench
-  local t; for t in bootprof pkgplan wifictl netbench; do put_bin "$t"; done
+  local t; for t in bootprof pkgplan wifictl netbench; do put "$t"; done
   bootprof report 0 | sed -n '1,3p'
   say "tools installed in $BIN (they replace boot-report, boot-drivers.py, debloat-plan.py, wifi-caps.py)"
 }
@@ -683,7 +732,7 @@ deploy_cleanup() {
 
 deploy_led() {
   need_root led; need_stage ledd ledd.service led.toml.example
-  put_bin ledd; put_unit ledd.service
+  put ledd ledd.service
   put_conf led.toml.example "$ETC/led.toml"
   ledd check-config "$ETC/led.toml"
   systemctl daemon-reload && systemctl enable ledd.service && systemctl restart ledd.service
@@ -696,7 +745,7 @@ deploy_led() {
 # anything. The admin page stays closed to the server.
 deploy_dashboard() {
   need_root dashboard; need_stage rdash rdash.service rdash.toml.example firewall-dashboard.toml
-  put_bin rdash; put_unit rdash.service
+  put rdash rdash.service
   put_conf rdash.toml.example "$ETC/rdash.toml"
   rdash check-config "$ETC/rdash.toml"
   restart_checked rdash.service 'listening on' 10
@@ -805,9 +854,9 @@ deploy_harden() {
   if ! awk '$2 ~ "^/home/arduino/?$" && $4 !~ /(^|,)nofail(,|$)/ {f=1} END {exit !f}' /etc/fstab; then echo "   already on (or no /home/arduino line)"
   elif ask "   Edit fstab?"; then
     [ -e "$HARD_STATE/fstab.orig" ] || cp -p /etc/fstab "$HARD_STATE/fstab.orig"
-    awk 'BEGIN{OFS="\t"} $2 ~ "^/home/arduino/?$" && $4 !~ /(^|,)nofail(,|$)/ {$4=$4",nofail,x-systemd.device-timeout=15s"} {print}' /etc/fstab > /etc/fstab.rustino-new
-    findmnt --verify --tab-file /etc/fstab.rustino-new >/dev/null 2>&1 || { rm -f /etc/fstab.rustino-new; die "the edited fstab does not verify; left unchanged"; }
-    mv /etc/fstab.rustino-new /etc/fstab
+    awk 'BEGIN{OFS="\t"} $2 ~ "^/home/arduino/?$" && $4 !~ /(^|,)nofail(,|$)/ {$4=$4",nofail,x-systemd.device-timeout=15s"} {print}' /etc/fstab > /etc/fstab.deploy-new
+    findmnt --verify --tab-file /etc/fstab.deploy-new >/dev/null 2>&1 || { rm -f /etc/fstab.deploy-new; die "the edited fstab does not verify; left unchanged"; }
+    swap_in /etc/fstab.deploy-new
     systemctl daemon-reload
   fi
   echo "5. $HARD_EPOCH to root: wand (the new one: 'sudo deploy wand') keeps its time current, and systemd"
@@ -856,7 +905,7 @@ deploy_harden_commit() {
   need_root harden-commit
   [ -e "$HARD_WD_TRIAL" ] || die "no watchdog trial running (sudo deploy harden starts one)"
   [ "$(systemctl show -p RuntimeWatchdogUSec --value)" != 0 ] || die "systemd is not using the trial setting; not committing"
-  mkdir -p "$(dirname $HARD_WD)"; install -m 0644 "$HARD_WD_TRIAL" "$HARD_WD"; rm -f "$HARD_WD_TRIAL"
+  mkdir -p "$(dirname $HARD_WD)"; place "$HARD_WD_TRIAL" "$HARD_WD" -m 0644; rm -f "$HARD_WD_TRIAL"
   say "watchdog committed ($HARD_WD): on at every boot"
 }
 
@@ -893,22 +942,22 @@ deploy_wand_update() {
   need_root wand; need_stage wand wand.service
   systemctl is-enabled -q wand.service || die "wand is not in use yet: that is 'sudo deploy wan'"
   "$S/wand" --check-config "$ETC/wan.toml" || die "the new wand refuses $ETC/wan.toml; nothing installed"
-  put_bin wand; put_unit wand.service
+  put wand wand.service
   systemctl daemon-reload
   systemctl restart wand.service
   if wand wait-online --timeout 45 && systemctl is-active -q wand.service && watchdog_settles wand.service; then
     wand status || true
     say "new wand running (back: sudo deploy rollback wand)"
   else
-    echo "deploy: the new wand is not online after 45 s; rolling back" >&2
-    deploy_rollback wand; exit 1
+    echo "deploy: the new wand is not online after 45 s" >&2
+    undo wand
   fi
 }
 
 deploy_rollback() {
   need_root rollback; local n=${1:-} u
   case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd|rdash) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd rdash";; esac
-  [ -e "$BIN/$n.prev" ] || die "no previous $n binary"
+  [ -s "$BIN/$n.prev" ] || die "no previous $n binary$([ -e "$BIN/$n.prev" ] && echo " (the file is empty: a power cut?)")"
   # configs that use new keys would stop the older binary (unknown keys are refused): say so instead
   if [ "$n" = wgd ] && grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && ! "$BIN/wgd.prev" --check-config "$ETC/wireguard.toml" >/dev/null 2>&1; then
     die "the previous wgd does not know [client] in $ETC/wireguard.toml: remove the VPN client on the VPN page (or sudo deploy vpn-client-off and delete [client]) first"
@@ -928,11 +977,14 @@ deploy_rollback() {
   if [ "$n" = routerd ] && grep -q '^\[\[dns.host\]\]' /etc/routerd.toml 2>/dev/null && ! "$BIN/routerd.prev" --check-config /etc/routerd.toml >/dev/null 2>&1; then
     die "the previous routerd does not know [[dns.host]] in /etc/routerd.toml: remove those lines first"
   fi
-  # install (unlink + new file), never cp onto the binary: a running one gives "Text file busy"
-  install -m 0755 "$BIN/$n.prev" "$BIN/$n"
+  # new files in the place of the old ones, never cp onto the binary: a running one gives "Text file busy"
+  local new=("$BIN/$n.deploy-new")
+  install -m 0755 "$BIN/$n.prev" "$BIN/$n.deploy-new"
   for u in "$n.service" "$n.socket" "$n@.service"; do
-    [ -e "$UNITS/$u.prev" ] && cp -p "$UNITS/$u.prev" "$UNITS/$u"
+    [ -s "$UNITS/$u.prev" ] || continue
+    cp -p "$UNITS/$u.prev" "$UNITS/$u.deploy-new"; new+=("$UNITS/$u.deploy-new")
   done
+  swap_in "${new[@]}"
   systemctl daemon-reload
   # (rweb-diag and rweb-log run per request from their sockets: nothing to restart)
   systemctl try-restart "$n.service" || true

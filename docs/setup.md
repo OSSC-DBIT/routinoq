@@ -60,16 +60,17 @@ R=target/aarch64-unknown-linux-gnu/release
 scp $R/{rfw,routerd,apd,wand,wgd,rweb,rweb-diag,rweb-log,sqmd,upnpd,mdnsd,ddnsd,alertd,botd,ledd,rdash,wifictl,netbench} \
     system/deploy crates/*/*.service crates/*/*.socket crates/*/*.path crates/*/*.example \
     system/router/firewall-{vpn,vpnc,dashboard}.toml arduino@<board>:bin/stage/
-ssh arduino@<board> 'cd ~/bin/stage && sha256sum $(ls | grep -vx SHA256SUMS) > SHA256SUMS'
+ssh arduino@<board> 'cd ~/bin/stage && sha256sum $(ls | grep -vx SHA256SUMS) > SHA256SUMS && sync'
 ```
 
 ## 5. Install the deploy tool
 
 ```sh
-ssh -t arduino@<board> 'sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy'
+ssh -t arduino@<board> 'sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync'
 ```
 
-Reinstall it whenever `system/deploy` changes, **before** using its new steps.
+Reinstall it whenever `system/deploy` changes, **before** using its new steps. (`sync`: this one file is not written by `deploy` itself, which makes sure that what it
+installs is on the disk; without it a power cut in the next half minute can leave it empty.)
 
 ## 6. Deploy, in this order
 

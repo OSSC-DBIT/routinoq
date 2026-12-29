@@ -45,7 +45,10 @@ The board is a live router. These rules exist because each was learned the hard 
 - **Firewall and WAN changes** roll back by themselves unless committed from a new session
   (`deploy firewall-commit`, `deploy wan-commit`): keep it that way.
 - **Install a new `system/deploy` before using its new steps** (`install -m 0755 ~/bin/stage/deploy
-  /usr/local/sbin/deploy`).
+  /usr/local/sbin/deploy && sync`).
+- **Power cuts are normal here.** A file that was just written is only in memory for up to half a minute, and a cut
+  then leaves it empty. In `system/deploy` install through `put` / `place` / `swap_in`, never `install` or `cp` straight onto
+  the final name; anything copied by hand ends with `sync`.
 - **The board has no RTC.** Anything time-triggered must tolerate the clock jumping at boot (a scheduled reboot once
   looped the board; `rweb-reboot.service` now refuses to run in the first 15 minutes after boot).
 - **Never use a device (`/dev/null`, ...) as a copy target** as root; `cp -p` copies the mode onto it.
