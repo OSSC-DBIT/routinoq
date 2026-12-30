@@ -18,6 +18,10 @@
 - The router's dashboard on this server's monitor: copy `router-screen` here and run `./router-screen install` as the
   desktop user (no root; it only writes to that user's home, `remove` undoes it). The window then opens and closes by
   itself as the router is plugged in and out. Needs `deploy dashboard` on the board.
+- A full backup of the board on this server's big disk: `backup-to-server`, run here with the board plugged in. It is on the
+  board too, so nothing else is needed: `ssh arduino@10.55.0.2 cat bin/backup-to-server > b.sh && bash b.sh`. It creates the
+  folder (asks for the administrator password), makes a backup if there is none, copies it, goes on after an interruption,
+  and opens it with the passphrase as a proof. Run the same line again after any problem.
 
 sudo.txt also holds `telegram_bot=` (the @OSSCRTBot token, 2026-12-14): used only through pipes (never printed); on the
 board it lives in /etc/rustino/telegram.token (root 0600), installed by `deploy alerts`.

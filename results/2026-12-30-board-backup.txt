@@ -1,0 +1,23 @@
+A full, encrypted backup of the board (2026-12-30)
+==================================================
+
+Why: the board is lent out for a few days; everything on it (router and desktop are on the same disk) goes to the server's hard disk.
+
+sudo board-backup make, on the running router, 07:56:12-08:10:31 (14 min 19 s, of it 4 min comparing):
+  rootfs   187248 files and folders   2960 MB   7 changed meanwhile or differ, none of them in usr, etc, boot, opt
+  home      18038                       313 MB   0
+  efi        2066                        90 MB   0
+  firmware (the disk up to the efi partition: 71 partitions), boot0, boot1: byte for byte the same as the disk afterwards
+  together 3.2 GB; 17 files with checksums. AES-256, key from the passphrase with PBKDF2 (600000 rounds).
+The space check of the first version counted old backups on the board as data to save, so a second backup would have been refused:
+fixed the same morning (tests: board-backup-test.sh 19/19 on the board).
+
+backup-to-server (the script for the server; it is on the board as ~/bin/backup-to-server):
+  tests 14/14 on Fedora with a stand-in board; the first round found that a killed run could have blocked the next one for 10 minutes.
+  Fedora VM to the real board over the USB cable, 48 MB of random data, the connection cut at 12 and 23 MB: went on from there, OK.
+  On the server, without the board (run by the owner): the tools are there, the big disk is found (6.9 TB free), the folder was made
+  with sudo, and it stops with "no board" as it should.
+  Not tried: login with the board's password (the VM used a key), the copy to the server, restoring a whole board.
+Copy on the Mac (backup/board/, git-ignored): 3.2 GB in 135 s through the VM, all 17 checksums right (macOS bash 3.2). macOS's tar lists
+the board's special file names completely (3052 of 3052). The owner opened it there with the
+passphrase: every part whole, the same number of files as on the board, RESULT: OK.

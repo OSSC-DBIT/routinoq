@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# board-backup: everything on the board in one encrypted folder, checked against the board, and readable on any computer.
+#
+#   sudo board-backup make            on the board: asks for a passphrase, writes /var/tmp/board-backup/DATE (goes on by
+#                                     itself if the connection drops)
+#   sudo board-backup status          how far it is, or how it ended
+#   board-backup check DIR            on any Linux or Mac: is the copy whole, and does the passphrase open it?
+#   board-backup cat DIR NAME         the content of one part (rootfs, home, efi: tar; firmware, boot0, boot1: raw) to stdout
+#
+# One backup covers router and desktop mode: both are on the same disk, the mode only decides what starts.
+# rootfs, home and efi are files read from the running system; firmware is the disk from its start to the first of those
+# partitions (71 small ones: loaders, radio, this board's own data), which nothing writes to. The microcontroller's program
+# lies next to them unencrypted (it is in the public repository anyway).
+# The parts hold passwords, tokens and keys: without the passphrase nobody can read them, the owner included.
+set -euo pipefail
+export PATH="/usr/sbin:/sbin:$PATH" LC_ALL=C
+
+OUT=${BB_OUT:-/var/tmp/board-backup}
+ROOT=${BB_ROOT:-/}; HOMEFS=${BB_HOME:-/home/arduino}; EFI=${BB_EFI:-/boot/efi}; DISK=${BB_DISK:-/dev/mmcblk0}
+OWNER=${BB_OWNER:-arduino:arduino}
+PARTS=(rootfs home efi firmware boot0 boot1)
+ENC=(openssl enc -aes-256-cbc -pbkdf2 -iter "${BB_ITER:-600000}")   # BB_ITER: only the tests, which need no strong key
+WORD="routinoq board backup"
+
+die() { echo "board-backup: $*" >&2; exit 1; }
+sums() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+lock() { "${ENC[@]}" -salt -pass fd:3 3< <(printf '%s' "$PASS"); }
+open() { "${ENC[@]}" -d -pass fd:3 -in "$1" 3< <(printf '%s' "$PASS"); }
+ask() { # the passphrase, from the terminal (or, for tests and scripts, BB_PASS_FILE)
+  if [ -n "${BB_PASS_FILE:-}" ]; then PASS=$(cat "$BB_PASS_FILE"); return; fi
+  read -rsp "$1" PASS < /dev/tty; echo > /dev/tty
+}
+TAR=(tar --format=posix --numeric-owner --acls --xattrs --xattrs-include='*' --one-file-system --warning=no-xdev --warning=no-file-ignored --warning=no-file-changed --warning=no-file-removed)
+dir_of() { case "$1" in rootfs) echo "$ROOT" ;; home) echo "$HOMEFS" ;; efi) echo "$EFI" ;; esac; }
+head_sectors() { if [ -n "${BB_HEAD:-}" ]; then echo "$BB_HEAD"; else cat "/sys/class/block/${DISK##*/}p72/start"; fi; }
+raw() { case "$1" in firmware) dd if="$DISK" bs=512 count="$(head_sectors)" iflag=fullblock status=none ;; *) dd if="$DISK$1" bs=1M status=none ;; esac; }
+
+# the number of the running backup, or nothing; after a restart the same number may be another program's
+running() { local pid; pid=$(cat "$OUT/run.pid" 2>/dev/null) && [ -e "/proc/$pid/cmdline" ] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q ' _work ' && echo "$pid" || true; }
+
+make() {
+  [ "$(id -u)" = 0 ] || die "needs root: sudo board-backup make"
+  local need free p2 id old
+  mkdir -p "$OUT"; chmod 755 "$OUT"
+  if [ -n "$(running)" ]; then die "one is running already: sudo board-backup status"; fi
+  for old in "${OUT:?}"/2*.part; do if [ -d "$old" ]; then rm -r "${old:?}"; fi; done   # half a run that was cut off
+  # packed it needs about half; ask for six tenths and the firmware. The backups here are not part of the next one
+  need=$(( ($(df -kP "$ROOT" "$HOMEFS" "$EFI" | awk 'NR>1 {s+=$3} END {print s}') - $(du -sk "$OUT" | cut -f1)) * 6 / 10240 + ${BB_EXTRA:-700} ))
+  free=$(df -kP "$OUT" | awk 'NR==2 {print int($4/1024)}')
+  if [ "$free" -lt "$need" ]; then
+    for old in "$OUT"/2*; do if [ -d "$old" ]; then echo "an older backup is still on the board: $(du -sh "$old" | cut -f1) in $old (delete it only when its copy is safe elsewhere)"; fi; done
+    die "not enough space on the board: $free MB free, $need MB needed"
+  fi
+  echo "The backup is encrypted. Choose a passphrase and keep it in your password manager: without it the backup is worthless."
+  ask "Passphrase (10 characters or more): "; [ "${#PASS}" -ge 10 ] || die "too short; nothing done"
+  p2=$PASS; ask "Once more: "; [ "$p2" = "$PASS" ] || die "not the same; nothing done"
+  id=$(date +%Y%m%d-%H%M%S); : > "$OUT/log"; chmod 644 "$OUT/log"; echo running > "$OUT/result"
+  printf '%s' "$PASS" | setsid nice ionice -c3 "$0" _work "$id" >> "$OUT/log" 2>&1 & echo $! > "$OUT/run.pid"
+  status "$!"
+}
+
+status() {
+  local pid; pid=${1:-$(running)}
+  [ -e "$OUT/log" ] || { echo "no backup made here yet"; return; }
+  if [ -n "$pid" ]; then echo "working (if this window closes, it goes on: sudo board-backup status)"; tail -n +1 --pid="$pid" -f "$OUT/log"; else cat "$OUT/log"; fi
+  grep -qx ok "$OUT/result" 2>/dev/null || { echo "RESULT: NOT finished. Nothing on the board was changed; run it again"; return 1; }
+}
+
+work() { # reads the passphrase from stdin
+  local id=$1 d="$OUT/$1.part" p st n bad=0
+  trap '' HUP; PASS=$(cat); umask 077; mkdir -p "$d"
+  step() { echo "$(date +%T)  $*"; }
+  printf '%s' "$WORD" | lock > "$d/passphrase-test.enc"
+  for p in rootfs home efi; do
+    step "saving $p"
+    st=0; "${TAR[@]}" --exclude="./${OUT#"${ROOT%/}/"}" -C "$(dir_of $p)" --index-file="$d/names" -cvf - . | zstd -q -3 -T3 | lock > "$d/$p.tar.zst.enc" || st="${PIPESTATUS[*]}"
+    # tar's 1 means that a file changed while it was read: normal on a running system
+    case "$st" in 0|"1 0 0") ;; *) echo "saving $p failed ($st)"; exit 1 ;; esac
+    grep -c '^\./' "$d/names" > "$d/$p.count"
+  done
+  for p in firmware boot0 boot1; do step "saving $p"; raw $p | zstd -q -3 -T3 | lock > "$d/$p.img.zst.enc"; done
+  # to read by people; the table itself is in firmware
+  if [ -b "$DISK" ]; then { sfdisk -d "$DISK" 2>/dev/null || true; } | lock > "$d/partition-table.sfdisk.enc"; fi
+  sync
+  for p in rootfs home efi; do
+    step "comparing $p with the board"
+    open "$d/$p.tar.zst.enc" | zstd -dq | tar --numeric-owner --acls --xattrs -C "$(dir_of $p)" -df - > "$d/diff" 2>&1 || true
+    { sed -E 's/^(tar: )?(\.\/[^:]*): .*/\2/' "$d/diff" | grep '^\./' || true; } | sort -u > "$d/names"; n=$(wc -l < "$d/names")
+    echo "          $(cat "$d/$p.count") files and folders, $n changed meanwhile or differ"
+    # what is written all the time may differ; a program, a setting or a key may not
+    if grep -E '^\./(usr|etc|boot|opt|lib|bin|sbin)/' "$d/names" | head -5 | grep .; then echo "          these should not differ"; bad=1; fi
+    if [ "$n" -gt 400 ]; then echo "          too many"; bad=1; fi
+    if grep -qE 'Unexpected EOF|not look like a tar|Error is not recoverable' "$d/diff"; then echo "          cannot be read back"; bad=1; fi
+  done
+  for p in firmware boot0 boot1; do step "comparing $p with the board"; cmp <(open "$d/$p.img.zst.enc" | zstd -dq) <(raw $p) || bad=1; done
+  rm -f "${d:?}/diff" "${d:?}/names"
+  mkdir "$d/sketch"; for p in "$HOMEFS"/tux-sketch/ossc_matrix/{ossc_matrix.ino,anims.h} "$HOMEFS/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin" "$HOMEFS/mcu-matrix/flash-sketch-only"; do if [ -e "$p" ]; then cp "$p" "$d/sketch/"; fi; done
+  cp "$0" "$d/board-backup"; readme "$id" > "$d/README.txt"
+  (cd "$d" && find . -type f ! -name SHA256SUMS | sort | while read -r p; do sums "$p"; done > SHA256SUMS)
+  [ "$bad" = 0 ] || { echo "the backup does not match the board"; exit 1; }
+  chmod -R u=rwX,go= "$d"; chown -R "$OWNER" "$d"; sync; mv "$d" "$OUT/$id"; sync
+  echo ok > "$OUT/result"
+  echo "RESULT: OK. $(du -sh "$OUT/$id" | cut -f1) in $OUT/$id"
+}
+
+readme() {
+  cat <<EOT
+Backup of the routinoq board (Arduino UNO Q), $1. System: $(. /etc/os-release; echo "$PRETTY_NAME"), kernel $(uname -r).
+Router and desktop mode are both in it: the same disk, the mode only decides what starts.
+
+  bash board-backup check .                                      is this copy whole, and is the passphrase right?
+  bash board-backup cat . rootfs | tar -tvf - | less             what is in it (rootfs, home, efi)
+  bash board-backup cat . rootfs | tar -xvf - ./etc/rustino      take out one folder
+
+The microcontroller's program (LED matrix and LCD), if somebody uploaded another one: folder sketch. On the board, in router mode:
+  sudo ~/mcu-matrix/flash-sketch-only ~/tux-sketch/build/ossc_matrix.ino.elf-zsk.bin
+  (is it gone from the board? copy ossc_matrix.ino.elf-zsk.bin and flash-sketch-only from the folder sketch first)
+
+The whole board: put Arduino's own image on it (arduino-flasher-cli), then bring back rootfs, home and efi from here.
+firmware, boot0 and boot1 are only for a board whose loaders or radio data are damaged. A whole restore has not been tried yet.
+EOT
+}
+
+files_of() { local p f; for p in "${PARTS[@]}"; do for f in "$1/$p".*.zst.enc; do if [ -e "$f" ]; then echo "$p $f"; fi; done; done; }
+right_pass() { [ "$(open "$1/passphrase-test.enc" 2>/dev/null | tr -d '\0')" = "$WORD" ] || die "wrong passphrase"; }
+
+check() {
+  local d=${1:?which folder?} p f n bad=0
+  [ -e "$d/SHA256SUMS" ] || die "$d is not a finished backup"
+  echo "checksums..."; (cd "$d" && if command -v sha256sum > /dev/null; then sha256sum --quiet -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS | { grep -v ': OK$' || true; }; fi) || die "the copy is damaged: copy it again"
+  (cd "$d" && [ "$(find . -type f ! -name SHA256SUMS | wc -l)" -eq "$(wc -l < SHA256SUMS)" ]) || die "files are missing or were added"
+  echo "  all $(wc -l < "$d/SHA256SUMS" | tr -d ' ') files as written on the board"
+  if [ "${2:-}" = --sums ]; then return; fi
+  ask "Passphrase: "; right_pass "$d"
+  while read -r p f; do
+    case "$f" in
+      *.tar.zst.enc) n=$(open "$f" | zstd -dq | tar -tf - | wc -l | tr -d ' '); if [ "$n" = "$(cat "$d/$p.count")" ]; then echo "  $p: $n files and folders"; else echo "  $p: $n files, $(cat "$d/$p.count") expected"; bad=1; fi ;;
+      *) if open "$f" | zstd -tq; then echo "  $p: whole"; else echo "  $p: damaged"; bad=1; fi ;;
+    esac
+  done < <(files_of "$d")
+  [ "$bad" = 0 ] || die "NOT whole"
+  echo "RESULT: OK. The backup is whole and the passphrase opens it."
+}
+
+part() {
+  local d=${1:?which folder?} f
+  f=$(files_of "$d" | awk -v p="${2:-}" '$1 == p {sub(/^[^ ]+ /, ""); print}'); [ -n "$f" ] || die "which part? ${PARTS[*]}"
+  ask "Passphrase: "; right_pass "$d"; open "$f" | zstd -dq
+}
+
+case "${1:-}" in
+  make) make ;;
+  status) status ;;
+  _work) work "$2" ;;
+  check) check "${2:-}" "${3:-}" ;;
+  cat) part "${2:-}" "${3:-}" ;;
+  *) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2 ;;
+esac

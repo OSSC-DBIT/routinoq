@@ -324,6 +324,8 @@ HD streaming (~5 Mbit/s) ~15; 4K (~25 Mbit/s) ~3. `results/2026-12-14-capacity.t
 | `crates/` | all Rust crates (table in §2); `Cargo.toml` workspace, release profile LTO + strip |
 | `system/deploy` | the deploy tool; `system/router/` firewall/NAT/routerd configs; `system/usb-wan/` USB gadget WAN |
 | `system/switch-mode` | router or normal Arduino desktop: `sudo switch-mode desktop`, `router`, `toggle`; changes only what starts at the next boot |
+| `system/board-backup` | everything on the board (files, firmware areas, the MCU sketch) in one encrypted folder that checks itself: `make`, `status`, `check DIR`, `cat DIR PART` |
+| `system/server/backup-to-server` | run on another Linux computer: fetches that backup over USB, goes on after an interruption, proves the copy |
 | `system/debloat` | takes the desktop's packages off (`apply`) and puts exactly them back (`undo`, detached, with guards) |
 | `system/tests/` | netns test suites (rfw, wand, router, rweb, wgd, mdnsd, rdash, deploy-vpn, deploy-dashboard) |
 | `system/ath-userhints/` | the ath.ko rebuild tool |

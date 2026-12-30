@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# backup-to-server: fetch a backup of the board onto this computer's big disk, and prove that it is good. Run it here, on the
+# server, with the board plugged in by USB:
+#
+#   ssh arduino@10.55.0.2 cat bin/backup-to-server > b.sh && bash b.sh
+#
+#   bash b.sh             take the board's newest finished backup; if there is none, make one first
+#   bash b.sh --new       make a new one in any case
+#
+# Safe to run again at any time: it goes on where it stopped, and never deletes or overwrites a finished backup.
+# What it asks for: the board's password (ssh, and sudo to make a backup), this computer's password only if the folder has
+# to be created, and the backup's passphrase to check it. Everything it says is also in ~/routinoq-backup.log.
+#   DEST=/some/folder and BOARD=arduino@address change where it goes and where the board is.
+set -euo pipefail
+
+BOARD=${BOARD:-arduino@10.55.0.2}
+DISK=${DISK:-/srv/server-data}
+RDIR=${BOARD_DIR:-/var/tmp/board-backup}
+RTOOL=${BOARD_TOOL:-bin/board-backup}
+LOG=${LOG:-$HOME/routinoq-backup.log}
+PAUSE=${PAUSE:-5}
+
+say() { echo "$*"; echo "$(date '+%F %T') $*" >> "$LOG"; }
+die() { say "STOPPED: $*"; say "Nothing is lost: put it right and run the same command again."; exit 1; }
+CTL=$(mktemp -d); trap 'ssh -o ControlPath="$CTL/s" -O exit "$BOARD" 2>/dev/null || true; rm -rf "${CTL:?}"' EXIT
+OPTS=(-o ControlMaster=auto -o ControlPath="$CTL/s" -o ControlPersist=600 -o StrictHostKeyChecking=accept-new
+      -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=4)
+# 9 is the lock: a connection that outlives a killed script must not keep it
+board() { ssh "${OPTS[@]}" "$BOARD" "$@" < /dev/null 9>&-; }
+board_tty() { ssh "${OPTS[@]}" -t "$BOARD" "$@" 9>&-; }
+size() { stat -c %s "$1" 2>/dev/null || echo 0; }
+mb() { echo "$(( ($1 + 524288) / 1048576 )) MB"; }
+
+find_board() {
+  local host=${BOARD#*@} i
+  for i in $(seq "${TRIES:-60}"); do
+    if timeout 4 bash -c "exec 3<>/dev/tcp/$host/22" 2>/dev/null; then return 0; fi
+    [ "$i" != 1 ] || say "The board does not answer at $host. Is it plugged into this computer by USB, and on for a minute? Waiting..."
+    sleep "$PAUSE"
+  done
+  die "no board at $host"
+}
+
+destination() { # sets DEST: a folder only this user can read, on the big disk
+  if [ -z "${DEST:-}" ]; then
+    # an unmounted disk is just an empty folder on the small one
+    [ "$(findmnt -no TARGET --target "$DISK" 2>/dev/null || true)" = "$DISK" ] || die "the big disk is not mounted at $DISK (other place: DEST=/folder bash $0)"
+    DEST=$DISK/routinoq-backup
+  fi
+  if [ ! -d "$DEST" ] && ! mkdir -p -m 700 "$DEST" 2>/dev/null; then
+    say "Creating $DEST needs this computer's administrator password:"
+    if ! sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "$DEST"; then
+      die "could not create $DEST. Without administrator rights: DEST=\$HOME/routinoq-backup bash $0"
+    fi
+  fi
+  [ -w "$DEST" ] && [ -x "$DEST" ] || die "$DEST is there, but $(id -un) may not write to it (ls -ld $DEST)"
+  exec 9> "$DEST/.lock"; flock -n 9 || die "this script is running already in another window"
+  say "Goes to $DEST ($(df -hP "$DEST" | awk 'NR==2 {print $4}') free)"
+}
+
+newest() { board "ls -1 $RDIR 2>/dev/null" | grep -E '^[0-9]{8}-[0-9]{4,6}$' | sort | tail -1 || true; }
+
+pick() { # sets ID, the backup on the board to fetch
+  if [ "$(board "p=\$(cat $RDIR/run.pid 2>/dev/null) && [ -e /proc/\$p/cmdline ] && tr '\\0' ' ' 2>/dev/null < /proc/\$p/cmdline | grep -q ' _work ' && echo alive")" = alive ]; then
+    say "The board is making a backup right now; waiting for it."
+    board_tty "sudo $RTOOL status" || die "the backup on the board did not end well"
+  fi
+  ID=$(newest)
+  if [ -n "$ID" ] && [ "${1:-}" != --new ]; then say "Newest backup on the board: $ID"; return; fi
+  say "Making a backup on the board. It asks for the board's password and for a passphrase: do not lose that one."
+  board_tty "sudo $RTOOL make" || die "the backup on the board did not end well"
+  ID=$(newest); [ -n "$ID" ] || die "no finished backup on the board"
+}
+
+progress() { # FILE TOTAL: how much is there, on the screen only
+  while sleep 2; do printf '\r   %s of %s   ' "$(mb "$(size "$1")")" "$(mb "$2")" > /dev/tty; done 2>/dev/null
+}
+
+fetch() { # NAME SUM: go on where the copy stopped; good only if the checksum is
+  local f=$1 want=$2 to="$PART/$1" total have try pid
+  if [ "$(size "$to")" != 0 ] && [ "$(sha256sum < "$to" | cut -d' ' -f1)" = "$want" ]; then return 0; fi
+  mkdir -p "$(dirname "$to")"
+  for try in $(seq 12); do
+    if total=$(board "stat -c %s $RDIR/$ID/$f" 2>/dev/null) && [ -n "$total" ]; then
+      have=$(size "$to")
+      if [ "$have" -ge "$total" ]; then : > "$to"; have=0; fi   # all there and still wrong: from the start
+      progress "$to" "$total" 9>&- & pid=$!
+      board "tail -c +$((have + 1)) $RDIR/$ID/$f" >> "$to" 2>/dev/null || true
+      kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+      if [ "$(size "$to")" = "$total" ]; then
+        if [ "$(sha256sum < "$to" | cut -d' ' -f1)" = "$want" ]; then printf '\r'; say "   $f  $(mb "$total")"; return 0; fi
+        say "   $f arrived damaged; again"
+        continue
+      fi
+    fi
+    say "   the connection broke at $(mb "$(size "$to")") of $f; going on in a moment (try $try)"
+    sleep "$PAUSE"; find_board
+  done
+  die "$f could not be copied"
+}
+
+copy() {
+  local need free sum name
+  PART=$DEST/$ID.part
+  if [ -d "$DEST/$ID" ]; then say "$ID is here already; checking it again."; return; fi
+  mkdir -p -m 700 "$PART"
+  need=$(board "du -sk $RDIR/$ID" | cut -f1); free=$(( $(df -kP "$DEST" | awk 'NR==2 {print $4}') + $(du -sk "$PART" | cut -f1) ))
+  [ "$free" -gt $((need + 102400)) ] || die "not enough space in $DEST"
+  say "Copying $ID, $(mb $((need * 1024)))"
+  board "cat $RDIR/$ID/SHA256SUMS" > "$PART/SHA256SUMS.new" && [ -s "$PART/SHA256SUMS.new" ] || die "the list of files could not be read"
+  # names from another machine: plain ones only
+  if grep -qvE '^[0-9a-f]{64}  \./[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$' "$PART/SHA256SUMS.new"; then die "the list of files looks wrong"; fi
+  mv "$PART/SHA256SUMS.new" "$PART/SHA256SUMS"
+  while read -r sum name <&4; do fetch "${name#./}" "$sum"; done 4< "$PART/SHA256SUMS"
+  sync; mv "$PART" "$DEST/$ID"; sync
+}
+
+prove() {
+  local d=$DEST/$ID tool=$DEST/$ID/board-backup i
+  bash "$tool" check "$d" --sums || die "the copy in $d is damaged. Move that folder away and run this again"
+  if ! command -v openssl > /dev/null || ! command -v zstd > /dev/null; then
+    say "RESULT: OK, copied and complete: $d. (Not opened: for that this computer needs zstd: sudo apt install zstd)"; return
+  fi
+  say "Now with the passphrase of the backup, to see that it opens:"
+  for i in 1 2 3; do
+    if bash "$tool" check "$d"; then
+      chmod -R a-w "$d"
+      say "RESULT: OK. The backup is on this computer, whole, and the passphrase opens it: $d ($(du -sh "$d" | cut -f1))"; return
+    fi
+    [ "$i" = 3 ] || say "That did not work. Once more:"
+  done
+  die "the copy is whole, but the passphrase did not open it. Try again, or make a new backup: bash $0 --new"
+}
+
+main() {
+  case "${1:-}" in ""|--new) ;; *) awk 'NR > 1 && /^#/ {sub(/^# ?/, ""); print; next} NR > 1 {exit}' "$0"; exit 2 ;; esac
+  say "Backup of the board to this computer"
+  destination; find_board
+  board true || die "could not log in on the board"
+  pick "${1:-}"; copy; prove
+}
+main "$@"
