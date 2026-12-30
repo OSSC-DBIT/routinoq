@@ -20,6 +20,10 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
   The previous version for `deploy rollback` is no longer lost to an empty file or to running a step twice; an empty file in
   the stage is refused; `deploy status` names empty files and a step that stopped halfway. A step run twice
   with the same version no longer goes back by itself (routerd, wand): it says how to. New suite: deploy-powercut (30 checks).
+- `switch-mode`: the board as a router or as a normal Arduino desktop, and back, with one command and a restart.
+- `debloat undo` puts back exactly the packages that were taken off, runs apart from the ssh session, downloads everything first
+  and refuses if apt would remove or upgrade something the board needs or change how it boots. Start-up files that Debian rewrote
+  meanwhile are put back, and the desktop's services stay off until `switch-mode desktop`.
 - "The internet is slow" instead of "No internet" on the admin page and the dashboard when the line is only jammed.
   `wand` hears pings that are answered after its time limit and writes how long they take (`late_rtt_ms`); no answer at all is
   still "No internet", and the failover works as before.

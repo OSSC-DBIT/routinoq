@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# switch-mode: the UNO Q as a router (this project) or as a normal Arduino desktop, and back.
+#
+#   switch-mode                 say which mode is set, and which one is running
+#   sudo switch-mode desktop    desktop, Wi-Fi like a laptop, App Lab; the router's services stay installed but off
+#   sudo switch-mode router     the router again, exactly as it was
+#   sudo switch-mode toggle     the other one
+#
+# It only changes what starts at the next boot, so nothing is cut off while it works; then it offers to restart.
+# What was on in router mode is written down first (STATE), and `router` puts that back. No setting, password or
+# key of the router is changed or removed. The MCU and what talks to it (arduino-router, the loader's flag) are
+# not touched. Safe to run again after a power cut: it goes on from the written record.
+set -euo pipefail
+
+STATE=/var/lib/rustino/switch-mode
+UNITS=/etc/systemd/system
+NMDIR=/etc/NetworkManager
+EPOCH=/var/lib/systemd/timesync/clock
+FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
+# this project's units; what else it may have installed is found by name (rweb-*, routerd-*)
+ROUTER=(rfw apd routerd wand rweb wgd mdnsd alertd botd sqmd upnpd ledd ddnsd rdash rrouter)
+# what the board runs as it comes from Arduino, and the router does not
+STOCK=(NetworkManager.service NetworkManager-wait-online.service NetworkManager-dispatcher.service systemd-timesyncd.service
+       avahi-daemon.socket avahi-daemon.service bluetooth.service ModemManager.service udisks2.service accounts-daemon.service
+       lightdm.service containerd.service docker.socket docker.service arduino-app-cli.service arduino-cloud-connector.service)
+
+MORE=/var/lib/rustino/desktop-units   # what else the desktop's packages start at boot, written by `debloat undo`
+
+die() { echo "switch-mode: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo switch-mode $1"; trap sync EXIT; }
+# units_that_are WHAT UNIT...: those in one state (enabled), or all that exist (there)
+units_that_are() {
+  local what=$1; shift; [ $# -gt 0 ] || return 0
+  paste -d' ' <(printf '%s\n' "$@") <(systemctl is-enabled "$@" 2>/dev/null) |
+    awk -v w="$what" 'NF == 2 && $2 != "not-found" && (w == "there" || $2 == w) {print $1}'
+}
+has() { local x=$1 y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
+more_stock() { local u; if [ -r "$MORE" ]; then while read -r u; do has "$u" "${STOCK[@]}" || STOCK+=("$u"); done < "$MORE"; fi; }
+set_mode() { if [ -e "$STATE" ]; then echo desktop; else echo router; fi; }
+
+ours() { # every unit of this project that is there
+  local n f
+  for n in "${ROUTER[@]}"; do if [ -e "$UNITS/$n.service" ]; then echo "$n.service"; fi; done
+  for f in "$UNITS"/rweb-*.{path,socket,timer} "$UNITS"/routerd-*.timer; do if [ -e "$f" ]; then echo "${f##*/}"; fi; done
+}
+
+boot() { # boot enable|disable UNIT...: in one go; if that fails, one by one, so that one bad unit stops no other
+  local what=$1 u out bad=0; shift; [ $# -gt 0 ] || return 0
+  if systemctl "$what" "$@" > /dev/null 2>&1; then echo "   $(printf '%s ' "${@%.service}")"; return 0; fi
+  for u in "$@"; do out=$(systemctl "$what" "$u" 2>&1) || { echo "   $u: could not $what it: $out" >&2; bad=1; }; done
+  return $bad
+}
+
+desktop() {
+  need_root desktop
+  more_stock
+  [ -e "$FLAG" ] || die "$FLAG is missing: the next boot would flash the MCU's loader. Nothing changed"
+  local f stock mine; mapfile -t stock < <(units_that_are there "${STOCK[@]}"); mapfile -t mine < <(ours)
+  has lightdm.service "${stock[@]}" && [ -x /usr/sbin/lightdm ] || die "the desktop is not installed. First: sudo debloat undo"
+  has NetworkManager.service "${stock[@]}" || die "NetworkManager is missing; without it there is no Wi-Fi on the desktop"
+  if [ ! -e "$STATE" ]; then
+    # the record first, complete and on the disk, before anything changes
+    rm -rf "$STATE.new"; mkdir -p "$STATE.new/nm"; chmod 0700 "$STATE.new"
+    units_that_are enabled "${mine[@]}" "${STOCK[@]}" > "$STATE.new/enabled"
+    systemctl get-default > "$STATE.new/target"
+    if [ -L /etc/resolv.conf ]; then readlink /etc/resolv.conf > "$STATE.new/resolv"; fi
+    grep -qE '^(wand|apd)\.service$' "$STATE.new/enabled" || die "neither wand nor apd is on at boot: this is not the router's setup. Nothing changed"
+    sync; mv -T "$STATE.new" "$STATE"; sync
+  else
+    say "the record of the router is already there: going on with it"
+  fi
+  # on before off: a power cut in between leaves a board with too many network services, never with none
+  say "desktop, App Lab and Arduino's services on at boot"
+  boot enable "${stock[@]}" || true
+  for f in "${STOCK[@]}"; do has "$f" "${stock[@]}" || echo "   $f: not installed"; done
+  say "normal networking"
+  # NetworkManager gets the Wi-Fi chip back; the old access point profile would make it an access point again
+  for f in "$NMDIR/conf.d/90-rustino-wlan0.conf" "$NMDIR/system-connections/rustino-ap.nmconnection"; do
+    if [ -e "$f" ]; then mv -fT "$f" "$STATE/nm/${f##*/}"; echo "   ${f##*/} put aside"; fi
+  done
+  if [ -L /etc/resolv.conf ]; then
+    # NetworkManager writes the real servers as soon as it is connected
+    { echo "# until NetworkManager writes this file"; echo "nameserver 1.1.1.1"; } > /etc/resolv.conf.switch-new
+    chmod 0644 /etc/resolv.conf.switch-new; mv -fT /etc/resolv.conf.switch-new /etc/resolv.conf
+  fi
+  if [ -e "$EPOCH" ]; then chown systemd-timesync:systemd-timesync "$EPOCH" || echo "   note: $EPOCH keeps its owner" >&2; fi
+  say "router services off at boot"
+  mapfile -t mine < <(units_that_are enabled "${mine[@]}")
+  boot disable "${mine[@]}"
+  systemctl set-default graphical.target > /dev/null 2>&1 || die "could not set the desktop as what starts at boot; run this again"
+  done_msg desktop
+}
+
+router() {
+  need_root router; more_stock
+  [ -e "$STATE" ] || die "router mode is already set"
+  [ -s "$STATE/enabled" ] && [ -s "$STATE/target" ] || die "the record in $STATE is damaged; nothing changed"
+  local f on there off
+  mapfile -t on < "$STATE/enabled"; mapfile -t there < <(units_that_are there "${on[@]}")
+  [ ${#on[@]} = ${#there[@]} ] || die "these are gone, install them again first (sudo deploy ...): $(for f in "${on[@]}"; do has "$f" "${there[@]}" || printf '%s ' "$f"; done). Nothing changed"
+  say "router services on at boot"
+  boot enable "${on[@]}"
+  systemctl set-default "$(cat "$STATE/target")" > /dev/null 2>&1 || die "could not set what starts at boot; run this again"
+  say "the router's networking"
+  for f in "$STATE"/nm/*; do
+    case "$f" in *.conf) mv -fT "$f" "$NMDIR/conf.d/${f##*/}" ;; *.nmconnection) mv -fT "$f" "$NMDIR/system-connections/${f##*/}" ;; esac
+  done
+  if [ -s "$STATE/resolv" ]; then ln -sfnT "$(cat "$STATE/resolv")" /etc/resolv.conf.switch-new; mv -fT /etc/resolv.conf.switch-new /etc/resolv.conf; fi
+  if [ -e "$EPOCH" ]; then chown root:root "$EPOCH" || echo "   note: $EPOCH keeps its owner" >&2; fi
+  say "desktop and Arduino's services as they were in router mode"
+  mapfile -t off < <(for f in "${STOCK[@]}"; do has "$f" "${on[@]}" || echo "$f"; done)
+  mapfile -t off < <(units_that_are enabled "${off[@]}")
+  boot disable "${off[@]}" || true
+  # last: until here a second run does it all again. Renamed first, so a cut never leaves half a record
+  rm -rf "$STATE.old"; sync; mv -T "$STATE" "$STATE.old"; sync; rm -rf "$STATE.old"
+  done_msg router
+}
+
+done_msg() {
+  sync
+  say "$1 mode is set. It starts with the next restart"
+  if [ "$1" = desktop ]; then echo "   back to the router: sudo switch-mode router"; fi
+  local a=n; if [ -t 0 ]; then read -rp "Restart now? [y/N] " a; fi
+  case "$a" in y|Y|yes) systemctl reboot ;; *) echo "   later: sudo reboot" ;; esac
+}
+
+status() { # without root the record cannot be seen, so it goes by what starts at boot
+  local now=router set=router
+  if systemctl is-active -q graphical.target; then now=desktop; fi
+  if [ "$(systemctl get-default)" = graphical.target ]; then set=desktop; fi
+  echo "set:     $set"
+  echo "running: $now$([ "$now" = "$set" ] || echo "   (restart to change: sudo reboot)")"
+}
+
+case "${1:-status}" in
+  status)  status ;;
+  desktop) desktop ;;
+  router)  router ;;
+  toggle)  if [ "$(set_mode)" = router ]; then desktop; else router; fi ;;
+  *)       sed -n '2,12p' "$0"; exit 2 ;;
+esac

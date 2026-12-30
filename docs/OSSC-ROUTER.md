@@ -323,6 +323,8 @@ HD streaming (~5 Mbit/s) ~15; 4K (~25 Mbit/s) ~3. `results/2026-12-14-capacity.t
 |---|---|
 | `crates/` | all Rust crates (table in §2); `Cargo.toml` workspace, release profile LTO + strip |
 | `system/deploy` | the deploy tool; `system/router/` firewall/NAT/routerd configs; `system/usb-wan/` USB gadget WAN |
+| `system/switch-mode` | router or normal Arduino desktop: `sudo switch-mode desktop`, `router`, `toggle`; changes only what starts at the next boot |
+| `system/debloat` | takes the desktop's packages off (`apply`) and puts exactly them back (`undo`, detached, with guards) |
 | `system/tests/` | netns test suites (rfw, wand, router, rweb, wgd, mdnsd, rdash, deploy-vpn, deploy-dashboard) |
 | `system/ath-userhints/` | the ath.ko rebuild tool |
 | `system/mcu-matrix/` | LED matrix sketch + `flash-sketch-only` |
@@ -366,6 +368,14 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    - Still to test (morning, someone at the board): a **power cut** (the boot should start at most 5 min behind),
      and the **shut down** (then replug).
 
+0h. **Router or desktop** (2026-12-30, results/2026-12-30-desktop-mode.txt): the board is to be lent out for a few days as a normal
+   Arduino desktop: router off, its settings and secrets stay on it (the owner's choice), App Lab on. `sudo switch-mode desktop`,
+   `router` or `toggle`, then a restart; tried in both directions on the board, the way back typed in the desktop's own terminal.
+   **In router mode since 07:31.** `sudo debloat undo` put back the 720 packages taken off on 2026-12-13.
+   Not shown yet: the picture on a real monitor. A sketch uploaded from App Lab replaces ours on the LED matrix. `apt upgrade`
+   may rebuild the start-up image with a driver that starts the audio processor too early (see the results file), or bring a newer
+   kernel, for which our patched Wi-Fi and traffic-shaping modules would have to be rebuilt. With a monitor hub on the USB-C port
+   there is no `usb0`.
 0d. Dashboard on the server's monitor (`rdash`): **deployed on the router 2026-12-27**, firewall rule confirmed; the page
    and `/api/live` answer over the cable with every part present (results/2026-12-27-dashboard.txt). `router-screen` is
    installed on the server since 2026-12-28 (over SSH, so without the icon; it uses Brave). Left: move the

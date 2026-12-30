@@ -1,0 +1,37 @@
+The desktop is back, and the board switches between router and desktop (2026-12-30)
+==================================================================================
+
+Asked 2026-12-29: the board is lent out for a few days as a normal Arduino desktop; router off, App Lab on, private data stays.
+
+1. sudo debloat undo (06:00-06:05)
+   720 packages back, none removed, none of the protected ones upgraded; dpkg --audit clean.
+   The check stopped it: /boot/efi had changed. Two files:
+   - the start-up image (initrd) of the running kernel 7.2.11, rebuilt by Debian at 06:05. All of the old one was in it, but
+     also qcom_q6v5_pas and four drivers it needs. That driver starts the audio processor by itself; in the image its firmware
+     cannot be read (it is on the root file system). Building the image on this board puts it in every time (tried twice); the
+     image of 2026-12-13 does not have it. Why is not established (likely: dracut-install follows the devices of the running system).
+   - the boot menu entry: the same options, `quiet` in another place.
+   debloat now puts the old start-up files back (the kernel is the same) and compares them with the sums from before.
+   Not tried: starting with the rebuilt image. Arduino's remoteproc_audio_fixup.service may repair the sound then.
+   `apt upgrade` on the board can bring such an image back at any time; the same is likely on every UNO Q.
+2. What the packages switched on at boot (Bluetooth, login screen, udisks2, ...: 9 units) is off again until switch-mode desktop,
+   so that the way back to the router does not bring it along.
+3. Restart as a router (06:43): 23.2 s, 0 failed units, all 12 router services, WAN online, admin page and dashboard 200, modem and
+   audio processor running, sound card there.
+4. sudo switch-mode desktop, restart (06:48): 23.8 s, 0 failed units; login screen, NetworkManager, Bluetooth, Docker, App Lab's
+   service, clock and MCU link run; no router service does. Internet over the USB cable works (NetworkManager), so ssh does too.
+   Wi-Fi: 8 networks seen, 3 on 5 GHz; not connected: the saved network in range is set not to connect by itself.
+
+5. The desktop, seen without a monitor (07:14-07:30): its XFCE session shown in a window of the Fedora VM (rootful Xwayland, X11
+   through ssh, nothing installed on the board, settings in a temporary folder). Wallpaper, menu, terminal, network and Bluetooth
+   icons, App Lab 0.13.0 with the board recognised; the owner connected the Wi-Fi from the network icon.
+   WebKit programs (App Lab) hung in that window until the DRI3 extension was hidden from them: it hands over file descriptors,
+   which a network cannot carry. A screen on the board itself is not affected by that.
+   With the cable's connection switched off on the desktop the board stayed reachable over Wi-Fi (ssh arduino@ossc.local).
+6. The way back, typed by the owner in the desktop's own terminal: sudo switch-mode router, restart (07:31): 23.3 s, 0 failed units,
+   the same 42 units on at boot as before the desktop, 12 router services active, no desktop service, WAN online, admin page and
+   dashboard 200, modem and audio processor running, the start-up image untouched.
+
+Not shown yet: the picture on a real monitor.
+
+Tests on the board: switch-mode 23/23, debloat-undo 25/25.
