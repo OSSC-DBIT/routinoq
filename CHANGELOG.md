@@ -20,6 +20,8 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
   The previous version for `deploy rollback` is no longer lost to an empty file or to running a step twice; an empty file in
   the stage is refused; `deploy status` names empty files and a step that stopped halfway. A step run twice
   with the same version no longer goes back by itself (routerd, wand): it says how to. New suite: deploy-powercut (30 checks).
+- `deploy blocklists` and the weekly job try each download up to five times and keep the old list when one fails: one of
+  GitHub's four addresses answers neither at home nor at the club.
 - `board-backup`: everything on the board in one encrypted folder, compared with the board and readable on any Linux or Mac.
   `backup-to-server` fetches it onto a server with one command, goes on after an interruption and proves the copy.
 - `switch-mode`: the board as a router or as a normal Arduino desktop, and back, with one command and a restart.

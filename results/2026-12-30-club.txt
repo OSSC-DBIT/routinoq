@@ -1,0 +1,16 @@
+The router at the club, plugged into the server (2026-12-30, from 12:42)
+=======================================================================
+
+- Backup: backup-to-server on the real server, RESULT: OK at 12:45:53 (3.2 GB, the passphrase opens the copy).
+- No internet from the start until 12:50:18: the address came at once (12:42), the pings to 1.1.1.1 and 9.9.9.9 failed for 7.5 minutes.
+  Cause: the server itself was offline. Its own cloudflared failed at the same time (TLS handshakes cut off, DNS lookups failed) and
+  was connected again at 12:50:50. The router and the server's rules had no part in it; the router came back by itself.
+  Why the college line failed is not known (handshakes cut off after connecting would fit a network login that had run out).
+- 12:53-13:53 Berserk mode, started from the panel. 14:48: ping 2.5 ms, 74 Mbit/s down on a laptop over Wi-Fi (limit set to 79).
+- The server calls the cable usb0 now, not enx02554e4f5102 as in December. The profile finds it by its MAC address.
+- `deploy blocklists`: 2 of 7 downloads broke off (gambling, doh). 185.199.109.133, one of the four addresses of
+  raw.githubusercontent.com, does not answer from the club (0 of 4 from the router, 0 of 3 from a laptop; the other three always).
+  At home one of the four did not answer either (2026-12-28).
+  deploy now tries again; installed and run at 15:09, 85,523 names in use (deploy-blocklists-test 9/9, power-cut, dashboard and VPN suites 0 failures).
+- Server access with the real server: a laptop off the list was refused (14:50, 14:57); put on the list from the panel at 15:03 it
+  reaches the server's port 22 at 10.55.0.1 and at its college address.

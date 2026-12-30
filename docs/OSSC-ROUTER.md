@@ -214,7 +214,7 @@ bare `ssh` are swallowed at login. `/usr/local/sbin/deploy status` (no sudo) sho
 | harden (2026-12-16, **done** 22:15 IST, all 6 items; watchdog committed 22:18; reboot test 22:33 passed: watchdog on, /home mounted, no failed unit, no restarts) | `sudo deploy harden` (asks for each item), `deploy harden-commit` (from a NEW session: keeps the watchdog), `deploy harden-status`, `deploy harden-undo` | hardware watchdog **on trial** in `/run/systemd/system.conf.d` (any reset drops it) until `harden-commit` copies it to /etc (qcom_wdt, max 32 s, `nowayout` 0: `RuntimeWatchdogSec=20s`, `RebootWatchdogSec=30s`), `kernel.panic=10` (was 0: a panic hung the board), no start limit + back-off to 1 min for wand apd routerd rweb mdnsd ledd sqmd wgd upnpd, `nofail` on /home/arduino (a bad /home would stop the boot in emergency mode), epoch file root-owned for wand, apt-daily timers off; item 7 (built 2026-12-16 night, **not run**): `fsck.repair=yes` on the running kernel's boot entry and /etc/kernel/cmdline (backups in /var/lib/rustino/harden, undone by `harden-undo`; tested in a user namespace on copies). A rerun skips the items already done |
 | wand update | `sudo deploy wand` (2026-12-16): a new wand over a committed one: checks the config with the new binary, rolls back by itself if no WAN is online after 45 s. (`deploy wan` is the NetworkManager migration: its revert would bring NetworkManager back) | done 2026-12-16 22:16 IST (online in 200 ms, synced in 2 s) |
 | server access | rfw: `deploy firewall` + `firewall-commit`; routerd: `[[dns.host]]` in /etc/routerd.toml + `deploy routerd`; rweb: `deploy web` (the Security > Server access page); server: one ufw rule (§8) | rfw + routerd done 2026-12-16 22:35/22:36 IST (rfw to be **redeployed** first: the reply fix, §12 0b); **2026-12-28 18:02 IST: rfw and the page with the three-dots menu deployed, the limit is on; your own devices and the ufw rule are left** (§12 0b) |
-| Berserk mode | the new `deploy` first (rollback guards, strict lists), then `deploy blocklists`, `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy web`, `deploy dashboard` | **done 2026-12-28 20:20 IST**, except the weekly refresh of the strict lists: `sudo deploy blocklists` failed at home (one of GitHub's four file servers does not answer there, and the VM's DNS gives only that one), so the lists were put in place by hand; run it again at the club (`system/tests/berserk-netns-test.sh` 50/50 on the board's kernel) |
+| Berserk mode | the new `deploy` first (rollback guards, strict lists), then `deploy blocklists`, `deploy firewall` + `firewall-commit`, `deploy routerd`, `deploy web`, `deploy dashboard` | **done 2026-12-28 20:20 IST**; the weekly refresh of the strict lists since 2026-12-30 15:09, with a `deploy blocklists` that tries again: one of GitHub's four file servers answers neither at home nor at the club (`system/tests/berserk-netns-test.sh` 50/50 on the board's kernel) |
 | dashboard | `sudo deploy dashboard` → (new session) `sudo deploy firewall-commit`; `dashboard-off`; then on the server, as the desktop user: `router-screen install` | router part **deployed** 2026-12-27; `router-screen` installed on the server 2026-12-28 over SSH (Brave), its window not seen yet |
 | native AP trial | `sudo ~/bin/stage/apd-native-trial [MINUTES]` (stops apd.service, runs the native AP, always restores apd.service on exit) | ready |
 
@@ -278,8 +278,9 @@ See `system/server/README.md`. Profile `unoq-usb` (shared, 10.55.0.1/24, IPv6 of
 are active; NetworkManager's shared mode inserts its own iptables rules when the link comes up (verified 2026-12-14:
 nm-sh-in accepts DHCP/DNS, nm-sh-fw forwards 10.55.0.0/24, MASQUERADE), so no ufw change was needed.
 For server access to services run on the server itself (not only Docker's published ports), one rule, approved
-2026-12-16 but **not added yet** (morning): `sudo ufw allow in on enx02554e4f5102 from 10.55.0.2 comment 'routinoq:
-devices the router allows'` (undo: `sudo ufw delete allow in on enx02554e4f5102 from 10.55.0.2`). Add it only
+2026-12-16 but **not added yet** (on 2026-12-30 the server called the cable `usb0`, not `enx02554e4f5102`; look first:
+`ip -br addr | grep 10.55.0.1`): `sudo ufw allow in on usb0 from 10.55.0.2 comment 'routinoq:
+devices the router allows'` (undo: `sudo ufw delete allow in on usb0 from 10.55.0.2`). Add it only
 after Server access is on and confirmed on the router, or every device and guest gets all of the server's ports.
 
 ## 9. The MCU (LED matrix)
@@ -380,8 +381,8 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    there is no `usb0`.
 0d. Dashboard on the server's monitor (`rdash`): **deployed on the router 2026-12-27**, firewall rule confirmed; the page
    and `/api/live` answer over the cable with every part present (results/2026-12-27-dashboard.txt). `router-screen` is
-   installed on the server since 2026-12-28 (over SSH, so without the icon; it uses Brave). Left: move the
-   board back to the server, run `bash ~/router-screen install` once more on its desktop, and see the window open and
+   installed on the server since 2026-12-28 (over SSH, so without the icon; it uses Brave). The board is on the
+   server since 2026-12-30 12:42. Left: run `bash ~/router-screen install` once more on its desktop, and see the window open and
    close with the cable.
 0b. Server access (2026-12-16 night): rfw `[server]` + routerd `[[dns.host]]` deployed (no `[server]` in the file
    yet, so nothing is restricted); the admin page (Security > Server access) and the server's ufw rule wait for the
@@ -397,7 +398,8 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    (results/2026-12-28-server-access.txt). Tested from the click to the packets on the board's kernel
    (`system/tests/server-access-netns-test.sh`, 28/28). The real server's addresses, read by its owner the same evening: 30 with its Docker networks, all covered except
    the college one, which is on the list too since that evening (`ssh tower 'bash -s' <
-   system/server/access-check`, run by its owner, checks the list again later). **Left:** allow your own devices; the ufw rule (§8) last. `access-check` also runs on a phone (Termux).
+   system/server/access-check`, run by its owner, checks the list again later). Seen with the real server on 2026-12-30: a laptop
+   off the list refused, on the list let in (results/2026-12-30-club.txt). **Left:** the ufw rule (§8), if wanted. `access-check` also runs on a phone (Termux).
 0f. Admin page polish (**deployed** 2026-12-29 09:22 IST): a change keeps you on its page
    (no reload, no jump to Changes), the Confirm bar with the time left is on every page, More and the sidebar keep their
    place, a shorter device list on phones, plainer words. Only `rweb` changes; configs and status files stay as they are.

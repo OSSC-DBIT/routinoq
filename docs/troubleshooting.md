@@ -23,7 +23,7 @@ cannot reach its gateway, the USB link is the problem.
 1. **Cable and port.** Many USB-A to USB-C cables carry no data, or are too weak: on the host, `journalctl -k`
    shows nothing at all (charge-only cable) or `device not accepting address, error -71` (bad signal). Use a short
    data cable, preferably USB-C to USB-C, or a powered hub.
-2. **The host.** On a Linux host the board appears as `enx02554e4f5102` with `10.55.0.1/24`
+2. **The host.** On a Linux host the board appears as `enx02554e4f5102` (or `usb0`) with `10.55.0.1/24`
    (`nmcli device`). The `unoq-usb` profile matches by MAC, so any working port is fine.
 3. **A Mac with Internet Sharing** can stall the link (both sides keep running, nothing passes): unplug and replug,
    or move the board to a Linux host.

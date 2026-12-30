@@ -5,7 +5,7 @@
   (SSH_ASKPASS for ssh; stdin for `sudo -S`). The value is never printed or stored elsewhere. The ssh alias `tower`
   goes through cloudflared (`~/.ssh/config`).
 - NetworkManager profile `unoq-usb` (made 2026-12-13): ipv4.method shared, 10.55.0.1/24, interface `enx02554e4f5102`
-  (the board's USB gadget presents host MAC 02:55:4e:4f:51:02, so the name is fixed), IPv6 off, autoconnect.
+  (the board's USB gadget presents host MAC 02:55:4e:4f:51:02, so the profile finds it by that; the name was `usb0` on 2026-12-30), IPv6 off, autoconnect.
 - `setup-server-for-router` (run 2026-12-14): a fixed lease for the board, **10.55.0.2**
   (`/etc/NetworkManager/dnsmasq-shared.d/90-ossc-router.conf`). Undo: delete that file.
 - Firewall: ufw is active (deny incoming, deny routed) and Docker's FORWARD policy is DROP (68 containers). NM's

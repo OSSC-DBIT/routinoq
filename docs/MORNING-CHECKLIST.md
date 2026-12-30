@@ -193,7 +193,7 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
      `sudo deploy web`.
   4. Security > Server access: add your own devices, switch it on, confirm within 2 min. Add the server's
      college address on that page if it is not listed (`128.0.88.26`).
-  5. On the server: `sudo ufw allow in on enx02554e4f5102 from 10.55.0.2 comment 'routinoq: devices the router
+  5. On the server: (the cable's name first: `ip -br addr | grep 10.55.0.1`; `usb0` on 2026-12-30) `sudo ufw allow in on usb0 from 10.55.0.2 comment 'routinoq: devices the router
      allows'` (approved; not added yet).
   6. Move the board back to the server; from an allowed device, an unlisted one and a guest: `server.lan` and
      128.0.88.26 (allowed: connects; others: refused at once).
@@ -218,7 +218,7 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   4. On the server's own desktop, as the desktop user: `bash ~/router-screen install` (again: the first time was over SSH,
      without the icon). Undo: `bash ~/router-screen remove`,
      `sudo deploy dashboard-off`.
-- **Berserk mode** (steps 1-2 done 2026-12-28 20:20 IST, but `deploy blocklists` failed at home: run it once at the club; of step 3 the phone check is left; results/2026-12-28-berserk.txt):
+- **Berserk mode** (steps 1-2 done 2026-12-28 20:20 IST, `deploy blocklists` 2026-12-30 at the club; of step 3 the phone check is left; results/2026-12-28-berserk.txt):
   1. Stage rfw, routerd, rweb (+ rweb-diag, rweb-log), rdash and the new `deploy`; no unit changes.
   2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, then `sudo deploy blocklists` (new: the strict lists,
      also in the weekly job), `sudo deploy routerd`, `sudo deploy firewall`, from a NEW session `sudo deploy firewall-commit`,
