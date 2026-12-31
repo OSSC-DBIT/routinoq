@@ -1,0 +1,84 @@
+Automatic speed for SQM (sqmd `auto = true`), 2026-12-31
+========================================================
+
+Why: the limit was set to 79/216 Mbit/s on 2026-12-15 for a line of 86-90/240. On 2026-12-31 the college line measures about 900 both ways at
+the server, so the old limit only slows the Wi-Fi (74 Mbit/s on a laptop on 2026-12-30).
+
+Deployed 2026-12-31 (sqmd 63e5232821f346d8, rweb, rdash) with the automatic speed OFF: see "The real home line, in turn" for why.
+
+Tested in throwaway network namespaces, without root, with real TCP through a made-up line (htb + a dumb queue of 1.5 MB):
+
+The deployed sqmd (sha256 63e5232821f346d8...) on the board (7.2.11-arduino1+):
+  sqmd-auto-netns-test.sh (new, 54 checks)     0 failures, twice in a row, about 75 s each
+  sqmd-netns-test.sh (as before)               43/43
+An earlier full run had 1 failure that was the test's own: `tc | grep -q` under pipefail (47 of 180 looks said "missing" with the class there
+180 times). Fixed.
+
+Board, start 10 Mbit/s, range 4 to 60 (times of an earlier build; the deployed one: 12.4 s up, 1.2 and 2.7 s down, pings 5 and 14 ms):
+  line of 100 Mbit/s            down 10 -> 60 in 12.1 s, up in 12.5 s; the other direction is left alone; the qdisc is changed in place
+  line drops to 15              followed in 0.8 s (down) and 2.0 s (up); ping while the traffic runs on: 0 ms and 4 ms; rate 14.1
+  the same with a fixed 60      ping 536 ms (the control: the test really has a queue)
+  line dead                     "no answers", no cut; fast again when it is back
+  home line, 3 Mbit/s up,       limits 79/216 as at the club: the upload rate is found in 1.8 s; ping during the upload 3 ms; downloads at the
+    queue of 0.8 s              same time keep their rate
+  drop to 15 with 5 MB queued   (2.7 s of delay) found in 1.1 s (down) and 2.5 s (up), never back up in the next 25 s, ping after that 8 and 1 ms
+  somebody else fills the line  the cuts that shortened the delay (half of the queue was the router's own) stay, the ones that did not are undone after
+    (40 Mbit/s, 8 UDP senders)  11 s; the rate stays at 6-8 Mbit/s and goes up again within 38 s after they stop
+  one of three addresses dead   no difference
+  no permission to ping         "error" in the status, the configured rate stays, sqmd runs on
+  htb + fq_codel instead        works the same
+  sqmd                          2.3 MB of memory
+
+CPU (the earlier build), board, two downloads in namespaces (virtual cables, no NAT, USB or Wi-Fi), traffic generator included, 5 s each. The first row is not
+"no shaping": there the made-up line itself holds the traffic to 250 with htb, so the rows compare cake with htb, not cake with nothing:
+  no SQM, line of 250 (htb)     251 Mbit/s   47 % of the four cores, busiest core 48 %
+  automatic, first 5 s from 79  101 Mbit/s   37 %
+  automatic, at 250             247 Mbit/s   43 %, busiest core 44 %; no cuts; 79 -> 250 in about 8 s
+
+Found by the tests: real TCP fills only 80-85 % of a rate that is climbing (the newest rate was never in use), so the first version climbed
+in fits and starts (9.6 to 29.8 s for the same check). The load is now measured against the mean rate over the same time.
+
+The real home line (Internet Sharing), the installed sqmd with its fixed 79/216, 5 s each: at rest 1.1.1.1 31 ms, 9.9.9.9 47 ms, 8.8.8.8 46 ms (25 to
+95), all through the live firewall; download 76 Mbit/s, ping 57 ms (up to 178); upload 3 Mbit/s, ping 525 ms (299 to 888).
+That upload showed two faults of the first version, which would have done nothing here: 3 of 216 did not count as "busy" (a ping every 10 s
+only, nobody to blame), and the lowest rate was a quarter of the limit (54). Its simulator had let uploads count faster than the line carries
+them. Now: over 1 Mbit/s is busy, the lowest rate is 1 Mbit/s, and a cut that does not help in 5 s is undone and the other direction tried.
+A review of that undo found two more faults, first shown by new simulator tests, then fixed: with 5 s of queue behind the line the right cuts were
+undone (an answer takes 5 s there; the time to help now grows with the delay), and an undo could go back over a rate that had helped.
+
+The real home line, in turn (Mac's Internet Sharing over Wi-Fi; the deployed sqmd; 20 s each, the first 7 s not counted, four connections, ping 1.1.1.1
+every 0.2 s; the order changes from pair to pair). "over": share of the pings over 150 ms:
+  upload     fixed 79/216                             automatic, starts there
+    pair 1   5.5 Mbit/s, median 1997 ms, over 100 %   2.6 Mbit/s, median 35 ms, over 37 %
+    pair 2   5.0 Mbit/s, median 2289 ms, over 100 %   3.2 Mbit/s, median 43 ms, over 0 %
+    pair 3   1.9 Mbit/s, median 1033 ms, over 100 %   2.8 Mbit/s, median 78 ms, over 43 %
+  download
+    pair 1    71 Mbit/s, median 56 ms, over 23 %       14 Mbit/s, median 344 ms, over 68 %
+    pair 2    70 Mbit/s, median 40 ms, over 5 %       156 Mbit/s, median 52 ms, over 7 %
+    pair 3    72 Mbit/s, median 39 ms, over 0 %       105 Mbit/s, median 41 ms, over 5 %
+  at rest    median 44 to 50 ms, over 0, 8, 0 and 0 %
+The line has slow spells of its own: at rest, 6.6 s of 400 to 750 ms in one minute, seen by the Mac and the router at the same time and not on the
+cable between them. Such a spell is what happened in the slow download: the delay stayed at 270 to 560 ms while the limit went from 62 down to 2.7
+Mbit/s. The way back was not measured (the run ended at 4.1): at 16 % per second it is at least 20 s, and in the last two looks the limit did
+not move at all, because the traffic filled only 71 % of it (a raise needs 75 %). The rule set before the test was "switch it on only if downloads are no worse
+and the ping is better": one of three downloads was much worse, so it stays off. Against the automatic side: automatic uploads 1 and 3 (over 150 ms for
+37 and 43 %) began 2 s after a fixed one that had left seconds of queue on the line (first answer: 7.7 s), and 20 s are mostly climbing. Not tuned further on this line: it is shared, and not the one the router serves.
+
+Faults found on the real line, all first shown in the simulator, then fixed: small packets were counted without what cake adds, so the upload limit
+stuck at 1 Mbit/s during downloads (76 -> 45 Mbit/s); a line stuck for half a second counted as a full one; after a cut the speed was guessed, now it is
+measured from how fast the queue drains. A test bound: the simulated spell (0.7 Mbit/s for 7 s in every 50) may be over 150 ms for 25 % of the time,
+14 % of it is the spell itself, because the lowest rate (1 Mbit/s) is more than the line then carries.
+
+An earlier build (before that change) passed 34/34 on the board, and on the Fedora VM (7.3.7) once; another time 4 of the 34 failed there (rates
+that rose too slowly, one cut to the lowest rate) while the Mac under the VM was overloaded (load 50 to 90) and something else ran in the VM. Not
+reproduced with the debug log; the cause is not established. The deployed build has not been run on the VM. One rrouter test (a port it had just closed was in use again) failed once and passed 7 times after.
+
+Mac: all unit tests of the workspace pass (1081; sqmd 53, rweb 192, rdash 16), clippy without warnings for the Mac and the board.
+Page: the SQM page of the real rweb with made-up data, 500 px and 1280 px.
+
+Afterwards the fixed limits went to 250/250. Four downloads on the home line, 17 s: 157 Mbit/s (all that line has), CPU 39 % of the four cores with
+the downloads on the router itself, 49 C, no drops or errors on the cable, no restarts; ping median 158 ms, 90 % under 980: there the line is full
+before the limit is.
+
+Not tested: the switch on the page on the router itself (Save and reload; tested with the real rweb code on the Mac only), automatic speed with traffic from the Wi-Fi, CPU at 250 Mbit/s over the real USB link and Wi-Fi, the college line. A full Wi-Fi is not noticed by the pings (they
+measure the line): that is what the highest speed is for.

@@ -26,6 +26,36 @@ where **cake** keeps it short and shares the bandwidth fairly between LAN hosts 
   start removes the leftovers (only sqmd's own root qdisc, handle `5351:`, and only an ifb carrying
   sqmd's ifalias).
 
+## Automatic rates (`auto = true`)
+
+A fixed rate is right only as long as the line keeps its speed: too high and the queue is back in the
+server, too low and the line is wasted (79 Mbit/s set on 2026-12-15, a line of 900 on 2026-12-31). With
+`auto = true` sqmd follows the line (the idea of OpenWrt's cake-autorate; `src/auto.rs`, no code from it):
+
+- **Measure:** it pings `auto_ping` through the WAN: every 250 ms each while the line is busy (over 20 % of a
+  rate, or over 1 Mbit/s), else every 10 s. The extra delay is the round trip minus the usual one of that address, the median
+  over the addresses and the better of their last two answers: one slow address or one late answer is nothing.
+  Answers that arrive all at once, each less late than the one before, are a line that was stuck for a moment and
+  lets go, not a queue.
+- **Up:** the traffic fills 75 % of the rate and the extra delay is under 70 % of the limit: 16 % more per second,
+  but only 2 % per second around the speed the line had when it was last full (0.5 % when the last two cuts agree).
+- **Down:** the extra delay is over `auto_delay_ms`: at once to 90 % of what really got through (75 % or 50 %
+  when the delay is 3 or 10 times the limit), then it waits until the old queue is gone before it cuts again. How fast
+  that queue drains tells the speed of the line, which is where the climb slows down.
+  The direction that is full (or was within 5 s) is cut, else the one in use the most.
+- **Did it help?** If the delay does not go down within 5 seconds (more when it is long), the cuts are undone and the
+  other direction is tried; if that does not help either, the delay is not ours (someone else fills the line) and the
+  rates stay for a minute. An undo never goes back over a rate at which the queue got shorter. So an upload of 3 Mbit/s that fills a home line is found behind a limit of 216.
+- **Quiet:** after 5 minutes with little traffic the rate drifts back to `download_kbit`/`upload_kbit`.
+- **No answers** (line dead, or pings blocked) or no permission to ping: the rates stay, the status says so.
+- The rate is changed inside the running qdisc (only the rate goes to the kernel): no packet is lost, the
+  counters go on. Rates that were found are kept when somebody deletes the qdisc, and start again at
+  `download_kbit`/`upload_kbit` after a WAN change, a changed config or a restart.
+- Pings are unprivileged ICMP sockets (`net.ipv4.ping_group_range`, open on the board): no new capability,
+  only `AF_INET` in the unit. Cuts are logged at most every 10 minutes (eMMC).
+- **Not seen:** delay in the Wi-Fi. The pings measure the line, so `*_max_kbit` must stay at what the Wi-Fi
+  carries (about 250 Mbit/s here).
+
 ## Why rtnetlink and not the `tc` binary
 
 The requests are small and fixed: RTM_NEWQDISC (cake, htb, fq_codel, ingress), RTM_NEWTCLASS (one
@@ -63,6 +93,11 @@ kernel's extended-ACK text (`Specified qdisc kind is unknown`), and the daemon h
 | `linklayer` | `"ethernet"` | `ethernet` (overhead 38, mpu 84), `none` (raw), `atm`, `ptm` |
 | `overhead`, `mpu` | per linklayer | bytes (-64..256 / 0..256); htb cannot use a negative overhead |
 | `rtt_ms` | `100` | cake's rtt |
+| `auto` | `false` | follow the line; the two rates above are then where it starts |
+| `download_min_kbit`, `upload_min_kbit` | `1000`, or a quarter of the rate if that is less | never slower than this |
+| `download_max_kbit`, `upload_max_kbit` | `250000`, or the rate if that is more | never faster than this |
+| `auto_delay_ms` | `30` | the extra delay that is too much (5 to 500) |
+| `auto_ping` | `["1.1.1.1", "9.9.9.9", "8.8.8.8"]` | whom to ping: 1 to 8 IPv4 addresses |
 | `ifb` | `"ifb4wan"` | the download device (a fixed name: `enx` + 12 hex digits leaves no room for a prefix) |
 
 Rates are validated (64 kbit/s to 10 Gbit/s or 0); unknown keys are errors. A reload with a bad
@@ -102,15 +137,20 @@ plus `sqm) deploy_sqm ;;`, `sqmd` in `deploy status` and in the `rollback` list.
 
 - Read `/run/sqmd/status.json`: state, interface, mode (+ `fallback_reason`), both rates, and per
   direction `sent_bytes`, `drops`, `backlog_bytes` (counters restart on WAN change/reload).
-- Write `enabled`, `download_kbit`, `upload_kbit` (optionally `diffserv`) in `/etc/rustino/sqm.toml`
+- Write `enabled`, `download_kbit`, `upload_kbit`, `auto` and the four `*_min_kbit`/`*_max_kbit` in `/etc/rustino/sqm.toml`
   keeping the comments (toml_edit, as wgd does), run `sqmd --check-config`, then
   `systemctl reload sqmd` through rweb's root apply step.
 
 ## Limitations
 
-- Shaping the 480 Mbit/s USB link at 225 Mbit/s with cake costs CPU on the A53 (one core, softirq);
-  not measured on the board yet. Upload shaping can be switched off with `upload_kbit = 0`.
-- The rates are fixed; there is no autorate (cake's `autorate-ingress` is not used).
+- CPU: 250 Mbit/s of downloads through cake took 43 % of the four cores on the board, traffic generator
+  included, in a network namespace (2026-12-31; htb at the same speed: 47 %). Not measured yet over the
+  real USB link, NAT and Wi-Fi, which need CPU of their own.
+- The automatic rates need more than 1 Mbit/s of traffic to notice anything: a line with less upload than that is
+  not helped (set `upload_kbit` by hand there).
+- A slow spell of the line that is not the router's doing (seconds of delay whatever is cut) can take the automatic rate down to the
+  lowest one before the cuts are undone; it climbs back at 16 % per second (2026-12-31: a download of 71 Mbit/s went down to 2.7).
+- The automatic rates do not see a full Wi-Fi, only a full line (cake's `autorate-ingress` is not used).
 - htb in the fallback compensates overhead only as a positive per-packet size (no negative overhead).
 - cake's `nat` needs conntrack in the kernel (it is there: rfw's masquerade uses it); without it
   cake would be refused and sqmd would fall back to htb + fq_codel.

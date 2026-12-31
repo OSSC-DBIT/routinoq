@@ -4,7 +4,7 @@
 use crate::chart;
 use crate::edit;
 use crate::html::{bytes, dur};
-use crate::status::{Loaded, SqmDir, SqmdStatus, UpnpdStatus};
+use crate::status::{Loaded, SqmAuto, SqmDir, SqmdStatus, UpnpdStatus};
 use crate::ui::{self, Btn, Tone, badge, card, empty, error_box, field, form, group, kv, note, row, row_html, warn};
 use std::fmt::Write as _;
 use toml_edit::DocumentMut;
@@ -58,6 +58,26 @@ fn dir_row(label: &str, icon: &str, d: Option<&SqmDir>, configured: u64, note_te
     }
 }
 
+/// The range of the automatic rate of one direction ("download" or "upload"), kbit/s: what the
+/// config says, else sqmd's own defaults (1 Mbit/s, or a quarter of a rate under 4; up to 250 Mbit/s).
+pub fn auto_range(doc: &DocumentMut, dir: &str, kbit: i64) -> (i64, i64) {
+    let k = |end: &str| doc.get(&format!("{dir}_{end}_kbit")).and_then(|v| v.as_integer());
+    let hi = k("max").unwrap_or(kbit.max(250_000).max(k("min").unwrap_or(0)));
+    (k("min").unwrap_or((kbit / 4).clamp(crate::guard::SQM_MIN_KBIT, 1000).min(hi)), hi)
+}
+
+/// What the automatic rates are doing, in plain words.
+fn auto_text(a: &SqmAuto) -> String {
+    let delay = a.delay_ms.map(|d| format!(" Extra delay now: {d} ms.")).unwrap_or_default();
+    match a.state.as_str() {
+        "adjusting" => format!("Following the line.{delay}"),
+        "quiet" => "Little traffic: the speeds stay where they are.".into(),
+        "no answers" => "Nothing answers the pings, so the speeds stay where they are.".into(),
+        "waiting" => "Waiting for an uplink.".into(),
+        _ => format!("Not working, the speeds stay where they are: {}", a.error.as_deref().unwrap_or("unknown")),
+    }
+}
+
 /// The SQM page. `doc`: sqm.toml (Err(None): sqmd not installed). `hint`: the highest
 /// download/upload rates seen on the uplink (bit/s) and over what.
 pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hint: Option<(f64, f64, String)>, now: u64, csrf: &str, err: Option<&str>) -> String {
@@ -79,6 +99,7 @@ pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hin
     let on = edit::get_bool(doc, "enabled").unwrap_or(false);
     let down = doc.get("download_kbit").and_then(|v| v.as_integer()).unwrap_or(76_500);
     let up = doc.get("upload_kbit").and_then(|v| v.as_integer()).unwrap_or(225_000);
+    let auto = edit::get_bool(doc, "auto").unwrap_or(false);
     // ---- now
     let mut c = String::from("<div class=\"card\">");
     match st {
@@ -100,6 +121,14 @@ pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hin
             if s.state == "active" || s.state == "waiting" {
                 c.push_str(&dir_row("Download", "arrow-down-to-line", s.ingress.as_ref(), s.download_kbit, s.ingress_note.as_deref()));
                 c.push_str(&dir_row("Upload", "arrow-up-from-line", s.egress.as_ref(), s.upload_kbit, None));
+                if let Some(a) = &s.auto {
+                    let tag = match a.state.as_str() {
+                        "adjusting" | "quiet" => badge("On", Tone::Solid, true),
+                        "error" => badge("Error", Tone::Solid, false),
+                        _ => badge("Waiting", Tone::Plain, false),
+                    };
+                    c.push_str(&row_html(Some("activity"), "Automatic speed", Some(&auto_text(a)), &tag));
+                }
             }
         }
         Loaded::Ok(s, mtime) => {
@@ -130,11 +159,17 @@ pub fn sqm(doc: Result<&DocumentMut, Option<&str>>, st: &Loaded<SqmdStatus>, hin
         );
     }
     let num = |name: &str, v: i64| ui::input("text", name, &mbit_value(v), " inputmode=\"decimal\" autocomplete=\"off\" required pattern=\"[0-9]+([.,][0-9]+)?\"");
+    let ((down_min, down_max), (up_min, up_max)) = (auto_range(doc, "download", down), auto_range(doc, "upload", up));
     let inner = format!(
-        "{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}",
         ui::switch_row("enabled", "1", "SQM on", Some("Shape the uplink with cake (htb + fq_codel if the kernel has no cake)"), on),
         field("Download (Mbit/s)", &num("down", down), None),
         field("Upload (Mbit/s)", &num("up", up), Some(&hint_text)),
+        ui::switch_row("auto", "1", "Automatic speed", Some("Follows the line: faster while it carries more, slower as soon as everything has to wait. It starts at the two speeds above."), auto),
+        field("Lowest download (Mbit/s)", &num("down_min", down_min), None),
+        field("Highest download (Mbit/s)", &num("down_max", down_max), None),
+        field("Lowest upload (Mbit/s)", &num("up_min", up_min), None),
+        field("Highest upload (Mbit/s)", &num("up_max", up_max), Some("Only for the automatic speed. Highest: what the Wi-Fi carries, about 250 here; a full Wi-Fi is not noticed by itself. Lowest: it never goes below this, so stay under what the slowest line you use carries.")),
         ui::actions(&ui::button("Save", Btn::Primary, Some("save"), false))
     );
     out.push_str(&group(
@@ -294,7 +329,7 @@ mod tests {
             let q = h.replace('\\', "\\\\").replace('"', "\\\"");
             let sq: DocumentMut = "enabled = true\ndownload_kbit = 50000\nupload_kbit = 0\n".parse().unwrap();
             let st = Loaded::Ok(
-                SqmdStatus { updated: 1000, state: "active".into(), interface: Some(h.into()), mode: Some("fallback".into()), fallback_reason: Some(h.into()), error: Some(h.into()), ingress_note: Some(h.into()), egress: Some(SqmDir { device: h.into(), qdisc: h.into(), ..Default::default() }), ..Default::default() },
+                SqmdStatus { auto: Some(SqmAuto { state: h.into(), error: Some(h.into()), ..Default::default() }), updated: 1000, state: "active".into(), interface: Some(h.into()), mode: Some("fallback".into()), fallback_reason: Some(h.into()), error: Some(h.into()), ingress_note: Some(h.into()), egress: Some(SqmDir { device: h.into(), qdisc: h.into(), ..Default::default() }), ..Default::default() },
                 Some(1000),
             );
             assert_clean(&sqm(Ok(&sq), &st, Some((1e6, 2e6, h.into())), 1000, h, Some(h)), h);
@@ -331,6 +366,16 @@ mod tests {
         let st = Loaded::Ok(SqmdStatus { updated: 10, state: "active".into(), interface: Some("usb0".into()), mode: Some("cake".into()), download_kbit: 76_500, upload_kbit: 225_000, egress: Some(SqmDir { device: "usb0".into(), qdisc: "cake".into(), kbit: 225_000, drops: 3, ..Default::default() }), ingress_note: Some("no ifb".into()), ..Default::default() }, None);
         let on = sqm(Ok(&sq), &st, None, 12, "t", None);
         assert!(on.contains("Shaping on usb0 with cake") && on.contains("cake on usb0 · 0 B sent · 3 dropped") && on.contains("<small>no ifb</small>"), "{on}");
+        // the automatic speed: off with sqmd's own range filled in, then on
+        assert!(on.contains("name=\"auto\" value=\"1\">") && !on.contains("Following the line") && on.contains("name=\"down_min\" value=\"1\"") && on.contains("name=\"up_max\" value=\"250\""), "{on}");
+        let sq: DocumentMut = "enabled = true\nauto = true\ndownload_kbit = 79000\nupload_kbit = 0\ndownload_min_kbit = 40000\nupload_max_kbit = 9000\n".parse().unwrap();
+        assert_eq!((auto_range(&sq, "download", 79_000), auto_range(&sq, "upload", 0)), ((40_000, 250_000), (64, 9000)));
+        for (state, words) in [("adjusting", "Following the line. Extra delay now: 12 ms."), ("quiet", "Little traffic"), ("no answers", "Nothing answers"), ("waiting", "Waiting for an uplink"), ("error", "Not working, the speeds stay where they are: cannot ping")] {
+            let a = SqmAuto { state: state.into(), delay_ms: Some(12), error: (state == "error").then(|| "cannot ping".into()), ..Default::default() };
+            let st = Loaded::Ok(SqmdStatus { updated: 10, state: "active".into(), download_kbit: 79_000, ingress: Some(SqmDir { kbit: 183_000, ..Default::default() }), auto: Some(a), ..Default::default() }, None);
+            let page = sqm(Ok(&sq), &st, None, 12, "t", None);
+            assert!(page.contains(words) && page.contains("183 Mbit/s") && page.contains("name=\"auto\" value=\"1\" checked"), "{state}: {page}");
+        }
         let up: DocumentMut = "enabled = false\n".parse().unwrap();
         let page = upnp(Ok(&up), None, &Loaded::Missing, 10, "t", None);
         assert!(page.contains("Turn UPnP on") && page.contains("name=\"enabled\" value=\"1\"") && page.contains("No mappings") && page.contains("rfw is not deployed"), "{page}");

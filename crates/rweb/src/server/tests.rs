@@ -945,14 +945,30 @@ fn band_sqm_and_upnp_pages_and_their_changes_applied() {
         let sq = std::fs::read_to_string(&app.cfg.files.sqm).unwrap();
         assert!(sq.contains("enabled = true") && sq.contains("download_kbit = 74200") && sq.contains("upload_kbit = 0") && sq.contains("# sqmd") && sq.contains("wan_interfaces"), "{sq}");
         assert!(sys.calls[0].starts_with("/usr/local/bin/sqmd --check-config ") && sys.calls.last().unwrap() == "/usr/bin/systemctl enable --now sqmd.service", "{:?}", sys.calls);
+        assert!(!sq.contains("auto"), "an older sqmd would refuse the key: {sq}");
+        // the automatic speed: a range that makes no sense, then on; switched off, the range stays
+        for (range, msg) in [("down_min=90&down_max=80", "not above the highest"), ("down_min=0&down_max=80", "more than 0"), ("down_min=x&down_max=80", "Lowest download"), ("", "Lowest download")] {
+            let r = send(&app, req("POST", "/sqm/save", t, &format!("enabled=1&down=70&up=0&auto=1&{range}&csrf={csrf}"))).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{range}");
+            assert!(body_text(r).await.contains(msg), "{range}");
+        }
+        for (switch, summary, line) in [("&auto=1", "SQM on, automatic: 20 Mbit/s to 250 Mbit/s down, not shaped up", "auto = true"), ("", "SQM on: 70 Mbit/s down, not shaped up", "auto = false")] {
+            let r = send(&app, req("POST", "/sqm/save", t, &format!("enabled=1&down=70&up=0{switch}&down_min=20&down_max=250&up_min=1&up_max=2&csrf={csrf}"))).await;
+            assert_eq!(location(&r), "/sqm?queued=1");
+            let res = apply_now(&app, &mut Script::new());
+            let rec = res.iter().find(|r| r.summary == summary).unwrap_or_else(|| panic!("{res:?}"));
+            assert!(rec.ok, "{rec:?}");
+            let sq = std::fs::read_to_string(&app.cfg.files.sqm).unwrap();
+            assert!(sq.contains(line) && sq.contains("download_min_kbit = 20000") && sq.contains("download_max_kbit = 250000") && !sq.contains("upload_min"), "{sq}");
+        }
         // running: a rate change reloads it; off: stop and disable
-        let r = send(&app, req("POST", "/sqm/save", t, &format!("enabled=1&down=70&up=0&csrf={csrf}"))).await;
+        let r = send(&app, req("POST", "/sqm/save", t, &format!("enabled=1&down=71&up=0&csrf={csrf}"))).await;
         assert_eq!(location(&r), "/sqm?queued=1");
         let mut sys = Script::new();
         sys.active.push("sqmd.service".into());
         apply_now(&app, &mut sys);
         assert_eq!(sys.calls.last().unwrap(), "/usr/bin/systemctl reload sqmd.service");
-        let r = send(&app, req("POST", "/sqm/save", t, &format!("down=70&up=0&csrf={csrf}"))).await;
+        let r = send(&app, req("POST", "/sqm/save", t, &format!("down=71&up=0&csrf={csrf}"))).await;
         assert_eq!(location(&r), "/sqm?queued=1");
         let mut sys = Script::new();
         sys.active.push("sqmd.service".into());

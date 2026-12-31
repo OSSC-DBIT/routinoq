@@ -130,6 +130,21 @@ pub struct Sqmd {
     pub state: String,
     pub download_kbit: u64,
     pub upload_kbit: u64,
+    /// the automatic speed, with the rates in place now
+    pub auto: Option<SqmdAuto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SqmdAuto {
+    pub download: Option<SqmdRate>,
+    pub upload: Option<SqmdRate>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SqmdRate {
+    pub kbit: u64,
 }
 
 // ------------------------------------------------------------------ files

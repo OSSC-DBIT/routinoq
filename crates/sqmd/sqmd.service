@@ -45,8 +45,9 @@ ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
 ProcSubset=pid
-# AF_NETLINK: tc requests, route/link events; AF_UNIX: the wake-up socket pair and the journal.
-RestrictAddressFamilies=AF_NETLINK AF_UNIX
+# AF_NETLINK: tc requests, route/link events; AF_UNIX: the wake-up socket pair and the journal;
+# AF_INET: the pings of `auto = true` (an unprivileged ICMP "ping" socket, no CAP_NET_RAW).
+RestrictAddressFamilies=AF_NETLINK AF_UNIX AF_INET
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

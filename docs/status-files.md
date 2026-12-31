@@ -154,7 +154,10 @@ Rewritten every `interval_s` (default 10 s; not 5 s like the others).
  "ingress":{...same fields; "device" is the ifb, e.g. "ifb4wan"...}|null,
  "ingress_note":"<why downloads are not shaped>"|null,"error":"<short text>"|null,
  "options":{"diffserv":"diffserv4","nat":true,"per_host_fairness":true,"wash":true,"ack_filter":"off",
-            "linklayer":"ethernet","overhead":38|null,"mpu":84,"rtt_ms":100}}
+            "linklayer":"ethernet","overhead":38|null,"mpu":84,"rtt_ms":100},
+ "auto":{"state":"quiet"|"adjusting"|"no answers"|"waiting"|"error","delay_ms":6|null,"base_rtt_ms":9|null,
+         "download":{"kbit":183000,"min_kbit":1000,"max_kbit":250000,"cuts":2}|null,"upload":{...}|null,
+         "error":"<short text>"|null}}
 - `state`: `waiting` = enabled but no default route through a WAN interface yet; `error` = the last
   apply failed (`error` says why; retried every 30 s); `disabled` = `enabled = false` in sqm.toml.
 - `mode` is `fallback` when htb + fq_codel shapes at least one direction: either configured
@@ -162,9 +165,13 @@ Rewritten every `interval_s` (default 10 s; not 5 s like the others).
   (`fallback_reason` = the request and the kernel's errno/message).
 - `egress` is uploads (root qdisc of the WAN), `ingress` downloads (root qdisc of the ifb the WAN's
   ingress is redirected to); null when that direction is not shaped (rate 0, or `ingress_note`).
-- Counters are the root qdisc's since it was (re)created: they restart on a WAN change or reload.
-  Rewritten every 5 s and on every change.
-- Reader: rweb's SQM page (`[status] sqmd`). It counts the file as current while `updated` is at
+- `auto` is there only with `auto = true` in sqm.toml (added 2026-12-31). `download`/`upload`: the rate now, its
+  range and how often it was cut since the start; null = not shaped. `download_kbit`/`upload_kbit` above stay the
+  configured ones (where it starts), `egress`/`ingress` `kbit` are what is in place. `delay_ms` = the extra delay now,
+  `base_rtt_ms` = the usual round trip. `error` = it cannot ping (`error` says why); the rates stay.
+- Counters are the root qdisc's since it was (re)created: they restart on a WAN change or reload (not when the
+  automatic rates move). Rewritten every 5 s and on every change.
+- Readers: rdash (On/Auto and the rates now) and rweb's SQM page (`[status] sqmd`). It counts the file as current while `updated` is at
   most 30 s old (or `state` is `stopped`/`disabled`); every field may be missing or null.
 
 ## /run/upnpd/status.json  (upnpd)

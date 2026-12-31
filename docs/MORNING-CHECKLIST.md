@@ -225,3 +225,14 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
      `sudo deploy web`, `sudo deploy dashboard`.
   3. Security > Berserk mode: start, Confirm; a phone keeps its internet with Private DNS off, loses it with a provider set;
      Tux wears the armour; Stop, Confirm.
+- **Automatic speed for SQM** (deployed 2026-12-31, switched **off**; results/2026-12-31-sqm-auto.txt). The limits are fixed, 250/250 since 2026-12-31 (before: 79/216, in /etc/rustino/sqm.toml.prev-79).
+  On the home line the usual ping stayed low during uploads (at half to 60 % of their speed), but one of three downloads was much slower (a slow spell of the line takes the
+  limit down, and it needs at least 20 s to climb back). The college line has not been tried, and the switch not used on the router yet:
+  1. At the club, with nobody depending on it: a speed test over the Wi-Fi with the fixed limits, twice. Then on the SQM page switch
+     "Automatic speed" on and Save (lowest 1 and highest 250 are filled in and right there), wait 10 s, the same test twice
+     (the first one climbs: about 8 s from 79 to 250 Mbit/s). The page shows the speed now.
+  2. Leave it on only if the downloads are faster and a ping to 1.1.1.1 during a big upload stays low. Else the switch off: fixed limits again.
+  3. If the college line is back at 86-90 Mbit/s (as on 2026-12-15), 250 is too high for it and everything waits during big downloads:
+     set 79/216 on the SQM page again.
+  4. The old program: switch off, delete the lines in /etc/rustino/sqm.toml that start with
+     auto, download_min, download_max, upload_min, upload_max (`deploy rollback sqmd` refuses until then), `sudo deploy rollback sqmd`.

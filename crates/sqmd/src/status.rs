@@ -26,6 +26,39 @@ pub struct Status {
     /// last error (apply failed, config reload refused, ...)
     pub error: Option<String>,
     pub options: Options,
+    /// the automatic rates; absent when `auto` is off
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoStatus>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct AutoStatus {
+    /// "quiet" (little traffic, the rates stay) | "adjusting" | "no answers" (busy, but nothing
+    /// answers the pings: the rates stay) | "waiting" (nothing is shaped yet) | "error"
+    pub state: String,
+    /// extra delay right now, ms (null without enough answers)
+    pub delay_ms: Option<u32>,
+    /// the usual round trip without load, ms
+    pub base_rtt_ms: Option<u32>,
+    pub download: Option<AutoDir>,
+    pub upload: Option<AutoDir>,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct AutoDir {
+    /// the rate in place now
+    pub kbit: u64,
+    pub min_kbit: u64,
+    pub max_kbit: u64,
+    /// how often it was cut since the shaping started
+    pub cuts: u64,
+}
+
+impl AutoDir {
+    pub fn of(d: &crate::auto::Dir) -> AutoDir {
+        AutoDir { kbit: d.kbit(), min_kbit: d.bounds.min, max_kbit: d.bounds.max, cuts: d.cuts }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -192,6 +225,19 @@ pub fn render(s: &Status) -> String {
     if let Some(e) = &s.error {
         out.push_str(&format!("  error: {e}\n"));
     }
+    if let Some(a) = &s.auto {
+        out.push_str(&format!(
+            "  automatic rates: {}{}{}\n",
+            a.state,
+            a.delay_ms.map(|d| format!(", {d} ms of extra delay")).unwrap_or_default(),
+            a.error.as_ref().map(|e| format!(" ({e})")).unwrap_or_default()
+        ));
+        for (name, d) in [("upload  ", &a.upload), ("download", &a.download)] {
+            if let Some(d) = d {
+                out.push_str(&format!("    {name} {} kbit/s now, {} to {}, cut {} times\n", d.kbit, d.min_kbit, d.max_kbit, d.cuts));
+            }
+        }
+    }
     let o = &s.options;
     out.push_str(&format!(
         "  options {}{}{}{} ack-filter {} linklayer {}{} rtt {} ms\n",
@@ -272,6 +318,7 @@ mod tests {
             ingress_note: Some("create ifb4wan (ifb): ENOENT (2)".into()),
             error: None,
             options: Options::of(&crate::config::Config::parse("").unwrap()),
+            auto: None,
         };
         let dir = std::env::temp_dir().join(format!("sqmd-status-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -287,5 +334,11 @@ mod tests {
         assert!(r.contains("active on usb0") && r.contains("mode fallback") && r.contains("3.0 MiB"), "{r}");
         assert!(r.contains("downloads not shaped: create ifb4wan"), "{r}");
         assert!(r.contains("diffserv4 nat per-host wash ack-filter off linklayer ethernet overhead 38 mpu 84"), "{r}");
+        assert!(v.get("auto").is_none() && !r.contains("automatic"), "fixed rates: the file is as before");
+        let up = AutoDir { kbit: 180_000, min_kbit: 54_000, max_kbit: 250_000, cuts: 2 };
+        let s = Status { auto: Some(AutoStatus { state: "adjusting".into(), delay_ms: Some(12), upload: Some(up), ..Default::default() }), ..s };
+        assert_eq!(serde_json::from_str::<Status>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
+        let r = render(&s);
+        assert!(r.contains("automatic rates: adjusting, 12 ms of extra delay\n    upload   180000 kbit/s now, 54000 to 250000, cut 2 times"), "{r}");
     }
 }

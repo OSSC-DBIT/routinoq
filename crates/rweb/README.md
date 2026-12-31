@@ -33,7 +33,7 @@ Technology Bangalore), and every page ends with "Managed by Pavan Gowda S K, Mit
 | Network | uplinks in priority order with live state (no `wan.toml` yet: a note that NetworkManager manages the WAN until wand is deployed); DNS servers in use | reorder uplinks, enable/disable one; DNS servers (`resolv.conf` or up to 4 IPv4) |
 | Firewall | SSH-from-WAN state, port forwards | allow/block SSH from WAN; add/remove port forwards (WAN → LAN only) |
 | DNS blocking | blocked count, list size | blocking on/off for main and guest; own allow/deny lists |
-| SQM (`/sqm`) | sqmd: on/off/waiting/error, interface, cake or the htb + fq_codel fallback (and why), per direction the rate, bytes sent, drops, queue; the uplink's highest rates seen (Statistics) as a hint | on/off, download and upload rate (Mbit/s; 0 = not shaped) |
+| SQM (`/sqm`) | sqmd: on/off/waiting/error, interface, cake or the htb + fq_codel fallback (and why), what the automatic speed is doing, per direction the rate now, bytes sent, drops, queue; the uplink's highest rates seen (Statistics) as a hint | on/off, download and upload rate (Mbit/s; 0 = not shaped) |
 | UPnP (`/upnp`) | a security warning; upnpd: state, WAN, the external address clients are told, protocols, its nft table, whether the firewall lets mappings in; the active mappings (description from the device, escaped); limits and counters; a pending firewall Confirm | on/off (upnp.toml and firewall.toml `[upnp]` together) |
 | VPN | WireGuard server and peers (wgd); the VPN client: state (connected / connecting / down, kill switch active), endpoint, handshake, traffic, routes, the router's public key; a pending firewall Confirm | client: import a wg-quick .conf (pasted or uploaded), or the form; split/full, kill switch, guest network too; on/off; remove (peers: `sudo wgd peer add NAME` on the board) |
 | Dynamic DNS (`/ddns`) | ddnsd: state, detected and published addresses, last update and its answer, next check, why it stopped; the note that behind NAT the upstream needs a port forward | provider (DuckDNS, Cloudflare, dyndns2, custom URL), host name, token/password (write-only), IPv4/IPv6, intervals; on/off; update now |
@@ -218,7 +218,7 @@ What each target may change (everything else must be byte-for-byte the same TOML
 | `/etc/routerd.toml` (routerd) | `dns.upstreams` (`"resolv.conf"` or IPv4[:port] list), `dns.blocking.enabled` (bool), `dns.blocking.lans` (list of "lan"/"guest"), `dns.blocking.allow`, `dns.blocking.deny` (normalised domains, ≤1000) |
 | `/etc/rustino/wan.toml` (wand) | order of `[[wan]]` entries and their `enabled` |
 | `/etc/rustino/firewall.toml` (rfw) | `[[redirect]]` entries (wan → lan, a LAN host, tcp/udp/tcpudp, ports 1-65535, ≤64); presence of the standard `Allow-SSH-WAN` rule (tcp/22 from wan); `[upnp] enabled` (a bool, nothing else in that table) |
-| `/etc/rustino/sqm.toml` (sqmd) | `enabled`, `download_kbit`, `upload_kbit` (0 or 64 to 10 000 000) |
+| `/etc/rustino/sqm.toml` (sqmd) | `enabled`, `download_kbit`, `upload_kbit` (0 or 64 to 10 000 000), `auto`, `download_min_kbit`, `download_max_kbit`, `upload_min_kbit`, `upload_max_kbit` (64 to 10 000 000, lowest not above highest) |
 | `/etc/rustino/upnp.toml` (upnpd) | `enabled` |
 | `/etc/rustino/botd.toml` (botd) | `[telegram] allowed_chat_ids` (distinct non-zero integers, ≤100); `[telegram]` must exist before and after (adding it would switch the bot on) |
 | `/etc/rustino/alertd.toml` (alertd) | `chat_id` (a non-zero integer) |
@@ -292,7 +292,8 @@ only (`ddns::guard`), the secret to `[files] ddns_secret` (0600), `ddnsd --check
 restart / enable --now / disable --now; update now = `systemctl reload ddnsd`. A new provider,
 server, zone or URL needs the secret again (the stored one is never sent somewhere new).
 
-**SQM:** the page queues the edited sqm.toml; `rweb apply` runs `sqmd --check-config`, installs it
+**SQM:** "Automatic speed" writes `auto` and each shaped direction's range; a file that never had `auto` gets these keys only when
+it is switched on, so plain saves keep working with an sqmd from before 2026-12-31. The page queues the edited sqm.toml; `rweb apply` runs `sqmd --check-config`, installs it
 and makes the unit follow `enabled`: on and running = `systemctl reload sqmd` (sqmd re-reads it on
 SIGHUP), on and stopped = `enable --now`, off = `disable --now` (sqmd removes its qdiscs when it
 stops). **UPnP** is one intent, `{"kind":"upnp","enabled":true}`: `rweb apply` edits the current

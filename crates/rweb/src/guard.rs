@@ -583,6 +583,25 @@ pub fn allowed_change(target: Target, current: &str, requested: &str, keys: &Key
                 take(&mut old, k);
                 want_kbit(take(&mut new, k), k)?;
             }
+            // the automatic rates: the switch and each direction's range
+            take(&mut old, "auto");
+            want_bool(take(&mut new, "auto"), "auto")?;
+            for dir in ["download", "upload"] {
+                let (lo, hi) = (format!("{dir}_min_kbit"), format!("{dir}_max_kbit"));
+                let mut end = |k: &str| {
+                    take(&mut old, k);
+                    match take(&mut new, k) {
+                        None => Ok(None),
+                        Some(Value::Integer(v)) if (SQM_MIN_KBIT..=SQM_MAX_KBIT).contains(&v) => Ok(Some(v)),
+                        Some(_) => Err(format!("{k} must be {SQM_MIN_KBIT} to {SQM_MAX_KBIT} kbit/s")),
+                    }
+                };
+                if let (Some(a), Some(b)) = (end(&lo)?, end(&hi)?) {
+                    if a > b {
+                        return Err(format!("{lo} is more than {hi}"));
+                    }
+                }
+            }
             same(&old, &new, target)
         }
         Target::Upnp => {
@@ -717,6 +736,20 @@ mod tests {
         assert!(allowed_change(Target::Sqm, SQM, &SQM.replace("cake", "fq_codel"), &k).is_err());
         assert!(allowed_change(Target::Sqm, SQM, &SQM.replace("ifb4wan", "eth0"), &k).is_err());
         assert!(allowed_change(Target::Sqm, SQM, &format!("{SQM}rtt_ms = 20\n"), &k).is_err());
+    }
+
+    #[test]
+    fn sqm_automatic_rates() {
+        let k = keys();
+        let with = |s: &str| allowed_change(Target::Sqm, SQM, &format!("{SQM}{s}"), &k);
+        assert_eq!(with("auto = true\ndownload_min_kbit = 20000\ndownload_max_kbit = 250000\nupload_min_kbit = 64\nupload_max_kbit = 64\n"), Ok(()));
+        // and back to a file without them
+        assert_eq!(allowed_change(Target::Sqm, &format!("{SQM}auto = true\nupload_max_kbit = 9000\n"), SQM, &k), Ok(()));
+        for bad in ["auto = 1\n", "download_min_kbit = 0\n", "upload_max_kbit = 10000001\n", "upload_max_kbit = \"9\"\n", "download_min_kbit = 9000\ndownload_max_kbit = 8000\n"] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        // whom to ping and how much delay is too much stay out of the page's reach
+        assert!(with("auto_ping = [\"10.42.0.7\"]\n").is_err() && with("auto_delay_ms = 500\n").is_err());
     }
 
     const UPNP: &str = "enabled = false\ninterfaces = [\"wlan0\"]\nexternal_ports = \"1024-65535\"\nmax_mappings = 64\n";

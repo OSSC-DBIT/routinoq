@@ -16,6 +16,22 @@ wan_interfaces = ["usb0", "enx*"]
 download_kbit = 76500
 upload_kbit = 225000
 
+# Automatic rates: raise them step by step while the line carries more, cut them as soon as pings
+# through the line take much longer than usual. The rates above are then only where it starts (and
+# what it goes back to when there is little traffic). A direction with 0 stays unshaped.
+auto = false
+# Never below or above these, kbit/s. Left out: 1000 (or a quarter of the rate above if that is less),
+# and 250000 (or the rate above if that is more). The highest should not be more than the Wi-Fi carries: a full Wi-Fi is
+# not seen by the pings, which only measure the line.
+# download_min_kbit = 1000
+# download_max_kbit = 250000
+# upload_min_kbit = 1000
+# upload_max_kbit = 250000
+# The extra delay that is too much, ms (5 to 500).
+auto_delay_ms = 30
+# Whom to ping (1 to 8 IPv4 addresses): 4 times a second each while the line is busy, else every 10 s.
+auto_ping = ["1.1.1.1", "9.9.9.9", "8.8.8.8"]
+
 # "cake", or "fq_codel" for htb + fq_codel (sqm-scripts' simple.qos). With "cake" sqmd falls back
 # to htb + fq_codel by itself when the kernel has no sch_cake, and says so in its status.
 qdisc = "cake"

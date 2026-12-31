@@ -520,6 +520,29 @@ pub struct SqmdStatus {
     pub ingress: Option<SqmDir>,
     pub ingress_note: Option<String>,
     pub error: Option<String>,
+    /// The automatic rates; missing when they are off (or sqmd is older).
+    pub auto: Option<SqmAuto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SqmAuto {
+    /// "quiet", "adjusting", "no answers", "waiting", "error"
+    pub state: String,
+    pub delay_ms: Option<u32>,
+    pub base_rtt_ms: Option<u32>,
+    pub download: Option<SqmAutoDir>,
+    pub upload: Option<SqmAutoDir>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SqmAutoDir {
+    pub kbit: u64,
+    pub min_kbit: u64,
+    pub max_kbit: u64,
+    pub cuts: u64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -759,6 +782,11 @@ mod tests {
         .unwrap();
         let Loaded::Ok(sq, _) = load::<SqmdStatus>(&d.join("sq.json")) else { panic!("sqmd file must parse") };
         assert_eq!((sq.state.as_str(), sq.egress.as_ref().map(|e| e.drops), sq.ingress.is_none()), ("active", Some(1), true));
+        assert!(sq.auto.is_none(), "fixed rates, or an older sqmd");
+        std::fs::write(d.join("sq.json"), r#"{"state":"active","auto":{"state":"adjusting","delay_ms":12,"base_rtt_ms":null,"download":{"kbit":183000,"min_kbit":20000,"max_kbit":250000,"cuts":3},"upload":null,"error":null}}"#).unwrap();
+        let Loaded::Ok(sq, _) = load::<SqmdStatus>(&d.join("sq.json")) else { panic!("sqmd file must parse") };
+        let a = sq.auto.unwrap();
+        assert_eq!((a.state.as_str(), a.delay_ms, a.download.map(|x| (x.kbit, x.cuts)), a.upload.is_none()), ("adjusting", Some(12), Some((183_000, 3)), true));
         std::fs::write(
             d.join("up.json"),
             r#"{"version":1,"updated":5,"enabled":true,"state":"running","wan_interface":"usb0","external_ip":null,

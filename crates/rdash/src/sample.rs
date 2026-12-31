@@ -293,7 +293,10 @@ impl Sampler {
             mem_used_mb: self.memory.map(|(t, a)| (t - a).max(0.0)),
             mem_total_mb: self.memory.map(|m| m.0),
             vpn,
-            sqm: self.sqmd.get(mono).map(|s| Sqm { on: s.state == "active", down_kbit: s.download_kbit, up_kbit: s.upload_kbit }),
+            sqm: self.sqmd.get(mono).map(|s| {
+                let now = |d: fn(&status::SqmdAuto) -> &Option<status::SqmdRate>, fixed: u64| s.auto.as_ref().and_then(|a| d(a).as_ref()).map_or(fixed, |r| r.kbit);
+                Sqm { on: s.state == "active", auto: s.auto.is_some(), down_kbit: now(|a| &a.download, s.download_kbit), up_kbit: now(|a| &a.upload, s.upload_kbit) }
+            }),
             alerts: Vec::new(),
             samples: self.recent.iter().filter(|p| p.0 > since).copied().collect(),
         };
@@ -494,6 +497,8 @@ pub struct Vpn {
 #[derive(Debug, Serialize)]
 pub struct Sqm {
     pub on: bool,
+    /// the rates follow the line; `down_kbit` and `up_kbit` are the ones in place now
+    pub auto: bool,
     pub down_kbit: u64,
     pub up_kbit: u64,
 }

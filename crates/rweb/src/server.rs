@@ -1004,11 +1004,41 @@ post_handler!(sqm_save, sqm_page, |app, form| {
     if on && down == 0 && up == 0 {
         return Err("with both rates at 0 nothing would be shaped: set at least one, or switch SQM off".into());
     }
-    let summary = if on { format!("SQM on: {} down, {} up", netpages::kbit_text(down as u64), netpages::kbit_text(up as u64)) } else { "SQM off".into() };
+    let auto = field(form, "auto") == "1";
+    // each shaped direction's range; without `auto` only to keep what was typed
+    let mut ranges = Vec::new();
+    let mut words = Vec::new();
+    for (key, name, what, kbit) in [("download", "down", "download", down), ("upload", "up", "upload", up)] {
+        let end = |e: &str, title: &str| netpages::parse_mbit(field(form, &format!("{name}_{e}")), &format!("{title} {what}"));
+        match (end("min", "Lowest"), end("max", "Highest")) {
+            _ if kbit == 0 => words.push(format!("not shaped {name}")),
+            (Ok(lo), Ok(hi)) if lo > 0 && lo <= hi => {
+                ranges.push((format!("{key}_min_kbit"), lo));
+                ranges.push((format!("{key}_max_kbit"), hi));
+                words.push(format!("{} to {} {name}", netpages::kbit_text(lo as u64), netpages::kbit_text(hi as u64)));
+            }
+            (Err(e), _) | (_, Err(e)) if auto => return Err(e),
+            _ if auto => return Err(format!("the lowest {what} speed must be more than 0 and not above the highest")),
+            _ => {}
+        }
+    }
+    let summary = match (on, auto) {
+        (false, _) => "SQM off".into(),
+        (_, true) => format!("SQM on, automatic: {}", words.join(", ")),
+        _ => format!("SQM on: {} down, {} up", netpages::kbit_text(down as u64), netpages::kbit_text(up as u64)),
+    };
     queue_edit_to(app, Target::Sqm, summary, "/sqm", |d| {
         edit::set_value(d, "enabled", Value::from(on))?;
         edit::set_value(d, "download_kbit", Value::from(down))?;
-        edit::set_value(d, "upload_kbit", Value::from(up))
+        edit::set_value(d, "upload_kbit", Value::from(up))?;
+        // an older sqmd refuses these keys: a file that never had them gets them only with the switch
+        if auto || d.contains_key("auto") {
+            edit::set_value(d, "auto", Value::from(auto))?;
+            for (k, v) in &ranges {
+                edit::set_value(d, k, Value::from(*v))?;
+            }
+        }
+        Ok(())
     })
 });
 

@@ -267,7 +267,11 @@ fn numbers_from_the_daemons() {
     let r: crate::status::Routerd = serde_json::from_str(r#"{"dns":{"adblock":true,"strict":{"until":2000,"domains":283000}}}"#).unwrap();
     assert_eq!(r.dns.strict.map(|s| s.until), Some(2000));
     assert_eq!(v["vpn"], serde_json::json!({"peers":3,"online":1,"client":"up","blocking":false}));
-    assert_eq!(v["sqm"], serde_json::json!({"on":true,"down_kbit":79000,"up_kbit":216000}));
+    assert_eq!(v["sqm"], serde_json::json!({"on":true,"auto":false,"down_kbit":79000,"up_kbit":216000}));
+    // automatic: the rates in place now, not where it started; a direction without one keeps its own
+    f.put("sqmd.json", r#"{"state":"active","download_kbit":79000,"upload_kbit":0,"auto":{"state":"adjusting","download":{"kbit":183000},"upload":null}}"#);
+    tick(&mut s, 11.0);
+    assert_eq!(live(&s)["sqm"], serde_json::json!({"on":true,"auto":true,"down_kbit":183000,"up_kbit":0}));
     assert_eq!(v["wifi"][0], serde_json::json!({"net":"main","ssid":"ossc router","band":"5","channel":36,"width":80,"devices":2}));
     assert_eq!(v["alerts"], serde_json::json!([]));
 }

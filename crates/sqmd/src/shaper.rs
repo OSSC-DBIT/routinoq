@@ -179,6 +179,43 @@ pub fn root_reqs(cfg: &Config, dev: &Link, kbit: u64, kind: Kind, ingress: bool)
     }
 }
 
+/// Change the rate of a direction that is in place. The qdisc stays, with its queue and counters:
+/// these are changes (no NLM_F_CREATE), so they fail when it is gone.
+pub fn set_rate(k: &mut dyn Kernel, cfg: &Config, a: &mut Applied, ingress: bool, kbit: u64) -> Result<(), String> {
+    let Some(side) = (if ingress { &mut a.ingress } else { &mut a.egress }) else { return Ok(()) };
+    let dev = &side.device;
+    let what = |q: &str| format!("change {q} to {kbit} kbit/s on {}", dev.name);
+    let reqs = match side.kind {
+        Kind::Cake => vec![req(
+            tc::RTM_NEWQDISC,
+            0,
+            tc::qdisc(dev.ifindex, tc::TC_H_ROOT, tc::ROOT_HANDLE, "cake", Some(&tc::cake_rate_options(rate_bytes(kbit)))),
+            what("cake"),
+        )],
+        Kind::HtbFqCodel => {
+            let class = htb_class(cfg, kbit);
+            let leaf = FqCodelOpts::for_rate(class.rate_bytes, ingress);
+            vec![
+                req(
+                    tc::RTM_NEWTCLASS,
+                    0,
+                    tc::qdisc(dev.ifindex, tc::ROOT_HANDLE, tc::HTB_CLASS, "htb", Some(&tc::htb_class_options(&class))),
+                    what("htb class"),
+                ),
+                req(
+                    tc::RTM_NEWQDISC,
+                    0,
+                    tc::qdisc(dev.ifindex, tc::HTB_CLASS, tc::LEAF_HANDLE, "fq_codel", Some(&tc::fq_codel_options(&leaf))),
+                    what("fq_codel"),
+                ),
+            ]
+        }
+    };
+    run(k, &reqs).map_err(|(what, e)| format!("{what}: {e}"))?;
+    side.kbit = kbit;
+    Ok(())
+}
+
 fn del_root(dev: &Link) -> Req {
     req(tc::RTM_DELQDISC, 0, tc::del_qdisc(dev.ifindex, tc::TC_H_ROOT, tc::ROOT_HANDLE), format!("remove root qdisc on {}", dev.name))
 }
@@ -500,6 +537,38 @@ mod tests {
             u32::from_ne_bytes(p[8..12].try_into().unwrap())
         };
         assert_eq!((rate(class[0]), rate(class[1])), (1_250_000, 2_500_000));
+    }
+
+    #[test]
+    fn a_new_rate_changes_only_the_rate() {
+        let c = cfg("");
+        let mut k = Fake::new();
+        let mut a = apply(&mut k, &c, &usb0()).unwrap();
+        k.log.clear();
+        set_rate(&mut k, &c, &mut a, true, 50_000).unwrap();
+        set_rate(&mut k, &c, &mut a, false, 9_000).unwrap();
+        assert_eq!((a.ingress.as_ref().unwrap().kbit, a.egress.as_ref().unwrap().kbit), (50_000, 9_000));
+        assert_eq!(k.whats(), vec!["change cake to 50000 kbit/s on ifb4wan", "change cake to 9000 kbit/s on usb0"]);
+        for (r, bytes) in k.log.iter().zip([6_250_000u64, 1_125_000]) {
+            assert_eq!((r.ty, r.flags), (tc::RTM_NEWQDISC, 0), "a change, never a new qdisc");
+            let o = Attrs::parse(&r.payload[20..]).nested(2);
+            assert_eq!(o.get(tc::TCA_CAKE_BASE_RATE64), Some(&bytes.to_ne_bytes()[..]));
+            assert_eq!(o.u32(tc::TCA_CAKE_FLOW_MODE), None, "nothing but the rate");
+        }
+        // the fallback: its class and the leaf, whose target depends on the rate
+        let mut k = Fake::new();
+        k.unknown = vec!["cake"];
+        let mut a = apply(&mut k, &c, &usb0()).unwrap();
+        k.log.clear();
+        set_rate(&mut k, &c, &mut a, false, 700).unwrap();
+        assert_eq!(k.whats(), vec!["change htb class to 700 kbit/s on usb0", "change fq_codel to 700 kbit/s on usb0"]);
+        assert!(k.log.iter().all(|r| r.flags == 0));
+        // a direction that is not shaped, and a kernel that says no: the rate in place is kept
+        k.unknown = vec!["fq_codel"];
+        assert!(set_rate(&mut k, &c, &mut a, false, 800).is_err());
+        assert_eq!(a.egress.as_ref().unwrap().kbit, 700);
+        a.ingress = None;
+        assert_eq!(set_rate(&mut k, &c, &mut a, true, 800), Ok(()));
     }
 
     #[test]

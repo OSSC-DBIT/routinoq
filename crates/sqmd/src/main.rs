@@ -1,7 +1,8 @@
 //! sqmd: smart queue management for the UNO Q router, the OpenWrt sqm-scripts equivalent. cake
 //! (or htb + fq_codel when the kernel has no sch_cake) shapes uploads on the active WAN interface
 //! and downloads through an ifb device fed by a mirred redirect from the WAN's ingress, all over
-//! rtnetlink tc messages (no `tc` binary). It follows the WAN when the default route moves.
+//! rtnetlink tc messages (no `tc` binary). It follows the WAN when the default route moves. With
+//! `auto = true` the two rates follow the line (auto.rs).
 //!
 //!   sqmd [--config PATH]          run (default /etc/rustino/sqm.toml; Linux, CAP_NET_ADMIN)
 //!   sqmd --check-config PATH      validate a config
@@ -10,6 +11,8 @@
 
 // On non-Linux hosts only the tools and the tests use the shaping logic; the daemon that drives
 // it is Linux only, so unused-code lints would be noise there.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod auto;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod config;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

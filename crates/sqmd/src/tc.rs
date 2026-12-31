@@ -178,6 +178,13 @@ pub fn cake_options(o: &CakeOpts) -> Vec<u8> {
     b.into_vec()
 }
 
+/// TCA_OPTIONS that change only the rate of a cake that is there; the kernel keeps the rest.
+pub fn cake_rate_options(rate_bytes: u64) -> Vec<u8> {
+    let mut b = Builder::new();
+    b.put(TCA_CAKE_BASE_RATE64, &rate_bytes.to_ne_bytes());
+    b.into_vec()
+}
+
 /// struct tc_ratespec (12 bytes). `rate` is bytes/s, saturated to u32 (the 64-bit value then
 /// goes into TCA_HTB_RATE64/CEIL64). cell_log and cell_align only matter for rate tables, which
 /// the kernel ignores when linklayer is set.

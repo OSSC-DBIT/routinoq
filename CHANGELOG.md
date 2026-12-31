@@ -2,6 +2,19 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## 2026-12-31 (deployed; the automatic speed is off)
+- SQM: automatic speed. With the new switch on the SQM page the router finds the line's speed by itself: it raises the limits
+  while the line carries more and lowers them within a second or two when everything starts to wait (it pings three addresses
+  to notice). If lowering a limit does not help, it is undone and the other direction is tried; if that does not help either,
+  somebody else fills the line and the limits stay. You set only the lowest and the highest speed; the two speeds from before are where it starts. Off by default,
+  and a router without it works as before. On a home line with slow spells of its own the usual (median) ping during uploads was 35 to 78 ms
+  instead of 1 to 2 s, at half to 60 % of the upload speed; downloads were faster twice and much slower once (14 instead of 71 Mbit/s: a slow
+  spell of the line takes the limit down, and it climbs back slowly). Not tried on the college line yet.
+- SQM: the fixed limits are 250/250 Mbit/s now (79/216 before), for the college line of about 900 measured at the server.
+- SQM page: the speeds now, what the automatic speed is doing and the extra delay. The dashboard says "Auto" and shows the speeds now.
+- `deploy rollback sqmd` refuses while the config uses the automatic speed and the previous version does not know it.
+- New suite: sqmd-auto (54 checks, about a minute).
+
 ## 2026-12-29
 - Admin page: a change keeps you where you are. The page does not reload or jump to Changes or Firewall any more: it says
   "Applying the change", then what happened, and renews its content in place; a refused value is explained next to its button and

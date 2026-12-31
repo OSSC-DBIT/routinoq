@@ -344,7 +344,7 @@ function show(v) {
 
   text("vpn", !v.vpn ? "Off" : `${v.vpn.online} of ${v.vpn.peers} online`);
   text("vpn-s", !v.vpn ? "" : v.vpn.client ? `internet through a VPN: ${v.vpn.client}` : "devices away from the club");
-  text("sqm", !v.sqm ? dash : v.sqm.on ? "On" : "Off");
+  text("sqm", !v.sqm ? dash : v.sqm.on ? (v.sqm.auto ? "Auto" : "On") : "Off");
   text("sqm-s", v.sqm?.on ? `${num(v.sqm.down_kbit / 1000)} down, ${num(v.sqm.up_kbit / 1000)} up (Mbit/s)` : "");
 }
 

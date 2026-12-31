@@ -988,6 +988,9 @@ deploy_rollback() {
   if [ "$n" = routerd ] && grep -q '^\[\[dns.host\]\]' /etc/routerd.toml 2>/dev/null && ! "$BIN/routerd.prev" --check-config /etc/routerd.toml >/dev/null 2>&1; then
     die "the previous routerd does not know [[dns.host]] in /etc/routerd.toml: remove those lines first"
   fi
+  if [ "$n" = sqmd ] && grep -qE '^(auto|download_m|upload_m)' "$ETC/sqm.toml" 2>/dev/null && ! "$BIN/sqmd.prev" --check-config "$ETC/sqm.toml" >/dev/null 2>&1; then
+    die "the previous sqmd does not know the automatic speed in $ETC/sqm.toml: delete the lines that start with auto, download_min, download_max, upload_min and upload_max first"
+  fi
   # new files in the place of the old ones, never cp onto the binary: a running one gives "Text file busy"
   local new=("$BIN/$n.deploy-new")
   install -m 0755 "$BIN/$n.prev" "$BIN/$n.deploy-new"

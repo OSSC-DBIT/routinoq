@@ -7,10 +7,15 @@
 //! to check that sqmd's qdiscs are still in place (re-applied if not, at most every 30 s). A route
 //! check also runs every 30 s as a safety net (every 2 s without events). SIGHUP re-reads the
 //! config; SIGTERM/SIGINT remove everything sqmd created, the ifb included.
+//!
+//! With `auto = true` the loop also counts the WAN's bytes, sends pings while the line is busy and
+//! changes the rates in place (auto.rs decides; the rates live in memory only).
 
+use super::ping::Pinger;
+use crate::auto::{self, Auto};
 use crate::config::Config;
 use crate::shaper::{self, Applied, Kernel, Link, Req};
-use crate::status::{self, Options, Status};
+use crate::status::{self, AutoDir, AutoStatus, Options, Status};
 use crate::tc::{self, NlError};
 use crate::wan::{self, Action, Follower};
 use crate::{error, info, warn};
@@ -31,6 +36,8 @@ const STATUS_EVERY: Duration = Duration::from_secs(5);
 const CHECK_EVERY: Duration = Duration::from_secs(30);
 const CHECK_FALLBACK: Duration = Duration::from_secs(2);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Cuts are logged at most this often (the journal is on the eMMC); the status file counts them all.
+const LOG_CUTS_EVERY: Duration = Duration::from_secs(600);
 
 /// rtnetlink requests as the shaper's `Kernel`.
 pub struct Rtnl {
@@ -129,7 +136,54 @@ fn wan_like_interfaces(patterns: &[String]) -> Vec<Link> {
     out
 }
 
+/// The WAN's counters as the shaper counts: (received, sent) bytes.
+fn wan_bytes(name: &str, cfg: &Config) -> Option<(u64, u64)> {
+    let n = |f: &str| std::fs::read_to_string(format!("/sys/class/net/{name}/statistics/{f}")).ok()?.trim().parse().ok();
+    Some((cfg.shaped_bytes(n("rx_bytes")?, n("rx_packets")?), cfg.shaped_bytes(n("tx_bytes")?, n("tx_packets")?)))
+}
+
+/// The automatic rates of the WAN being shaped.
+struct Live {
+    wan: Link,
+    auto: Auto,
+    ping: Option<Pinger>,
+    ping_error: Option<String>,
+    /// the kernel refused a new rate: they stay as they are until the shaping is applied again
+    rate_error: Option<String>,
+    next_tick: Instant,
+    next_ping: Instant,
+    logged: Option<Instant>,
+}
+
+impl Live {
+    fn deadline(&self) -> Instant {
+        self.next_tick.min(self.next_ping)
+    }
+
+    fn status(&self, now: u64) -> AutoStatus {
+        let ms = |v: f64| v.round().clamp(0.0, 1e6) as u32;
+        let error = self.rate_error.clone().or_else(|| self.ping_error.clone());
+        AutoStatus {
+            state: match () {
+                _ if error.is_some() => "error",
+                _ if self.auto.unanswered(now) => "no answers",
+                _ if self.auto.busy(now) => "adjusting",
+                _ => "quiet",
+            }
+            .into(),
+            delay_ms: self.auto.delay_now(now).map(ms),
+            base_rtt_ms: self.auto.base_rtt().map(ms),
+            download: self.auto.download.as_ref().map(AutoDir::of),
+            upload: self.auto.upload.as_ref().map(AutoDir::of),
+            error,
+        }
+    }
+}
+
 struct Daemon {
+    start: Instant,
+    /// Some exactly while something is shaped with `auto = true`
+    live: Option<Live>,
     cfg: Config,
     path: PathBuf,
     nl: Rtnl,
@@ -162,10 +216,109 @@ impl Daemon {
         }
     }
 
+    fn ms(&self, t: Instant) -> u64 {
+        t.saturating_duration_since(self.start).as_millis() as u64
+    }
+
+    /// Automatic rates for what was just applied; `old` goes on if it is about the same.
+    fn go_live(&self, a: &Applied, old: Option<Live>) -> Live {
+        let now = Instant::now();
+        let (down, up) = (self.cfg.download_auto.filter(|_| a.ingress.is_some()), self.cfg.upload_auto.filter(|_| a.egress.is_some()));
+        if let Some(l) = old.filter(|l| l.auto.download.is_some() == down.is_some() && l.auto.upload.is_some() == up.is_some()) {
+            return Live { rate_error: None, next_tick: now, ..l };
+        }
+        Live {
+            wan: a.wan.clone(),
+            auto: Auto::new(self.ms(now), down, up, self.cfg.auto_ping.len(), self.cfg.auto_delay_ms),
+            ping: None,
+            ping_error: None,
+            rate_error: None,
+            next_tick: now,
+            next_ping: now,
+            logged: None,
+        }
+    }
+
+    /// One look at the line. True when a new rate was refused: is the shaping still there?
+    fn auto_step(&mut self) -> bool {
+        let start = self.start;
+        let ms = |t: Instant| t.saturating_duration_since(start).as_millis() as u64;
+        let (Some(l), Some(a)) = (self.live.as_mut(), self.applied.as_mut()) else { return false };
+        let mut refused = false;
+        let now = Instant::now();
+        if let Some(p) = &mut l.ping {
+            for r in p.answers() {
+                l.auto.answer(ms(now), r.target, ms(r.sent), r.rtt.as_secs_f64() * 1000.0);
+            }
+        }
+        if now >= l.next_tick {
+            let t = ms(now);
+            if let Some((received, sent)) = wan_bytes(&l.wan.name, &self.cfg) {
+                l.auto.counters(t, received, sent);
+            }
+            let was_busy = l.auto.busy(t);
+            let c = if l.rate_error.is_none() { l.auto.tick(t) } else { auto::Change::default() };
+            for (ingress, kbit) in [(true, c.download), (false, c.upload)] {
+                let Some(kbit) = kbit else { continue };
+                if let Err(e) = shaper::set_rate(&mut self.nl, &self.cfg, a, ingress, kbit) {
+                    warn!("automatic rates stopped: {e}");
+                    l.rate_error = Some(e);
+                    refused = true;
+                }
+            }
+            if let Some(delay) = c.cut_ms {
+                if l.logged.is_none_or(|t| t.elapsed() >= LOG_CUTS_EVERY) {
+                    l.logged = Some(now);
+                    let kbit = |d: &Option<auto::Dir>| d.as_ref().map_or("not shaped".into(), |d| format!("{} kbit/s", d.kbit()));
+                    info!("the line is full ({delay} ms of extra delay): download now {}, upload {}", kbit(&l.auto.download), kbit(&l.auto.upload));
+                }
+            }
+            let busy = l.auto.busy(t);
+            crate::debug!("auto: {}", l.auto.seen(t));
+            if busy && !was_busy && l.ping.is_some() {
+                l.next_ping = now;
+            }
+            l.next_tick = now + Duration::from_millis(if busy { auto::TICK_BUSY_MS } else { auto::TICK_QUIET_MS });
+        }
+        if now >= l.next_ping {
+            if l.ping.is_none() {
+                match Pinger::open(&l.wan.name, &self.cfg.auto_ping) {
+                    Ok(p) => (l.ping, l.ping_error) = (Some(p), None),
+                    Err(e) => {
+                        if l.ping_error.is_none() {
+                            warn!("cannot ping, the rates stay as they are: {e}; trying again every {} s", RETRY_AFTER.as_secs());
+                        }
+                        l.ping_error = Some(format!("cannot ping: {e}"));
+                    }
+                }
+            }
+            l.next_ping = now
+                + match &mut l.ping {
+                    Some(p) => {
+                        p.send();
+                        Duration::from_millis(if l.auto.busy(ms(now)) { auto::PING_BUSY_MS } else { auto::PING_QUIET_MS })
+                    }
+                    None => RETRY_AFTER,
+                };
+        }
+        refused
+    }
+
     fn apply_to(&mut self, to: &Link) {
-        match shaper::apply(&mut self.nl, &self.cfg, to) {
+        // put back what was in place (someone removed the qdiscs), else start at the start
+        let old = self.live.take().filter(|l| l.wan == *to);
+        let mut cfg = self.cfg.clone();
+        if cfg.auto {
+            let now = |d: Option<&auto::Dir>, b: Option<auto::Bounds>| d.map(auto::Dir::kbit).or(b.map(|b| b.start)).unwrap_or(0);
+            cfg.download_kbit = now(old.as_ref().and_then(|l| l.auto.download.as_ref()), cfg.download_auto);
+            cfg.upload_kbit = now(old.as_ref().and_then(|l| l.auto.upload.as_ref()), cfg.upload_auto);
+        }
+        match shaper::apply(&mut self.nl, &cfg, to) {
             Ok(a) => {
                 Self::log_applied(&a);
+                if cfg.auto {
+                    self.live = Some(self.go_live(&a, old));
+                }
                 self.applied = Some(a);
                 self.error = None;
                 self.retry_at = None;
@@ -180,6 +333,7 @@ impl Daemon {
     }
 
     fn take_off(&mut self, delete_ifb: bool) {
+        self.live = None;
         if let Some(a) = self.applied.take() {
             for e in shaper::remove(&mut self.nl, &a, &self.cfg.ifb, delete_ifb) {
                 warn!("cleanup: {e}");
@@ -281,6 +435,10 @@ impl Daemon {
                 ingress_note: a.and_then(|a| a.ingress_note.clone()),
                 error: self.error.clone(),
                 options: Options::of(&self.cfg),
+                auto: (self.cfg.auto && self.cfg.enabled).then(|| match &self.live {
+                    Some(l) => l.status(self.ms(Instant::now())),
+                    None => AutoStatus { state: "waiting".into(), ..Default::default() },
+                }),
             },
             broken,
         )
@@ -322,7 +480,10 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
     let mut events = events_socket();
     let check_every = if events.is_some() { CHECK_EVERY } else { CHECK_FALLBACK };
     info!("sqmd {} starting: {}", env!("CARGO_PKG_VERSION"), cfg.summary());
+    let start = Instant::now();
     let mut d = Daemon {
+        start,
+        live: None,
         cfg,
         path: path.to_path_buf(),
         nl,
@@ -351,7 +512,6 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
         let _ = shaper::remove_ifb(&mut d.nl, &d.cfg.ifb);
     }
 
-    let start = Instant::now();
     let ms = |t: Instant| t.duration_since(start).as_millis() as u64;
     let mut next_check = start;
     let mut next_status = start;
@@ -380,6 +540,9 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
             d.act();
             next_status = Instant::now();
         }
+        if d.auto_step() {
+            next_status = Instant::now(); // which also looks whether the qdiscs are there
+        }
         if Instant::now() >= next_status {
             let (s, broken) = d.status();
             d.write_status(&s);
@@ -397,6 +560,9 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
         if let Some(t) = d.retry_at {
             deadline = deadline.min(t);
         }
+        if let Some(l) = &d.live {
+            deadline = deadline.min(l.deadline());
+        }
         if let Some(t) = d.follower.deadline() {
             deadline = deadline.min(start + Duration::from_millis(t));
         }
@@ -405,6 +571,10 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
             let mut fds = vec![wake_rx.as_fd()];
             if let Some(e) = &events {
                 fds.push(e.as_fd());
+            }
+            // answers to pings are read at the top of the loop
+            if let Some(p) = d.live.as_ref().and_then(|l| l.ping.as_ref()) {
+                fds.push(p.fd());
             }
             match nl80211::socket::poll(&fds, timeout) {
                 Ok(r) => r,
@@ -417,7 +587,7 @@ pub fn run(cfg: Config, path: &Path) -> ExitCode {
         if ready[0] {
             while wake_rx.recv(&mut wake_buf).is_ok() {}
         }
-        if ready.get(1).copied().unwrap_or(false) {
+        if events.is_some() && ready.get(1).copied().unwrap_or(false) {
             let mut got = false;
             if let Some(e) = events.as_mut() {
                 for _ in 0..256 {
