@@ -2,6 +2,18 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## 2026-12-31, evening (on the router)
+- `rtui`: the dashboard in the terminal, with the whole animated strip of the web page drawn by the program itself (real pixels in
+  Ghostty and kitty, block characters elsewhere), five pages, 25 settings and ten themes. `rtui --ssh HOST` draws on your own computer
+  and lets the router only send its numbers (0.1 % of one core). Like the web page it shows no names and no addresses.
+- `deploy terminal`: it opens by itself when you log in to the router over ssh; `q` gives the shell. No service, no port. Commands, scp
+  and sftp work as before, and a broken dashboard never keeps you out.
+- The web dashboard is switched off: `deploy dashboard-off` also closes its port in the firewall now (with the usual rollback) and
+  deletes nothing; `deploy dashboard` brings it back.
+- `router-screen` keeps a terminal window with `rtui` on the server's monitor; its key can only fetch the numbers. The web page is
+  still there as `install --web`. (Not run on the server yet.)
+- New suite: deploy-terminal (34 checks); router-screen now has 56, deploy-dashboard 35.
+
 ## 2026-12-31 (deployed; the automatic speed is off)
 - SQM: automatic speed. With the new switch on the SQM page the router finds the line's speed by itself: it raises the limits
   while the line carries more and lowers them within a second or two when everything starts to wait (it pings three addresses

@@ -23,7 +23,7 @@ if [ -z "${DPT_PART:-}" ]; then
 fi
 [ "$DPT_PART" = rest ] || WORK=/tmp   # the simulated cuts need no real disk
 DT=$(mktemp -d "$WORK/.deploy-powercut.XXXXXX"); export DT
-trap 'rm -rf --one-file-system "$DT"' EXIT
+trap 'umount -l "$DT/up" 2>/dev/null; rm -rf --one-file-system "$DT"' EXIT
 FAILS=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
@@ -31,6 +31,10 @@ ok() { local d=$1; shift; if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d
 B=/usr/local/bin; U=/etc/systemd/system; E=/etc/rustino; export H=
 mkdir -p "$DT"/{bin,units,etc,stubs,stage,old,before,home}
 cp "$DEPLOY" "$DT/deploy"
+if [ ! -d $E ]; then
+  # not a router (a test VM): an /etc of its own, with the directory in it, for this mount namespace
+  mkdir "$DT/up"; mount -t tmpfs tmpfs "$DT/up" && mkdir -p "$DT/up/rustino" "$DT/up/systemd/system" && cp /etc/{passwd,group,ld.so.cache} "$DT/up/" && mount --bind "$DT/up" /etc
+fi
 mount --bind "$DT/bin" $B && mount --bind "$DT/units" $U && mount --bind "$DT/etc" $E || { echo "FAIL  bind mounts"; exit 99; }
 
 # --- the stubs: one script under the names of the commands that change something ------------------------------------
@@ -110,6 +114,7 @@ bad=$(grep -c "cut [0-9]*: [^n]" "$DT/log"); badagain=$(grep -c "again after" "$
 [ "$badagain" = 0 ] && pass "  and deploy web again completes it, with the old version as .prev" || fail "  $badagain of $count: not right after running it again"
 if [ "$DPT_PART" = 0 ]; then
   # a token handed over in the home directory: at every moment one whole copy of it is on the disk
+  [ -d /home/arduino ] || { mount -t tmpfs tmpfs /home && mkdir /home/arduino; }   # not a router
   mount --bind "$DT/home" /home/arduino && H=/home/arduino
   token() { rm -rf "${B:?}"/* "${U:?}"/* "${E:?}"/*; echo secret-one > "$H/.telegram.token.new"; }
   token; run 0 alerts; rc=$?; STEPS=$(cat "$DT/n")

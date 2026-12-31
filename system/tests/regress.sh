@@ -23,6 +23,7 @@ run wgd-client   wgd-client-netns-test.sh "$D/wgd" "$D/rfw" "$D/firewall.toml.ex
 run ddnsd        ddnsd-netns-test.sh "$D/ddnsd"
 run rdash        rdash-netns-test.sh "$D/rdash" "$D/rfw" "$D/firewall.toml.example" "$D/firewall-dashboard.toml"
 run deploydash   deploy-dashboard-test.sh "$D/deploy" "$D"
+run deployterm   deploy-terminal-test.sh "$D/deploy" "$D"
 run powercut     deploy-powercut-test.sh "$D/deploy"
 run switchmode   switch-mode-test.sh ~/bin/switch-mode
 run debloatundo  debloat-undo-test.sh ~/bin/debloat

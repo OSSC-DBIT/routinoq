@@ -111,6 +111,9 @@ drawn for this page.
 
 ## Install
 
+(Switched off on the router since 2026-12-31: `rtui`, the same dashboard in a terminal, took its place. `sudo deploy
+dashboard-off` stopped it and closed its port; nothing was deleted. The steps below bring it back.)
+
 On the router (stage `rdash`, `rdash.service`, `rdash.toml.example`, `firewall-dashboard.toml` and `deploy` first):
 
     sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync
@@ -119,13 +122,13 @@ On the router (stage `rdash`, `rdash.service`, `rdash.toml.example`, `firewall-d
 
 On the server, as the desktop user (no root, no packages; `remove` takes it all away again):
 
-    ./router-screen install
+    ./router-screen install --web
 
 From then on nothing has to be opened by hand: a small watcher in the desktop session (`~/.config/autostart`) opens the
 window when the router is plugged in and closes it 15 s after it is unplugged. A window closed by hand stays closed until
-the next time the router is plugged in; the applications menu opens it at any time. `install --manual`: only the menu entry.
+the next time the router is plugged in; the applications menu opens it at any time. `install --web --manual`: only the menu entry.
 
-Off: `sudo deploy dashboard-off`. Previous version: `sudo deploy rollback rdash`.
+Off: `sudo deploy dashboard-off`, then `sudo deploy firewall-commit` from a new session. Previous version: `sudo deploy rollback rdash`.
 
 ## Tests
 

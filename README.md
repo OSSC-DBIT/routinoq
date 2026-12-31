@@ -41,6 +41,8 @@ Quick links: [Setup guide](docs/setup.md) · [Architecture](docs/architecture.md
   applied by root through a separate, checked path. Diagnostics, system log, backup/restore, statistics.
 - **Alerts and bots** (`alertd`, `botd`): temperature alerts and status commands over Telegram and Discord.
 - **LED matrix** (`ledd` + an MCU sketch): the OSSC logo on the board's 8x13 matrix, brightness and night mode.
+- **Dashboard in the terminal** (`rtui`): opens when you log in over ssh, or draws on your own computer with `rtui --ssh HOST`; graphs,
+  devices, services and an animated Tux; no service, no port, no names or addresses.
 - **Dashboard** (`rdash`): a read-only live view for the monitor of the computer that feeds the router, as an app window;
   no login, so it shows no device names and no addresses. Styled after btop, with Tux on top.
 

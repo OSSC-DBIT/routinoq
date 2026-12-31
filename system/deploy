@@ -18,7 +18,11 @@
 #   sudo deploy led                     ledd: LED matrix brightness and night mode (needs the night-mode sketch)
 #   sudo deploy dashboard               rdash: read-only dashboard for the monitor of the server that feeds the router,
 #                                       http://10.55.0.2:8088/ + one firewall rule (120 s rollback, then commit)
-#   sudo deploy dashboard-off           stop and disable rdash
+#   sudo deploy dashboard-off           stop and disable rdash and close its port in the firewall (120 s rollback, then
+#                                       commit); nothing is deleted, `deploy dashboard` brings it back
+#   sudo deploy terminal                rtui: the dashboard in the terminal; opens by itself at every ssh login while the
+#                                       board is a router (q: the shell). No service, no port
+#   sudo deploy terminal-off            it does not open by itself any more (the program stays)
 #   sudo deploy wan                     wand replaces NetworkManager; reverts by itself after 5 min...
 #   sudo deploy wan-commit              ...unless you commit it (from a NEW ssh session)
 #   sudo deploy wan-revert              back to NetworkManager now
@@ -46,13 +50,15 @@
 #   sudo deploy harden-status | harden-undo   show / take them all back
 #   sudo deploy wand                    a new wand over a committed one (rolls back if it is not online in 45 s)
 #   sudo deploy rollback NAME           previous binary + unit of NAME (routerd, apd, rfw, wand, rweb, rweb-diag,
-#                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd, rdash)
+#                                       rweb-log, wgd, mdnsd, alertd, botd, sqmd, upnpd, ledd, ddnsd, rdash, rtui)
 set -euo pipefail
 
 S=${STAGE:-/home/arduino/bin/stage}
 BIN=/usr/local/bin
 UNITS=/etc/systemd/system
 ETC=/etc/rustino
+LOGIN=/etc/profile.d/rtui.sh
+SWITCHED=/var/lib/rustino/switch-mode/enabled   # while the board is a desktop: what `switch-mode router` switches on
 FLAG=/var/lib/arduino-unoq-config/bootloader_burned.flag
 
 die() { echo "deploy: $*" >&2; exit 1; }
@@ -122,6 +128,7 @@ deploy_status() {
     # (is-enabled/is-active print their answer AND exit non-zero for "disabled", "inactive", "not-found")
     printf '%-22s boot=%-9s now=%s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null | sed -n 1p)" "$(systemctl is-active "$u" 2>/dev/null | sed -n 1p)"
   done
+  echo "terminal dashboard (rtui): $([ -x "$BIN/rtui" ] && echo installed || echo 'not installed'), at ssh logins $([ -e "$LOGIN" ] && echo on || echo off)"
   echo "resolv.conf: $(readlink /etc/resolv.conf || echo 'regular file') -> $(grep -m2 nameserver /etc/resolv.conf | tr '\n' ' ')"
   echo "default route: $(ip -4 route show default | sed -n '1,2p' | tr '\n' ';')"
   # the VPN client and DDNS from their status files (0644; no secrets in them)
@@ -788,8 +795,59 @@ deploy_dashboard() {
 deploy_dashboard_off() {
   need_root dashboard-off
   systemctl disable --now rdash.service 2>/dev/null || true
-  say "rdash stopped and disabled (its firewall rule only opens port 8088 to the server, where nothing listens now;"
-  echo "   to remove it too: delete the Allow-Dashboard-Server [[rule]] in $ETC/firewall.toml, then sudo deploy firewall)"
+  if systemctl is-active -q rdash.service || systemctl is-enabled -q rdash.service 2>/dev/null; then die "rdash is still on; see systemctl status rdash"; fi
+  if [ -s "$SWITCHED" ] && grep -qx 'rdash\.service' "$SWITCHED"; then
+    # the board is a desktop now, and what was on in router mode would come back with it
+    cp -p "$SWITCHED" "$SWITCHED.deploy-new"; { grep -vx 'rdash\.service' "$SWITCHED" || true; } > "$SWITCHED.deploy-new"
+    swap_in "$SWITCHED.deploy-new"; echo "   and it stays off when switch-mode makes the board a router again"
+  fi
+  say "rdash stopped, and off at boot (the program, its unit and rdash.toml stay; back with: sudo deploy dashboard)"
+  local f=$ETC/firewall.toml rule='^[[:space:]]*name[[:space:]]*=[[:space:]]*"Allow-Dashboard-Server"'
+  if [ ! -e "$f" ] || ! command -v rfw >/dev/null; then return 0; fi
+  if grep -qE '^[^#]*Allow-Dashboard-Server' "$f"; then
+    # only this [[rule]] and the comment lines right above it; whatever comes after it stays
+    cp -p "$f" "$f.deploy-new"
+    awk -v rule="$rule" '{ l[NR] = $0 }
+      END {
+        for (i = 1; i <= NR; i++) if (l[i] ~ rule) {
+          a = i; while (a > 1 && l[a] !~ /^\[/) a--
+          b = i; while (b < NR && l[b + 1] !~ /^\[/) b++
+          while (b > i && l[b] ~ /^[ \t]*(#.*)?$/) b--
+          while (a > 1 && l[a - 1] ~ /^#/) a--
+          for (k = a; k <= b; k++) gone[k] = 1
+        }
+        for (i = 1; i <= NR; i++) if (!(i in gone)) print l[i]
+      }' "$f" > "$f.deploy-new"
+    if grep -qE '^[^#]*Allow-Dashboard-Server' "$f.deploy-new"; then rm -f "$f.deploy-new"; die "could not take Allow-Dashboard-Server out of $f, so port 8088 is still open to the server; delete that [[rule]] by hand and run this again (rdash is off)"; fi
+    if ! rfw check "$f.deploy-new"; then rm -f "$f.deploy-new"; die "rfw refuses the firewall without the dashboard rule; firewall.toml is unchanged (rdash is off)"; fi
+    cp -p "$f" "$f.prev"; swap_in "$f.deploy-new"
+    echo "   took Allow-Dashboard-Server out of $f (previous: firewall.toml.prev)"
+  fi
+  if nft list table inet rustino 2>/dev/null | grep 'Allow-Dashboard-Server' >/dev/null; then
+    say "firewall: closing port 8088 with a 120 s automatic rollback"
+    rfw apply --confirm 120
+    echo "NOW: from a NEW ssh session run:  sudo deploy firewall-commit   (missed it? run  sudo deploy dashboard-off  again)"
+  else
+    say "port 8088 is closed"
+  fi
+}
+
+# The dashboard in the terminal (rtui). It only reads status files, so it needs no service, no port and no rights; what is
+# installed besides the program is the file that opens it at an ssh login.
+deploy_terminal() {
+  need_root terminal; need_stage rtui rtui-login.sh
+  sh -n "$S/rtui-login.sh" || die "$S/rtui-login.sh is damaged; nothing changed"
+  "$S/rtui" --defaults --once >/dev/null || die "the staged rtui does not work here; nothing changed"
+  put rtui
+  place "$S/rtui-login.sh" "$LOGIN" -m 0644
+  say "rtui installed; it opens at every ssh login while the board is a router (q: the shell)"
+  echo "   try it from a NEW ssh session, and keep this one until you have seen the shell there"
+}
+
+deploy_terminal_off() {
+  need_root terminal-off
+  rm -f "$LOGIN"
+  say "rtui does not open by itself any more (by hand: rtui)"
 }
 
 # ---- harden: settings that keep the router running, each asked for separately, all undone by harden-undo -------
@@ -967,7 +1025,7 @@ deploy_wand_update() {
 
 deploy_rollback() {
   need_root rollback; local n=${1:-} u
-  case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd|rdash) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd rdash";; esac
+  case "$n" in routerd|apd|rfw|wand|rweb|rweb-diag|rweb-log|wgd|rrouter|mdnsd|alertd|botd|sqmd|upnpd|ledd|ddnsd|rdash|rtui) ;; *) die "rollback what? routerd apd rfw wand rweb rweb-diag rweb-log wgd rrouter mdnsd alertd botd sqmd upnpd ledd ddnsd rdash rtui";; esac
   [ -s "$BIN/$n.prev" ] || die "no previous $n binary$([ -e "$BIN/$n.prev" ] && echo " (the file is empty: a power cut?)")"
   # configs that use new keys would stop the older binary (unknown keys are refused): say so instead
   if [ "$n" = wgd ] && grep -q '^\[client\]' "$ETC/wireguard.toml" 2>/dev/null && ! "$BIN/wgd.prev" --check-config "$ETC/wireguard.toml" >/dev/null 2>&1; then
@@ -1015,6 +1073,8 @@ case "${1:-}" in
   led) deploy_led ;;
   dashboard) deploy_dashboard ;;
   dashboard-off) deploy_dashboard_off ;;
+  terminal) deploy_terminal ;;
+  terminal-off) deploy_terminal_off ;;
   guest) deploy_guest ;;
   blocklists) deploy_blocklists ;;
   blocklists-get) blocklists_get ;;
@@ -1047,5 +1107,5 @@ case "${1:-}" in
   harden-commit) deploy_harden_commit ;;
   wand) deploy_wand_update ;;
   rollback) shift; deploy_rollback "${1:-}" ;;
-  *) sed -n '2,49p' "$0"; exit 2 ;;
+  *) sed -n '2,53p' "$0"; exit 2 ;;
 esac

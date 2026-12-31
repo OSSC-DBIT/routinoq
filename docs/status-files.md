@@ -1,4 +1,4 @@
-# Runtime status files (shared contract between the daemons, rweb and rdash)
+# Runtime status files (shared contract between the daemons, rweb, rdash and rtui)
 
 All are JSON, written atomically (temp file + rename), mode 0644, refreshed at least every 5 s while the
 daemon runs and on every state change. Readers must ignore unknown fields. `"version": 1` everywhere.
@@ -57,7 +57,7 @@ Wi-Fi schedule (added later; only with `[[schedule]]` or `[guest] until` in ap.t
 
 Slow, not dead (added later): a WAN with `"healthy":false` has `"late_rtt_ms":6800.0` while its pings are answered, but
 after wand's time limit: a jammed line. The number is how long the newest answer took. Absent while healthy, and when
-nothing answers at all ("no internet"). Readers: rweb's overview and rdash.
+nothing answers at all ("no internet"). Readers: rweb's overview, rdash and rtui.
 
 IPv6 (added later; only with `[ipv6]` in wan.toml, absent otherwise): every IPv6 WAN in `wans`
 gets an `ipv6` object, and the document a top-level `ipv6` (routerd reads `ipv6.delegated`):
@@ -171,7 +171,7 @@ Rewritten every `interval_s` (default 10 s; not 5 s like the others).
   `base_rtt_ms` = the usual round trip. `error` = it cannot ping (`error` says why); the rates stay.
 - Counters are the root qdisc's since it was (re)created: they restart on a WAN change or reload (not when the
   automatic rates move). Rewritten every 5 s and on every change.
-- Readers: rdash (On/Auto and the rates now) and rweb's SQM page (`[status] sqmd`). It counts the file as current while `updated` is at
+- Readers: rdash and rtui (On/Auto and the rates now) and rweb's SQM page (`[status] sqmd`). It counts the file as current while `updated` is at
   most 30 s old (or `state` is `stopped`/`disabled`); every field may be missing or null.
 
 ## /run/upnpd/status.json  (upnpd)

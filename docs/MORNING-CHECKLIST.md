@@ -208,16 +208,33 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   - **`deploy harden` item 7: `fsck.repair=yes`** on the boot entry and /etc/kernel/cmdline (a rerun skips items
     1-6, which are done). Stage and install the new `deploy`, `sudo deploy harden` (answers only item 7), reboot,
     then `grep -o fsck.repair=yes /proc/cmdline`. Undo: `sudo deploy harden-undo` (restores the entry).
-- **Dashboard on the server's monitor** (`rdash`, router part deployed 2026-12-27, `router-screen` installed on the server 2026-12-28, window not seen yet; crates/rdash/README.md):
+- (Replaced by the next entry, 2026-12-31.) **Dashboard on the server's monitor** (`rdash`, router part deployed 2026-12-27, `router-screen` installed on the server 2026-12-28, window not seen yet; crates/rdash/README.md):
   1. Stage `rdash`, `rdash.service`, `rdash.toml.example`, `firewall-dashboard.toml`, and `deploy`. (Both suites passed on the board,
      2026-12-27.)
   2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, `sudo deploy dashboard`, then from a NEW session
      `sudo deploy firewall-commit`. It leaves the pending rfw update (server access, above) alone.
   3. From the computer on the other end of the cable: http://10.55.0.2:8088/ shows every part.
      A new build later: stage it and `sudo deploy dashboard` again; the firewall is not touched.
-  4. On the server's own desktop, as the desktop user: `bash ~/router-screen install` (again: the first time was over SSH,
+  4. On the server's own desktop, as the desktop user: `bash ~/router-screen install --web` (again: the first time was over SSH,
      without the icon). Undo: `bash ~/router-screen remove`,
      `sudo deploy dashboard-off`.
+- **Dashboard in the terminal instead of the web page** (`rtui`; results/2026-12-31-rtui.txt). **Done on the router 2026-12-31 19:34-19:36 IST**:
+  `deploy terminal`, `deploy dashboard-off`, `deploy firewall-commit` (files in `~/bin/rel-20261231-rtui`). `ssh` to the router opens it,
+  `q` gives the shell; without it: `ssh -t HOST bash`; off: `sudo deploy terminal-off`; the web page back: `sudo deploy dashboard`.
+  The light way, where the Mac draws: `target/release/rtui --ssh arduino@10.42.0.1` (`router = arduino@10.42.0.1` in
+  `~/.config/rtui/settings` makes it the usual one). Left:
+  1. The program for the server, on the Mac (the first line once; it adds the x86_64 Linux target to Rust), with the router reachable
+     (on the USB cable: 192.168.2.24 in place of 10.42.0.1):
+     `rustup target add x86_64-unknown-linux-gnu`
+     `cargo zigbuild -p rtui --release --target x86_64-unknown-linux-gnu.2.36`
+     `scp target/x86_64-unknown-linux-gnu/release/rtui arduino@10.42.0.1:bin/rtui-x86_64`
+     `ssh arduino@10.42.0.1 'chmod 755 bin/rtui-x86_64; sync'` (`router-screen` and its icon are in `~/bin` there already)
+  2. On the server's own desktop, as the desktop user, with the router plugged in there:
+     `ssh arduino@10.55.0.2 cat bin/router-screen > ~/router-screen && bash ~/router-screen install`
+     It takes the place of the Brave window, which stays closed now. Tux is a real picture only in kitty or Ghostty
+     (`sudo apt install kitty` first, if wanted). Undo: `bash ~/router-screen remove`.
+  3. Restart the router once: `ssh` opens the dashboard again, the server's window comes back by itself, and on the board
+     `systemctl is-enabled rdash` says disabled and `ss -tln` shows no 8088.
 - **Berserk mode** (steps 1-2 done 2026-12-28 20:20 IST, `deploy blocklists` 2026-12-30 at the club; of step 3 the phone check is left; results/2026-12-28-berserk.txt):
   1. Stage rfw, routerd, rweb (+ rweb-diag, rweb-log), rdash and the new `deploy`; no unit changes.
   2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, then `sudo deploy blocklists` (new: the strict lists,

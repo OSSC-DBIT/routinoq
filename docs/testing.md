@@ -56,7 +56,9 @@ bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
 | sqmd | 43 | cake shaping, ifb |
 | upnpd | 70 | UPnP IGD, NAT-PMP, PCP |
 | deploy-vpn | 59 | the deploy tool's VPN steps on a fake root |
-| deploy-dashboard | 19 | the deploy tool's dashboard steps on a fake root |
+| deploy-dashboard | 35 | the deploy tool's dashboard steps on a fake root; switching it off closes its port and nothing brings it back |
+| deploy-terminal | 34 | `deploy terminal` and then logins through a real sshd: the dashboard opens, and nothing (scp, commands, a broken program) is in anybody's way |
+| router-screen | 56 | on a desktop Linux, not through `regress.sh`: `router-screen-test.sh ROUTER-SCREEN RTUI`; the server's window, as a terminal and as a web page, and what its key cannot do |
 | deploy-powercut | 30 | a power cut at every step of `deploy web` and `deploy rollback`: no empty file, no lost `.prev` |
 | switch-mode | 23 | router to desktop and back with the board's real units; a cut at every step |
 | debloat-undo | 25 | the desktop's packages come back; refused if apt would remove, upgrade or touch how the board boots; the old start-up files are put back, with a cut at every step |

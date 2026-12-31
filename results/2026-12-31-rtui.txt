@@ -1,0 +1,125 @@
+rtui, the dashboard in the terminal: results of 2026-12-31 (fourth round, and how it gets on the router, evening)
+On the Mac (host build) unless noted; percentages of a Mac core say nothing about the board's. What was measured on the board
+is in the part "On the router".
+
+Gates
+  cargo test --workspace                    1212 passed, 0 failed (rtui: 131, 2 more only by hand)
+  cargo clippy, host and aarch64            clean
+  cargo zigbuild, aarch64                   1,903,552 bytes
+
+What the router has to do (the same status files, written again every 5 s; CPU from getrusage; two runs)
+                                            CPU a second     to the other side    memory
+  rtui on the router, drawing (74x40)       7.2 / 11.1 ms    27 / 54 KB/s         6.0 MB
+  the same without Tux                      0.8 / 0.9 ms     1.3 KB/s             4.6 MB
+  rtui --feed, the router's side of --ssh   0.6 / 0.4 ms     0.6 KB/s             2.3 MB
+  Closed, nothing of it runs or listens on the router. A line that takes nothing makes the feed wait without CPU.
+
+What the computer that draws has to do (--demo, 20 s, other work going on: the same set-up gave 1 to 3 % at other times)
+  74x40, Tux                                1.4 % of one core, 139 KB/s to the terminal, 5.9 MB
+  74x40, the Berserker                      2.7 %, 182 KB/s
+  74x40, window in the background           0.9 %, 54 KB/s
+  150x45, Tux                               1.7 %, 224 KB/s
+  no Tux                                    0.1 to 0.3 %, 1 to 3 KB/s
+  The picture is finer than in the second round (which had 64 KB/s at 150x45) and so more goes to the terminal.
+  One picture, identical frames, painting and packing: smooth 193 us (255 before the packing was improved), the finest
+  290 us, bare dots 72 us (74x14, Tux by himself).
+
+Small, whole and still (fourth round; the third had a zoom and a camera that followed Tux, which was much too big and restless)
+  The strip shows the whole street and nothing of it moves by itself: tested with pictures in all sizes and with block
+  characters in small and medium, on both kinds of pages, for every ninth act. Block characters at "large" still follow him.
+  Rows at 168x42: small 7, medium (the usual) 10, large 14; it was 16, and zoomed in. The same on every page.
+  Not stretched at any width from 60 to 500 columns (test); at 260 columns and small it was, by a tenth, and gets 8 rows now.
+  Effects "calm" (the usual): hits do not shake the picture, no frame is more than 18 of 255 lighter than the one before
+  (mean of the picture), and the devices' numbers stay where they are, in all 58 acts (test). The dimension slash is a thin
+  cut then and does not push the two halves apart. "full" is as on the web page: up to 199 of 255 in one frame.
+  A fight or a training chosen by hand is played now also while real ads wait (test). Before, the ads ended it, and another
+  fight came.
+  No words under the mouse any more over Tux and the ground.
+  Looked at picture by picture at 168x42 (a stand-in for the terminal): all fights of Tux except the snow gun, all of the
+  Berserker, the armour, his training, a walk, a solo. The other acts are covered by the tests only.
+  CPU and traffic now, three at the same time: 74x40 1.9 %, 113 KB/s; 150x45 2.6 %, 208 KB/s; 168x42 2.5 %, 153 KB/s.
+  The router's side, one run: drawing 9.1 ms of CPU a second and 68 KB/s (74x40), --feed 0.35 ms and 0.6 KB/s.
+  The two tables above are from the third round.
+
+Clearer drawing
+  Outlines are smoothed; the scene's own colours only. A flaw found in a real window (single rows of pixels sticking out
+  where a pixel's middle lay just between two dots) is gone; a test draws a disc at 208 sizes and finds none.
+
+The strip against the web dashboard's (scene.js, knight.js), same random numbers, every pixel and word (before smoothing)
+  58 acts at 4 widths                       232 compared, 0 differ
+  8 long runs with random router events     3,600 frames each, 0 differ
+  The comparison ran outside the repository; rtui itself holds no script engine.
+  Differences on purpose, not covered by it: an act chosen by hand ends a fight or the arrival that is on, instead of
+  waiting, and real ads do not end a chosen fight; and the calm effects (compared was "full"). Compared again with the fourth round's code.
+
+The connection (--ssh)
+  The numbers over the line are the ones read directly: compared after each of 1,000 random steps with broken files, and 60 usual.
+  No MAC, adapter address or uplink name in the lines (test).
+  Broken off by hand with a stand-in for ssh: said on the screen, back by itself, a gap in the graphs, nothing invented.
+  Ended by q, SIGTERM, SIGKILL, a closed window, or stopped for 5 s and then q: 2 s later no feed is left.
+  Against a closed port the reason is shown, without the address. It connects again without asking anything, so that needs
+  an ssh key. Over a real sshd: see the next part.
+
+On the router (installed 2026-12-31 19:34 IST, the website switched off and its port closed 19:36; board on the Mac's USB cable)
+  deploy terminal                           a login from a terminal of 120x40 opens the dashboard, q gives the shell in 0.1 s,
+                                            no rtui is left; plain ssh, a command and scp as before
+  deploy dashboard-off, firewall-commit     rdash disabled and stopped, nothing listens on 8088, the rule is neither in
+                                            firewall.toml nor in the running firewall; program, unit and rdash.toml are there
+  the router draws, block characters        13.7 % of one of its four cores, 5.1 MB, 25 KB/s (a login, 120x40, Tux)
+  the router draws, pictures (as Ghostty)   13.0 % at 120x40, 13.2 % at 168x42; 5.5 to 5.9 MB, 68 to 75 KB/s; with
+                                            `tux.pictures = 6 a second` 6.9 %, 39 KB/s. Nothing while nobody looks
+  rtui --feed (rtui --ssh on the Mac)       0.10 % of a core, 3.1 MB, 0.34 KB/s
+  All five pages, both ways: no address and no MAC. (Each figure is one run of 10 or 20 s, no device on the Wi-Fi;
+  the three with pictures at the same time.)
+  Both suites on the board's kernel before that, without root: deploy-terminal 33 passed, 1 skipped (no rsync there),
+  deploy-dashboard 35 passed.
+  Not tried: a restart of the router (nothing of rtui is started at boot; rdash is disabled).
+
+The automatic speed of sqmd (on the board since the same day, switched off): "Auto" and the limits in place now,
+as on the web page; the same numbers read directly and over the feed (test).
+
+At the ssh login and on the server's monitor (in a Fedora 44 VM on aarch64: the board's program, real sshd, rfw and nftables,
+made-up homes, network namespaces, no root; the server was not touched)
+  deploy-terminal-test.sh                   34 passed
+    ssh, scp (both ways), sftp, rsync, remote commands and `cat FILE | ...` give exactly what they gave before. A login opens
+    the dashboard, q gives the shell. The shell is there at once too when the program is missing, empty, crashes or is
+    killed, when the login file is empty, in a dumb terminal, with ~/.no-rtui, and while the board is a desktop.
+  deploy-dashboard-test.sh                  35 passed (16 new, for switching the website off)
+    dashboard-off stops it for good, takes only its own rule out of firewall.toml, closes port 8088 with the usual 120 s
+    rollback, strikes it from the list of switch-mode, deletes nothing, and never says "closed" while the rule is still there; `deploy dashboard` brings it back.
+  router-screen-test.sh                     56 passed, four parts at the same time, 49 s
+    the terminal window opens and closes with the cable, comes back after a restart of the router, replaces the web page's
+    window and leaves nothing of it. Its key can only fetch the numbers: no command, shell, terminal, file or tunnel, and not
+    from another address. A failed update leaves the old window working.
+  deploy-powercut-test.sh                   29 passed, 1 skipped (needs ext4)
+  The real Ghostty, kitty and Konsole take the options the script gives them (120x34, Konsole 110x28) and close when rtui
+  ends (in a desktop without a screen). GNOME Terminal and xterm were not tried, and the window was not looked at there.
+  Not built yet: the program for the server (x86_64).
+
+Broken files (new test, 1,000 random steps)
+  Cut off, empty, nonsense, gone, folders in their place, absurd numbers, control characters in a name, a jumping clock:
+  nothing panics, nothing odd reaches the terminal, and all numbers are back when the files are whole. It found sums that
+  overflowed; every count is limited where it comes in now.
+
+Leaving the program (pty; with pictures and without)
+  hang-up, SIGTERM, SIGINT, stop and continue, a terminal that reads nothing for 7 s: all end or go on as they should;
+  after SIGTERM and SIGINT the terminal is as before and no picture is left.
+
+Random hands
+  every page at 578 window sizes, with and without strip, help and settings: nothing panics, nothing off the screen
+  the real program, four times 20 s with about 1,600 random keys, clicks, sizes and focus changes each: alive, exit 0,
+  terminal as before, no picture left, the settings file it wrote can be read
+  the terminal's answer about pictures 3 s late: Tux becomes a picture then, and nothing of it is taken for a key
+
+Ghostty 1.4.0, a real window (83x44 and 74x40)
+  Overview, settings, Tux's page, the light theme, both kinds of shapes: no seams between the tiles, everything in place.
+  The fourth round was in a real window too (83x44): Overview and Tux's page. What Ghostty itself spends on the finest shapes
+  compared with the smooth ones is not measured.
+  168x42, 150x41 and 80x24 and the --ssh pages were looked at only as drawn by a stand-in for the terminal.
+
+Known limits
+  Block characters are sharp only where one dot fits one pixel (octants, seen at 150 columns). At 120 columns, on Tux's page
+  at 150 columns and with quadrants the strip is smeared, small lettering most of all. Pictures do not have this.
+  tmux 3.8a cannot show the pictures and gets block characters.
+  Once, in an early build, a start inside tmux stopped in its first frame and ended with EIO. Not explained, and not seen
+  again in 100 further starts.

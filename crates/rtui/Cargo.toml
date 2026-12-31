@@ -1,0 +1,29 @@
+[package]
+name = "rtui"
+version = "0.2.0"
+description = "Terminal dashboard of the UNO Q router, read over SSH: the same numbers as rdash, from the status files in /run (no names, no addresses, no login)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "rtui"
+path = "src/main.rs"
+
+[dependencies]
+# The status files are JSON; the same shapes rdash reads (docs/status-files.md).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Times of day in the router's time zone (the header's clock, the hours under the history).
+rtime = { path = "../rtime" }
+# Layout, widgets and the terminal (through crossterm). 0.30 needs Rust 1.88; the workspace promises 1.85.
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+# A `kill` or a dropped SSH session must end the program and leave the terminal as it was, without `unsafe`.
+# The version crossterm already uses.
+signal-hook = { version = "0.3", default-features = false }
+# To wait for the terminal's answer to "can you show pictures?" (the version crossterm already uses).
+rustix = { version = "0.38", default-features = false, features = ["std", "event"] }
+
+[dev-dependencies]
+# Checks our own zlib stream (src/scene/kitty.rs).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

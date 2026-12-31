@@ -2,19 +2,28 @@
 # router-screen: the OSSC router's dashboard as an app on this computer's desktop (its own window, icon and
 # entry in the applications menu). For the server that feeds the router; run it as the desktop user, not as root.
 #
-#   ./router-screen install [--manual] [URL]   make the app (default URL http://10.55.0.2:8088/)
-#   ./router-screen remove                     take everything it made away again
+#   ./router-screen install [--manual] [USER@HOST]     the dashboard in a terminal window (default arduino@10.55.0.2)
+#   ./router-screen install --web [--manual] [URL]     the web page instead (default http://10.55.0.2:8088/; needs
+#                                                      `sudo deploy dashboard` on the router)
+#   ./router-screen remove                             take everything it made away again
 #
 # From then on it runs itself: the window opens when the router is plugged in and closes 15 s after it is unplugged.
 # A window you close yourself stays closed until the router is plugged in again (or you open it from the menu).
-# With --manual only the entry in the applications menu is made.
+# With --manual only the entry in the applications menu is made. Run it again to update, or to go from one to the other.
+#
+# The terminal window: this computer draws, the router only sends numbers (no names, no addresses). `install` logs in to
+# the router once, with your login. It fetches the program (rtui) and the icon from there, and leaves a key for this
+# computer in the router's ~/.ssh/authorized_keys that can do one thing only: ask for those numbers. No shell, no files,
+# no tunnels, and only from this address.
 #
 # It installs no package and changes no system file. It makes, in your home directory only:
-#   ~/.local/share/router-screen/               the starter, the watcher and, for Firefox, a separate profile
+#   ~/.local/share/router-screen/               the program, its key and settings, the starter and the watcher (--web:
+#                                               the starter, the watcher and, for Firefox, a separate profile)
 #     (Firefox as a snap cannot read hidden directories: then ~/snap/firefox/common/router-screen/)
 #   ~/.local/share/applications/router-screen.desktop, ~/.local/share/icons/hicolor/256x256/apps/router-screen.png
 #   ~/.config/autostart/router-screen.desktop   starts the watcher at login (not with --manual)
-# Chrome or Chromium opens it as an app window; otherwise Firefox does, with its tabs and address bar hidden in
+# Tux is a real picture in Ghostty and kitty; other terminals draw him with block characters.
+# Chrome or Chromium opens the web page as an app window; otherwise Firefox does, with its tabs and address bar hidden in
 # that separate profile. Your normal browser profile is not touched.
 set -euo pipefail
 NAME=router-screen
@@ -22,7 +31,7 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}; CONF=${XDG_CONFIG_HOME:-$HOME/.config
 DIR=$DATA/$NAME; SNAP=$HOME/snap/firefox/common/$NAME
 APP=$DATA/applications/$NAME.desktop; ICON=$DATA/icons/hicolor/256x256/apps/$NAME.png; AUTO=$CONF/autostart/$NAME.desktop
 die() { echo "$NAME: $*" >&2; exit 1; }
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ "$(id -u)" -ne 0 ] || die "run it as the desktop user, without sudo"
 
 refresh() { command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/applications" 2>/dev/null || true; }
@@ -72,17 +81,25 @@ EOF
 EOF
 }
 
-install_app() {
+clean_up() { # what another way of showing it, or an older version, left here
+  stop_watcher
+  if [ -r "$DIR/router" ]; then ( . "$DIR/router"; close_window ); fi
+  rm -rf "$DIR/chrome" "$DIR/firefox"
+  if [ -e "$SNAP/.made-by-router-screen" ]; then rm -rf "$SNAP"; fi
+}
+
+install_web() {
   local url=http://10.55.0.2:8088/ auto=1 b browser= run mine
   while [ $# -gt 0 ]; do
-    case "$1" in --manual) auto= ;; http://*|https://*) url=$1 ;; *) usage ;; esac; shift
+    case "$1" in --web) ;; --manual) auto= ;; http://*|https://*) url=$1 ;; *) usage ;; esac; shift
   done
   case "$url" in *[!A-Za-z0-9.:/_-]*) die "strange characters in the URL" ;; esac
   for b in google-chrome google-chrome-stable chromium chromium-browser brave-browser firefox; do
     command -v "$b" >/dev/null && { browser=$(command -v "$b"); break; }
   done
   [ -n "$browser" ] || die "found no Chrome, Chromium, Brave or Firefox"
-  mkdir -p "$(dirname "$APP")" "$(dirname "$ICON")"
+  mkdir -p "$(dirname "$ICON")"
+  if [ -e "$DIR/rtui" ]; then clean_up; rm -f "$DIR"/{rtui,key,key.pub,known_hosts,ssh_config,settings}; fi
   make_dir "$DIR"
   if [ "$b" = firefox ]; then
     local profile=$DIR/firefox
@@ -95,9 +112,104 @@ install_app() {
   local host=${url#*://}; host=${host%%/*}
   local port=80; case "$url" in https://*) port=443 ;; esac
   case "$host" in *:*) port=${host##*:}; host=${host%:*} ;; esac
+  if fetch "${url%/}/logo.png" "$ICON.new"; then mv "$ICON.new" "$ICON"
+  else rm -f "$ICON.new"; echo "note: could not get the icon from $url (is the router's dashboard on? run this again later)"; fi
+  finish "$host" "$port" "$auto" "$(printf '%s' "$mine" | quoted)" "$run" "$NAME" "$browser"
+}
+
+# The terminal window -------------------------------------------------------------------------------------------------
+
+# What this computer sends to the router to be run there, once, with your login: it puts the key in its place (the line of
+# an earlier install goes) and sends back the program for this kind of processor and the icon. The key comes on stdin.
+# (No single quote in it: it is sent inside two of them.)
+AT_ROUTER='set -eu; umask 077
+read -r key; case "$key" in "ssh-ed25519 "*" router-screen") ;; *) echo "no key came" >&2; exit 1 ;; esac
+prog=$HOME/bin/rtui-$1; [ -s "$prog" ] || { echo "$prog is missing on the router: copy it there first" >&2; exit 1; }
+[ -x /usr/local/bin/rtui ] || { echo "rtui is not installed on the router: sudo deploy terminal" >&2; exit 1; }
+mkdir -p "$HOME/.ssh"; f=$HOME/.ssh/authorized_keys; [ -e "$f" ] || : > "$f"
+{ grep -v "^restrict,.* router-screen\$" "$f" || [ $? = 1 ]; } > "$f.router-screen"
+printf "restrict,from=\"%s\",command=\"/usr/local/bin/rtui --feed\" %s\n" "${SSH_CLIENT%% *}" "$key" >> "$f.router-screen"
+sync "$f.router-screen"; mv -f "$f.router-screen" "$f"; sync
+cd "$HOME/bin"; if [ -s router-screen.png ]; then tar -cf - "rtui-$1" router-screen.png; else tar -cf - "rtui-$1"; fi'
+
+# terminal COMMAND...: the window for it, in RUN (quoted for a script), its class in CLASS; false: no terminal here
+terminal() {
+  local t cmd; printf -v cmd '%q ' "$@"; CLASS=$NAME
+  for t in ghostty kitty gnome-terminal konsole xterm; do command -v "$t" >/dev/null || continue
+    TERMINAL=$t; t=$(printf '%q' "$(command -v "$t")")
+    case "$TERMINAL" in
+      ghostty) CLASS=org.ossc.router; RUN="$t --gtk-single-instance=false --class=$CLASS --title='OSSC Router' --window-width=120 --window-height=34 --confirm-close-surface=false -e $cmd" ;;
+      kitty) RUN="$t --class $CLASS --title 'OSSC Router' -o remember_window_size=no -o initial_window_width=120c -o initial_window_height=34c -o confirm_os_window_close=0 $cmd" ;;
+      gnome-terminal) CLASS=Gnome-terminal; RUN="$t --title='OSSC Router' --geometry=120x34 -- $cmd" ;;
+      konsole) CLASS=konsole; RUN="$t --separate --hide-menubar --hide-tabbar -p tabtitle='OSSC Router' -e $cmd" ;;
+      xterm) RUN="$t -class $CLASS -T 'OSSC Router' -geometry 120x34 -e $cmd" ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+quoted() { sed 's/[][\.*^$+?(){}|]/\\&/g'; }   # as a pattern for pgrep that means just these characters
+
+install_terminal() {
+  local to=arduino@10.55.0.2 auto=1 arch host user new
+  while [ $# -gt 0 ]; do
+    case "$1" in --manual) auto= ;; -*) usage ;; *@*) to=$1 ;; *) usage ;; esac; shift
+  done
+  case "$to" in *[!A-Za-z0-9.@_-]*|-*|*@*@*|@*|*@|*@-*) die "strange characters in $to" ;; esac
+  user=${to%@*} host=${to#*@}; arch=$(uname -m)
+  for new in ssh ssh-keygen tar; do command -v $new >/dev/null || die "$new is missing on this computer"; done
+  local args=("$DIR/rtui" --config "$DIR/settings" --ssh-config "$DIR/ssh_config" --ssh router) RUN CLASS TERMINAL
+  terminal "${args[@]}" || die "found no Ghostty, kitty, GNOME Terminal, Konsole or xterm"
+  case "$host" in *[!0-9.]*) ;; *) case "$(ip -4 route get "$host" 2>/dev/null)" in ""|*" via "*) die "the router is not plugged in (this computer has no direct way to $host). Plug it in and run this again" ;; esac ;; esac
+  mkdir -p "$(dirname "$ICON")"; make_dir "$DIR"; chmod 0700 "$DIR"
+  # everything new comes into a directory of its own: if something fails, what was there before goes on working
+  new=$DIR/new; rm -rf "$new"; mkdir -m 0700 "$new"
+  # an update keeps the key, so an update that fails half way leaves a window that works
+  if [ -s "$DIR/key" ] && [ -s "$DIR/key.pub" ]; then cp -p "$DIR/key" "$DIR/key.pub" "$new/"
+  else ssh-keygen -q -t ed25519 -N '' -C router-screen -f "$new/key"; fi
+  # the router's own key: known to you already, or ssh asks you about it now
+  ssh-keygen -F "$host" 2>/dev/null | grep -v '^#' > "$new/known_hosts" || true
+  echo "logging in to the router as $user, once (it may ask for that password):"
+  ssh -T -o UserKnownHostsFile="$new/known_hosts" -o ConnectTimeout=15 -- "$to" "sh -c '$AT_ROUTER' sh $arch" < "$new/key.pub" > "$new/files.tar" ||
+    { rm -rf "$new"; die "that did not work; nothing changed on this computer"; }
+  tar -xof "$new/files.tar" -C "$new" "rtui-$arch" || { rm -rf "$new"; die "the router did not send the program"; }
+  if tar -xof "$new/files.tar" -C "$new" router-screen.png 2>/dev/null; then mv "$new/router-screen.png" "$ICON"; else echo "note: the router has no icon for it"; fi
+  mv "$new/rtui-$arch" "$new/rtui"; chmod 0755 "$new/rtui"; rm "$new/files.tar"
+  "$new/rtui" --version >/dev/null || { rm -rf "$new"; die "the program from the router does not run here ($arch)"; }
+  cat > "$new/ssh_config" <<EOF
+# only for the window: the key in this directory, and nothing of your own ssh settings
+Host router
+  HostName $host
+  User $user
+  IdentityFile "$DIR/key"
+  IdentitiesOnly yes
+  IdentityAgent none
+  UserKnownHostsFile "$DIR/known_hosts"
+  StrictHostKeyChecking yes
+  BatchMode yes
+EOF
+  clean_up
+  mv -f "$new"/{rtui,key,key.pub,known_hosts,ssh_config} "$DIR/"; rm -rf "$new"
+  if [ ! -e "$DIR/settings" ]; then
+    # without a font that has them, icons are boxes (Ghostty brings its own)
+    local icons=off; if [ "$TERMINAL" = ghostty ] || fc-list 2>/dev/null | grep -i nerd >/dev/null; then icons=on; fi
+    printf '# the dashboard in the window of router-screen; more with the key o\nicons = %s\n' $icons > "$DIR/settings"
+  fi
+  # the numbers must come with the new key alone, the way the window asks for them
+  "${args[@]}" --once > /dev/null || die "the router took the new key, but no numbers come back (see above)"
+  finish "$host" 22 "$auto" "^$(printf '%s ' "$DIR/rtui" | quoted)" "$RUN" "$CLASS" "$TERMINAL"
+  case "$TERMINAL" in ghostty|kitty) ;; *) echo "note: $TERMINAL cannot show pictures, so Tux is made of blocks. In kitty (sudo apt install kitty) or Ghostty he is a real picture: install one and run this again" ;; esac
+}
+
+# Both ways ------------------------------------------------------------------------------------------------------------
+
+finish() { # finish HOST PORT AUTO MINE RUN CLASS WITH: the starter, the watcher and the entries in the menu
+  local host=$1 port=$2 auto=$3 mine=$4 run=$5 class=$6 with=$7
+  mkdir -p "$(dirname "$APP")"
   # what the starter and the watcher share
   { printf 'HOST=%q PORT=%q AUTO=%q\n' "$host" "$port" "$auto"
-    printf 'MINE=%q   # in the command line of our window, and of no other\n' "$(printf '%s' "$mine" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+    printf 'MINE=%q   # in the command line of our window, and of no other\n' "$mine"
     cat <<'EOF'
 # Plugged in = this computer has the router's network on one of its own interfaces. Without it the address would go out
 # through the default gateway, to somebody else's network.
@@ -143,8 +255,6 @@ while :; do
 done
 EOF
   chmod 0755 "$DIR/start" "$DIR/watch"
-  if fetch "${url%/}/logo.png" "$ICON.new"; then mv "$ICON.new" "$ICON"
-  else rm -f "$ICON.new"; echo "note: could not get the icon from $url (is the router's dashboard on? run this again later)"; fi
   cat > "$APP" <<EOF
 [Desktop Entry]
 Type=Application
@@ -154,17 +264,22 @@ Exec="$DIR/start"
 Icon=$NAME
 Terminal=false
 Categories=Network;Monitor;
-StartupWMClass=$NAME
+StartupWMClass=$class
 EOF
   refresh
   stop_watcher
-  echo "ready: \"OSSC Router\" is in the applications menu (uses $browser)"
+  echo "ready: \"OSSC Router\" is in the applications menu (uses $with)"
   if [ -z "$auto" ]; then rm -f "$AUTO"; return; fi
   mkdir -p "$(dirname "$AUTO")"; sed "s|^Exec=.*|Exec=\"$DIR/watch\"|" "$APP" > "$AUTO"
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     setsid "$DIR/watch" </dev/null >/dev/null 2>&1 &
     echo "its window opens by itself when the router is plugged in, from now on"
   else echo "its window opens by itself when the router is plugged in, from the next desktop login on (this is not a desktop session)"; fi
+}
+
+install_app() {
+  local a; for a in "$@"; do case "$a" in --web|http://*|https://*) install_web "$@"; return ;; esac; done
+  install_terminal "$@"
 }
 
 case "${1:-}" in install) shift; install_app "$@" ;; remove) remove ;; *) usage ;; esac
