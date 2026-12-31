@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/upnp.toml (same versions as routerd, apd, wgd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/upnpd/status.json (the status contract in docs/status-files.md)
 serde_json = "1"
 # rtnetlink route/address dump parsers (the active WAN, LAN addresses) and, on Linux, its socket
