@@ -16,7 +16,7 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 # `wgd peer add/remove` edit the config in place, keeping the user's comments and layout.
-toml_edit = "0.23"
+toml_edit = "0.25"
 # /run/wgd/status.json (the status contract in docs/status-files.md)
 serde_json = "1"
 # Private keys and preshared keys from the OS random generator.
