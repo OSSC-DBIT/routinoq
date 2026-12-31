@@ -39,7 +39,7 @@ pub fn columns(series: impl Iterator<Item = (f64, f64, Option<f64>)>, now: f64, 
             i += 1.0;
         }
     }
-    sum.into_iter().map(|(v, t)| (t > bin * 1e-6).then(|| v / t)).collect()
+    sum.into_iter().map(|(v, t)| (t > bin * 1e-6).then_some(v / t)).collect()
 }
 
 fn first_column(now: f64, bin: f64, cols: usize) -> f64 {
