@@ -223,18 +223,15 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   `q` gives the shell; without it: `ssh -t HOST bash`; off: `sudo deploy terminal-off`; the web page back: `sudo deploy dashboard`.
   The light way, where the Mac draws: `target/release/rtui --ssh arduino@10.42.0.1` (`router = arduino@10.42.0.1` in
   `~/.config/rtui/settings` makes it the usual one). Left:
-  1. The program for the server, on the Mac (the first line once; it adds the x86_64 Linux target to Rust), with the router reachable
-     (on the USB cable: 192.168.2.24 in place of 10.42.0.1):
-     `rustup target add x86_64-unknown-linux-gnu`
-     `cargo zigbuild -p rtui --release --target x86_64-unknown-linux-gnu.2.36`
-     `scp target/x86_64-unknown-linux-gnu/release/rtui arduino@10.42.0.1:bin/rtui-x86_64`
-     `ssh arduino@10.42.0.1 'chmod 755 bin/rtui-x86_64; sync'` (`router-screen` and its icon are in `~/bin` there already)
-  2. On the server's own desktop, as the desktop user, with the router plugged in there:
+  1. On the server's own desktop, as the desktop user, with the router plugged in there (everything it needs is in `~/bin` on
+     the router since 2026-12-31 20:07):
      `ssh arduino@10.55.0.2 cat bin/router-screen > ~/router-screen && bash ~/router-screen install`
      It takes the place of the Brave window, which stays closed now. Tux is a real picture only in kitty or Ghostty
-     (`sudo apt install kitty` first, if wanted). Undo: `bash ~/router-screen remove`.
-  3. Restart the router once: `ssh` opens the dashboard again, the server's window comes back by itself, and on the board
-     `systemctl is-enabled rdash` says disabled and `ss -tln` shows no 8088.
+     (`sudo apt install kitty` first, if wanted). Undo: `bash ~/router-screen remove`. The program for the server has not run on
+     any computer yet: if it does not start, `install` says so and changes nothing.
+  2. A later version of it: `cargo zigbuild -p rtui --release --target x86_64-unknown-linux-gnu.2.36`, copy
+     `target/x86_64-unknown-linux-gnu/release/rtui` to `bin/rtui-x86_64` on the router, `sync` there, and step 1 again.
+  (A restart of the router was tried 2026-12-31 20:08: `ssh` opens the dashboard, rdash stays off, 8088 is closed.)
 - **Berserk mode** (steps 1-2 done 2026-12-28 20:20 IST, `deploy blocklists` 2026-12-30 at the club; of step 3 the phone check is left; results/2026-12-28-berserk.txt):
   1. Stage rfw, routerd, rweb (+ rweb-diag, rweb-log), rdash and the new `deploy`; no unit changes.
   2. `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy`, then `sudo deploy blocklists` (new: the strict lists,
@@ -242,6 +239,14 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
      `sudo deploy web`, `sudo deploy dashboard`.
   3. Security > Berserk mode: start, Confirm; a phone keeps its internet with Private DNS off, loses it with a provider set;
      Tux wears the armour; Stop, Confirm.
+  4. New lists: HaGeZi's repository is gone from GitHub (seen 2026-12-31), so the weekly job (next: Monday 2027-01-04) keeps the old strict
+     lists until the router has the `deploy` that knows the author's mirror: copy `system/deploy` to `~/bin/stage/`, then
+     `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync`, then `sudo deploy blocklists`.
+- **One-command installer** (`install.sh`, docs/install.md; results/2026-12-31-installer.txt): written, **not released**, not on the router. Left:
+  1. The rest of the rehearsal in a virtual machine (list in the results file).
+  2. The release: `git tag v0.1.0 && git push origin v0.1.0`; GitHub tests, builds and publishes it (that workflow has not run yet;
+     "Run workflow" on its page builds the same without publishing). Then take "not released yet" out of README.md and docs/install.md.
+  3. Somebody with a board fresh from the shop runs the command.
 - **Automatic speed for SQM** (deployed 2026-12-31, switched **off**; results/2026-12-31-sqm-auto.txt). The limits are fixed, 250/250 since 2026-12-31 (before: 79/216, in /etc/rustino/sqm.toml.prev-79).
   On the home line the usual ping stayed low during uploads (at half to 60 % of their speed), but one of three downloads was much slower (a slow spell of the line takes the
   limit down, and it needs at least 20 s to climb back). The college line has not been tried, and the switch not used on the router yet:

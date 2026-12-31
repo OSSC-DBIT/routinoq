@@ -1,0 +1,52 @@
+The one-command installer (install.sh, system/routinoq, system/make-release), 2026-12-31 evening
+================================================================================================
+
+What it is: docs/install.md. NOT RELEASED: the curl command answers 404 until the first tag v* is pushed.
+Not installed on the club's router; there only its look-only mode was run (below).
+
+1. Rehearsal on Arduino's own system (image 20261109-806, the root filesystem as it comes) in a virtual machine on a Mac: 2 GB,
+   Debian's kernel 6.12.123, mac80211_hwsim for the Wi-Fi (the board, a home access point, a phone), dummy_hcd for the USB-C port
+   with Arduino's real adbd gadget, a simulated Linux computer on the other end of the cable that shares its internet.
+   Worked, driven through a terminal over ssh like a person would do it:
+   - `check` on the stock system: changes nothing, finds what is there;
+   - the command with all questions (a too short password, an empty country, a too short page password are asked again);
+   - the USB network set up by it, internet over the cable found by itself after some seconds;
+   - the switch in about 10 s (this Mac): Wi-Fi on 5 GHz, guest Wi-Fi, addresses, firewall, internet; a phone joins and is online;
+   - `keep` from a new login; its window closed half way, finished from another login;
+   - a restart: a router by itself, every service up; a guest has internet and does not reach the router's page;
+     198 MB of memory used of 1966 (332 with the desktop, soon after the start);
+   - "later" keeps the answers; the second time only the cable is asked for.
+   Broken off: the virtual machine was switched off during "nobody runs keep" (the Mac was too hot). So these were NOT seen on the
+   whole system, only with stand-ins (2): nobody keeps it, a power cut, a step that fails.
+   Not tried at all: the VPN together with the rest (with stand-ins only), a USB Ethernet adapter, a Mac or Windows as the other end, the clash of addresses (10.42.0.x), update on a
+   whole router, desktop and back after it, `routinoq modules` (the two scripts it calls are the ones used on the club's board),
+   ssh that was off before (with stand-ins only), a real UNO Q fresh from the shop.
+   Changed after the rehearsal: when the login note is written, the exact timer, update leaves alone what is switched off, modules,
+   and two faults found by reading it once more: `routinoq update` ended with an error after a good update, and spaces at the ends of
+   a Wi-Fi password were dropped without a word. Both have checks now, which fail with the old lines.
+   After a review: ssh that was off is only started for the trial and is on at boot from `keep` on (before, it stayed on after a trial
+   nobody kept); the switch, the way back and `keep` take turns with a lock (before, `keep` in the last second could meet the timer).
+   The lock must not reach the process `rfw apply --confirm` leaves waiting, or neither `keep` nor the way back would start.
+   Since `deploy` changed, its other suites again, on the board's kernel: deploy-powercut 30, deploy-terminal 33 (and 1 skipped: no rsync there), deploy-dashboard 35,
+   deploy-vpn 57, switch-mode 23, deploy-blocklists 11 PASS, 0 FAIL.
+
+2. system/tests/routinoq-test.sh on the board's kernel, without root, stand-ins for the programs: 50 PASS, 0 FAIL, 77 s.
+   57 power cuts in the switch (every step): the stock system starts, as it was. 69 cuts in `keep` (every step): there is always a way
+   in, and `keep` finishes it. A broken-off, changed or missing download does nothing.
+
+3. On the club's router, look-only mode: "it is a router already", nothing in the way; a checksum over the names, times, sizes and
+   modes in /etc, /usr/local, /var/lib/rustino, the unit states and the firewall rules is the same before and after.
+
+What the stock system taught, each would have broken the router or locked somebody out:
+   - Docker sets "forward nothing" (iptables -P FORWARD DROP) and the rule stays when Docker is stopped: no device would get out.
+   - ssh is off on a stock board and has no host keys: it cannot start before ssh-keygen -A.
+   - Arduino's urm.service moves programs out of their login's group (/urm.slice/focused.apps), so systemd-logind cannot say which
+     login a program belongs to. `keep` goes by the start of the ssh connection instead.
+   - NetworkManager's "shared" on a Linux computer hands out 10.42.0.x, the router's own addresses. Seen from the documentation of
+     NetworkManager; the installer stops and shows the command for the other computer.
+   - systemd timers may fire up to a minute late (AccuracySec).
+
+Found on the way: the blocklists of Berserk mode (HaGeZi) answer 404 on GitHub since some time after 2026-12-28; the repository is gone
+   there. `deploy` now takes them from the author's own mirror on GitLab when GitHub does not have them, and does not ask five times for
+   what is not there (deploy-blocklists-test.sh: 11 PASS). The router keeps the lists it has; it needs this `deploy` for new ones.
+   `deploy tools` no longer fails when there is no finished boot to report.

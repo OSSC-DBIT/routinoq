@@ -1,6 +1,7 @@
 # Setup guide
 
-From a stock Arduino UNO Q to a running OSSC Router. Plan about two hours the first time.
+From a stock Arduino UNO Q to a running OSSC Router, by hand and from your own build. **You only want the router? Use the
+[one command](install.md) instead.** By hand: plan about two hours the first time.
 
 ```mermaid
 flowchart TD
@@ -8,7 +9,7 @@ flowchart TD
     B --> C[3. Build the binaries<br/>cargo zigbuild]
     C --> D[4. Stage files on the board<br/>~/bin/stage + SHA256SUMS]
     D --> E[5. Install the deploy tool]
-    E --> F[6. Deploy in order<br/>firewall, WAN, DHCP/DNS, Wi-Fi, web, ...]
+    E --> F[6. Deploy in order<br/>firewall, Wi-Fi, DHCP/DNS, WAN, web, ...]
     F --> G[7. Optional<br/>5 GHz fix, SQM modules, LED sketch]
     G --> H[8. Verify<br/>status, reboot test, phone test]
 ```
@@ -79,8 +80,9 @@ Run each step as one line from the workstation: `ssh -t arduino@<board> 'sudo de
 ```mermaid
 flowchart TD
     FW["deploy firewall<br/>(120 s rollback)"] --> FWC["deploy firewall-commit<br/>from a NEW ssh session"]
-    FWC --> WAN["deploy wan<br/>(reverts after 5 min)"] --> WANC["deploy wan-commit<br/>from a NEW session"]
-    WANC --> RD[deploy routerd] --> AP[deploy apd] --> GU["deploy guest<br/>(asks name + password)"]
+    FWC --> AP["Wi-Fi settings, wlan0 to apd<br/>deploy apd"] --> RD["routerd.toml<br/>deploy routerd"]
+    RD --> WAN["deploy wan<br/>(reverts after 5 min)"] --> WANC["deploy wan-commit<br/>from a NEW session"]
+    WANC --> GU["deploy guest<br/>(asks name + password)"]
     GU --> WEB["deploy web<br/>(asks the admin password)"] --> BL[deploy blocklists]
     BL --> OPT{optional}
     OPT --> VPN["deploy vpn + firewall-commit<br/>deploy vpn-client"]
@@ -88,12 +90,20 @@ flowchart TD
     OPT --> M["deploy mdns, alerts, bot,<br/>led, tools, cleanup"]
 ```
 
+- On a stock board some things have to be there before their step, and no step makes them (`system/routinoq` does, read it for the
+  exact way): the USB network of the board (`system/usb-wan/`), `/etc/rustino/ap.toml` and `ap.psk`, `/etc/routerd.toml` (from
+  `system/router/routerd.toml`), and NetworkManager has to let go of `wlan0`. `deploy wan` refuses to run before the Wi-Fi
+  is up: that is the way back in. Docker has to be stopped, and its "forward nothing" rule taken away
+  (`iptables -P FORWARD ACCEPT`), or no device behind the router gets out.
 - Firewall and WAN steps **roll back by themselves** unless committed from a *new* SSH session: if you lose access,
   wait and you are back.
 - Secrets are asked with hidden prompts or installed from `~/.<name>.new` handover files; see `.env.example` for the
   full list and where each lives.
 
 ## 7. Optional hardware extras
+
+`sudo routinoq modules` does the first two by itself (it downloads Arduino's headers and source for the running kernel and builds
+on the board); by hand:
 
 - **5 GHz at boot, 80 MHz** (`system/ath-userhints`): rebuilds only `ath.ko` from Arduino's kernel source with
   user regulatory hints, so the country setting opens 5 GHz at boot.

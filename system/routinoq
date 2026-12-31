@@ -1,0 +1,700 @@
+#!/usr/bin/env bash
+# routinoq: makes a stock Arduino UNO Q the OSSC router, and keeps it up to date. install.sh downloads a release and starts it.
+#
+#   sudo routinoq check      look at the board: what is fine, what is missing and what to do about it (changes nothing)
+#   sudo routinoq install    the set-up: questions, then the switch, on trial. On a board that is a router already it only
+#                            puts newer programs in place; its settings are not touched and nothing is asked
+#   sudo routinoq keep       keep the new router (from a NEW login, over its own Wi-Fi). Without it everything goes back
+#   sudo routinoq status     router, on trial or stock, and what the last try ended with
+#   sudo routinoq update     download the newest release and put it in place
+#   sudo routinoq modules    build two kernel parts on the board: 5 GHz right after the start, and line sharing (SQM)
+#   sudo routinoq undo       the normal Arduino desktop again (= switch-mode desktop; nothing is deleted)
+#
+# How the switch works: the board has one Wi-Fi radio, so the Wi-Fi it is reached over ends when it becomes the access
+# point. The switch therefore runs by itself (systemd), needs internet from a cable first, and is a TRIAL: until `keep`,
+# nothing of the router starts at boot, a timer takes everything back, and so does a restart or a power cut.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+SETUP=/var/lib/rustino/setup           # what this program has to remember
+TRIAL=$SETUP/trial                     # there while a trial runs: how the board was before
+RELEASES=/var/lib/rustino/release
+if [ -e "$HERE/SHA256SUMS" ]; then REL=$HERE; else REL=$RELEASES/current; fi
+LOG=/var/log/routinoq.log
+MINUTES=${ROUTINOQ_TRIAL_MIN:-15}
+NOTE=/etc/profile.d/routinoq-trial.sh
+LOCK=/run/routinoq-trial.lock           # the switch, the way back and `keep`: one at a time
+GUARD=routinoq-trial.service
+NMRUN=/run/NetworkManager/conf.d/90-rustino-wlan0.conf   # in /run: gone after a restart
+NMCONF=/etc/NetworkManager/conf.d/90-rustino-wlan0.conf
+DOCS=https://github.com/OSSC-DBIT/routinoq/blob/main/docs
+HOSTMAC=02:55:4e:4f:51:02
+ANY=no BAD=0 STEP="starting"
+
+[ -r "$REL/deploy" ] || { echo "routinoq: no release in $REL; start with the command in the README: ${DOCS%/blob*}" >&2; exit 1; }
+# deploy's way of putting files in place (whole or not at all, also in a power cut) and its checks
+STAGE=$REL
+# shellcheck source=system/deploy
+. "$REL/deploy"
+die() { echo "routinoq: $*" >&2; exit 1; }
+
+root() { [ "$(id -u)" -eq 0 ] || die "needs root: sudo routinoq $1"; }
+ok() { echo "  ok     $*"; }
+note() { echo "  note   $1"; shift; [ $# = 0 ] || printf '         %s\n' "$@"; }
+bad() { BAD=$((BAD + 1)); echo "  STOP   $1"; shift; [ $# = 0 ] || printf '         %s\n' "$@"; }
+yes_no() { # yes_no QUESTION y|n
+  local a; read -rp "$1 $([ "$2" = y ] && echo '[Y/n]' || echo '[y/N]') " a || a=
+  case "${a:-$2}" in y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
+}
+list_of() { sed -n "/^$1=(/,/)\$/p" "$REL/switch-mode"; }   # switch-mode knows the units; one list for both programs
+eval "$(list_of STOCK)"
+enabled() { [ "$(systemctl is-enabled "$1" 2>/dev/null)" = enabled ]; }
+is_router() { enabled rfw && enabled apd && enabled routerd && enabled wand && [ -s "$ETC/ap.toml" ]; }
+
+# ---- looking at the board
+
+cards() { # every network card that is no Wi-Fi: the USB cable (usb0) and Ethernet adapters
+  local d n
+  for d in /sys/class/net/*; do
+    n=${d##*/}
+    [ "$(cat "$d/type" 2>/dev/null)" = 1 ] && [ ! -e "$d/phy80211" ] || continue
+    if [ "$n" = usb0 ] || [ -e "$d/device" ]; then echo "$n"; fi
+  done
+}
+address() { ip -4 -o addr show dev "$1" 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}'; }
+online() { # online CARD: does the internet answer through this one?
+  local u; for u in https://github.com https://one.one.one.one; do
+    if curl -s -o /dev/null --interface "$1" --connect-timeout 5 --max-time 10 "$u"; then return 0; fi
+  done; return 1
+}
+overlaps() { case "$(address "$1")" in 10.42.0.*|10.43.0.*) return 0 ;; *) return 1 ;; esac; }
+UPLINK=""
+find_uplink() { local n; UPLINK=""; for n in $(cards); do if [ -n "$(address "$n")" ] && ! overlaps "$n" && online "$n"; then UPLINK=$n; return 0; fi; done; return 1; }
+
+check_programs() {
+  local c miss=() pk=()
+  for c in nft:nftables wpa_supplicant:wpasupplicant nmcli:network-manager curl:curl ip:iproute2 iptables:iptables sshd:openssh-server; do
+    PATH=$PATH:/usr/sbin:/sbin command -v "${c%%:*}" > /dev/null || { miss+=("${c%%:*}"); pk+=("${c#*:}"); }
+  done
+  if [ ${#miss[@]} = 0 ]; then ok "the programs it needs are there"; return 0; fi
+  bad "missing: ${miss[*]}" "sudo apt-get update && sudo apt-get install -y ${pk[*]}"
+}
+
+check_ports() { # somebody else's server on the router's own ports: ours could not start
+  local p who
+  for p in udp:53 tcp:53 udp:67 tcp:80; do
+    who=$(ss -H -lnp"${p:0:1}" "sport = :${p#*:}" 2>/dev/null | grep -vE '127\.0\.0\.|\[::1\]' | grep -oE '"[^"]+"' | sort -u | tr -d '"' | tr '\n' ' ') || true
+    case "$who" in ""|"routerd "|"rweb "|"docker-proxy "|"dnsmasq ") ;; *)
+      bad "port ${p#*:} (${p%%:*}) is in use by: $who" "the router needs it. Stop that program and keep it from starting: sudo systemctl disable --now NAME" ;;
+    esac
+  done
+}
+
+check_board() { # the same list for `check` and before the set-up; every STOP says what to do
+  local model free
+  model=$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0') || model=
+  if echo "$model" | grep -iE 'uno ?q' > /dev/null; then ok "an Arduino UNO Q"
+  elif [ "$ANY" = yes ]; then note "not an Arduino UNO Q (${model:-unknown}); going on because of --any-board"
+  else bad "this is not an Arduino UNO Q (${model:-unknown})" "routinoq is made for that board only"; fi
+  if [ -d /sys/class/net/wlan0/phy80211 ]; then ok "the Wi-Fi radio (wlan0)"; else bad "there is no wlan0" "restart the board (sudo reboot); if it stays away: $DOCS/troubleshooting.md"; fi
+  check_programs
+  if nft list tables > /dev/null 2>&1; then ok "the kernel's firewall (nftables)"; else bad "the kernel's firewall does not answer (nft list tables)" "restart after system updates: sudo reboot"; fi
+  free=$(df -Pm /var/lib | awk 'NR == 2 {print $4}')
+  if [ "$free" -ge 300 ]; then ok "$free MB free"; else bad "only $free MB free, 300 are needed" "for example: sudo apt-get clean, or remove unused containers: sudo docker system prune"; fi
+  if [ -e "$FLAG" ]; then ok "Arduino's own first start is finished"
+  else bad "Arduino's own first start is not finished: the board's microcontroller has not got its loader yet" \
+    "leave the board on for a few minutes, then restart it: sudo reboot" \
+    "still not: systemctl status arduino-burn-bootloader-unoq   (do not make $FLAG by hand)"; fi
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    # nobody gets in over ssh without one, and after the switch ssh is the way in
+    case "$(passwd -S "$SUDO_USER" 2>/dev/null | awk '{print $2}')" in
+      P) ok "$SUDO_USER has a password" ;;
+      *) bad "$SUDO_USER has no password, so nobody could log in to the router over the network" "passwd" ;;
+    esac
+  fi
+  if [ -e "$SWITCHED" ]; then bad "this board is a router that is set to its desktop now" "bring the router back: sudo switch-mode router"; fi
+  if ! is_router; then check_ports; fi
+}
+
+check_uplink() {
+  local n
+  for n in $(cards); do
+    if overlaps "$n"; then
+      bad "the network on the cable ($n, $(address "$n")) has the addresses the router uses for its own Wi-Fi (10.42.0.x)" \
+        "NetworkManager on a Linux computer does that by default. On THAT computer:" \
+        "  sudo nmcli connection modify unoq-usb ipv4.method shared ipv4.addresses 10.55.0.1/24 && sudo nmcli connection up unoq-usb" \
+        "(unoq-usb: the name of the connection there; nmcli connection shows it)"
+      return 1
+    fi
+  done
+  if find_uplink; then ok "internet through a cable: $UPLINK ($(address "$UPLINK"))"; return 0; fi
+  return 1
+}
+
+cmd_check() {
+  root check
+  echo "Looking at the board (nothing is changed):"
+  check_board
+  if is_router; then ok "it is a router already: install only brings newer programs, your settings stay"
+  elif ! check_uplink; then
+    note "no internet through a cable yet, only that counts: the Wi-Fi becomes the router's own" \
+      "the set-up explains the two ways (a computer on the USB cable, or an Ethernet adapter) and waits for it"
+  fi
+  echo; if [ "$BAD" = 0 ]; then echo "Nothing stands in the way."; else echo "$BAD thing(s) to do first, see STOP above."; return 1; fi
+}
+
+# ---- questions; the answers go straight into the router's own settings, which nothing reads before the switch
+
+hold() { # hold FILE MODE < CONTENT: write it beside FILE, on the disk, then in its place
+  ( umask 077; cat > "$1.deploy-new" ); chmod "$2" "$1.deploy-new"; swap_in "$1.deploy-new"
+}
+ask_text() { # ask_text VAR QUESTION [DEFAULT]: a name of 1 to 32 bytes that fits between quotes
+  local a
+  while :; do
+    read -rp "$2${3:+ [$3]}: " a || die "no answer; nothing was changed"
+    a=${a:-${3:-}}
+    if ! safe_text "$a"; then echo "   it cannot be empty or have quotes or backslashes"; continue; fi
+    if [ "$(printf '%s' "$a" | wc -c)" -gt 32 ]; then echo "   at most 32 letters"; continue; fi
+    printf -v "$1" '%s' "$a"; return 0
+  done
+}
+ask_secret() { # ask_secret VAR WHAT: a Wi-Fi password, typed twice, never shown
+  local a b
+  while :; do
+    IFS= read -rsp "$2 (8 to 63 characters, not shown): " a || die "no answer; nothing was changed"; echo
+    if [ ${#a} -lt 8 ] || [ ${#a} -gt 63 ] || [[ "$a" = *[!\ -~]* ]]; then echo "   8 to 63 plain letters, digits and signs"; continue; fi
+    IFS= read -rsp "The same again: " b || die "no answer; nothing was changed"; echo
+    if [ "$a" = "$b" ]; then printf -v "$1" '%s' "$a"; return 0; fi
+    echo "   they are different, once more"
+  done
+}
+ask_country() { # the radio rules follow it, so there is no silent default; the board's time zone gives a suggestion
+  local tab=/usr/share/zoneinfo/zone.tab tz guess="" c
+  tz=$(timedatectl show -p Timezone --value 2>/dev/null) || tz=
+  guess=$(awk -v z="$tz" '!/^#/ && $3 == z {print $1; exit}' $tab 2>/dev/null) || guess=
+  while :; do
+    read -rp "Country the router is in, two letters (IN, DE, US ...)${guess:+ [$guess]}: " c || die "no answer; nothing was changed"
+    c=$(printf '%s' "${c:-$guess}" | tr '[:lower:]' '[:upper:]')
+    if [[ "$c" =~ ^[A-Z][A-Z]$ ]] && { [ ! -e $tab ] || cut -f1 $tab | grep -x "$c" > /dev/null; }; then COUNTRY=$c; break; fi
+    echo "   that is no country code; the list: https://en.wikipedia.org/wiki/ISO_3166-1_alpha-2"
+  done
+  # schedules and logs go by local time; a stock board runs on UTC
+  case "$tz" in ""|UTC|Etc/UTC)
+    tz=$(awk -v c="$COUNTRY" '!/^#/ && $1 == c {print $3}' $tab 2>/dev/null) || tz=
+    if [ "$(echo "$tz" | grep -c .)" = 1 ]; then timedatectl set-timezone "$tz" 2>/dev/null && echo "   time zone set to $tz"
+    else echo "   the clock runs on UTC; set yours with: sudo timedatectl set-timezone AREA/CITY"; fi ;;
+  esac
+}
+
+answers_there() { [ -s "$ETC/ap.toml" ] && [ -s "$ETC/ap.psk" ] && [ -s /etc/routerd.toml ] && [ -s "$ETC/rweb.passwd" ] && "$REL/apd" --check-config "$ETC/ap.toml" > /dev/null 2>&1; }
+
+questions() {
+  local ssid psk guest="" gpsk="" vpn=no i
+  mkdir -p "$ETC"; chmod 0755 "$ETC"
+  if answers_there; then
+    ssid=$(sed -n 's/^ssid *= *"\(.*\)".*/\1/p' "$ETC/ap.toml" | sed -n 1p)
+    if yes_no "You answered the questions before (Wi-Fi \"$ssid\"). Keep those answers?" y; then return 0; fi
+  fi
+  echo; echo "A few questions. The board stays what it is until you say yes at the end."; echo
+  ask_text ssid "Name of the router's Wi-Fi"
+  ask_secret psk "Its password"
+  ask_country
+  if yes_no "A second Wi-Fi for guests (internet only, they cannot reach your devices)?" n; then
+    while :; do ask_text guest "Name of the guest Wi-Fi" "$(printf '%.26s' "$ssid") guest"; [ "$guest" = "$ssid" ] || break; echo "   it needs a name of its own"; done
+    ask_secret gpsk "Password for guests"
+  fi
+  if yes_no "A VPN server (WireGuard), to get home from outside? It can also be added later" n; then vpn=yes; fi
+
+  printf '%s' "$psk" | hold "$ETC/ap.psk" 0600; psk=
+  { printf '# /etc/rustino/ap.toml, written by routinoq; everything it can hold: ap.toml.example\ncountry = "%s"\nssid = "%s"\n' "$COUNTRY" "$ssid"
+    if [ -n "$guest" ]; then printf '\n[guest]\nenabled = true\nssid = "%s"\n' "$guest"; fi; } | hold "$ETC/ap.toml" 0644
+  if [ -n "$guest" ]; then printf '%s' "$gpsk" | hold "$ETC/ap-guest.psk" 0600; gpsk=; else rm -f "$ETC/ap-guest.psk"; fi
+  { cat "$REL/routerd.toml"; if [ -n "$guest" ]; then printf '\n[[lan]]\nname = "guest"\n'; fi; } | hold /etc/routerd.toml 0644
+  # every zone in one go: the firewall is then tried and confirmed once
+  { cat "$REL/firewall.toml.example"; if [ $vpn = yes ]; then cat "$REL/firewall-vpn.toml"; fi; } | hold "$ETC/firewall.toml" 0644
+  if [ $vpn = yes ]; then : > "$SETUP/vpn"; else rm -f "$SETUP/vpn"; fi
+  hold "$ETC/wan.toml" 0644 < "$REL/wan.toml.example"
+  "$REL/apd" --check-config "$ETC/ap.toml" > /dev/null || die "apd does not accept the Wi-Fi answers; nothing was changed. Run it again with a simpler name"
+  "$REL/routerd" --check-config /etc/routerd.toml > /dev/null || die "routerd does not accept its settings; nothing was changed"
+
+  echo; echo "Last one: the password for the router's own page (http://router.lan), at least 10 characters."
+  for i in 1 2 3 4 5; do
+    if "$REL/rweb" passwd --file "$ETC/rweb.passwd" > /dev/null; then break; fi
+    [ "$i" != 5 ] || die "no password for the page; nothing was changed. Run the same command again"
+  done
+  chmod 0640 "$ETC/rweb.passwd"; sync
+}
+
+# ---- internet from a cable
+
+usb_network() { # the USB-C port gets a network card for the computer on the other end (system/usb-wan)
+  local func=$1
+  place "$REL/usb-wan" /usr/local/sbin/usb-wan -m 0755
+  place "$REL/50-usb-wan.conf" "$UNITS/adbd.service.d/50-usb-wan.conf" -D -m 0644
+  place "$REL/86-usb-wan-nm-managed.rules" /etc/udev/rules.d/86-usb-wan-nm-managed.rules -m 0644
+  place "$REL/90-usb-wan-hotplug.rules" /etc/udev/rules.d/90-usb-wan-hotplug.rules -m 0644
+  echo "FUNC=$func   # ncm: Linux, Windows 11; ecm: Mac (and Linux)" | hold "$ETC/usb-wan.conf" 0644
+  systemctl daemon-reload; udevadm control --reload
+}
+under_adb() { local p=$$ n; while [ "$p" -gt 1 ]; do n=$(cat "/proc/$p/comm" 2>/dev/null) || return 1; [ "$n" = adbd ] && return 0; p=$(awk '/^PPid:/ {print $2}' "/proc/$p/status"); done; return 1; }
+
+need_uplink() {
+  local a func t=0
+  if check_uplink; then return 0; fi
+  [ "$BAD" = 0 ] || return 1
+  cat <<EOF
+
+The router needs internet from a CABLE, because its Wi-Fi becomes the network your devices join.
+
+  1  A computer on the board's USB-C port that shares its internet, Linux
+  2  The same with a Mac
+  3  The same with Windows 11 (nobody has tried this one yet)
+  4  A USB Ethernet adapter and a cable to your present router. The board has one USB-C port, for power too:
+     you need a USB-C hub with a power input (PD) and Ethernet, or a hub with an adapter in it
+  5  Later: stop here, your answers are kept
+
+EOF
+  read -rp "Which one? [1-5] " a || a=5
+  case "$a" in 1|3) func=ncm ;; 2) func=ecm ;; 4) func="" ;; *) echo "Fine. Run the same command again when the cable is ready."; return 1 ;; esac
+  if [ -n "$func" ]; then
+    usb_network "$func"
+    case "$a" in
+      1) printf '%s\n' "" "On the Linux computer (it needs NetworkManager), once, in a terminal:" "" \
+           "  sudo nmcli connection add type ethernet con-name unoq-usb ifname '*' 802-3-ethernet.mac-address $HOSTMAC \\" \
+           "       ipv4.method shared ipv4.addresses 10.55.0.1/24 ipv6.method disabled" "" "Then connect the board to it with a USB cable that carries data (many only charge)." ;;
+      2) printf '%s\n' "" "Connect the board to the Mac with a USB cable that carries data (many only charge). Then on the Mac:" \
+           "  System Settings > General > Sharing > the (i) of Internet Sharing" "  share from: Wi-Fi (or what the Mac is online with)   to: UNO Q   then switch it on" \
+           "The router is offline while the Mac sleeps." ;;
+      3) printf '%s\n' "" "Connect the board to the computer with a USB cable that carries data (many only charge). Then in Windows:" \
+           "  Settings > Network > Advanced > your Wi-Fi > More adapter options > Sharing > allow others, for the new USB network" ;;
+    esac
+    if under_adb; then
+      echo; echo "You are in an 'adb shell', which ends now, because the USB port is set up anew. Open it again and run the same command."
+      systemd-run --quiet --on-active=2 --unit=routinoq-usb systemctl restart adbd.service; sync; return 1
+    fi
+    systemctl restart adbd.service || note "the USB port did not start again: unplug the cable and plug it in once"
+  else
+    echo; echo "Plug the hub and the network cable in now (a restart of the board in between is fine: run the same command again)."
+  fi
+  echo; echo "Waiting for the internet on the cable. Ctrl-C stops the waiting; the same command goes on from here later."
+  while ! find_uplink; do
+    for a in $(cards); do if overlaps "$a"; then echo; check_uplink || true; return 1; fi; done
+    sleep 3; t=$((t + 3)); printf '.'
+    if [ $((t % 60)) = 0 ]; then
+      a=$(cards | tr '\n' ' ')
+      if [ -z "$a" ]; then echo " no network card yet: is it a data cable, and plugged in on both sides?"
+      elif [ -z "$(for i in $a; do address "$i"; done)" ]; then echo " $a is there but gets no address: is the sharing switched on over there?"
+      else echo " $a has an address but no internet: is the other side online itself?"; fi
+    fi
+  done
+  echo; ok "internet through a cable: $UPLINK ($(address "$UPLINK"))"
+}
+
+wan_names() { # wan.toml and the firewall know usb0 and enx*; an adapter with another name is added to both
+  case "$1" in usb0|enx*) return 0 ;; esac
+  grep -F "interface = \"$1\"" "$ETC/wan.toml" > /dev/null || { cat "$ETC/wan.toml"; printf '\n[[wan]]\nname = "%s"\ninterface = "%s"\nmethod = "dhcp"\nmetric = 300\n' "$1" "$1"; } | hold "$ETC/wan.toml.x" 0644
+  if [ -s "$ETC/wan.toml.x" ]; then mv -f "$ETC/wan.toml.x" "$ETC/wan.toml"; else rm -f "$ETC/wan.toml.x"; fi
+  sed "s/^interfaces = \[\"usb0\", \"enx\*\"\]/interfaces = [\"usb0\", \"enx*\", \"$1\"]/" "$ETC/firewall.toml" | hold "$ETC/firewall.toml" 0644
+}
+
+# ---- the release on the board
+
+keep_release() { # copy the release to its place; it is also the staging directory of `deploy`
+  local v; v=$(cat "$REL/VERSION"); [[ "$v" =~ ^[A-Za-z0-9._-]+$ ]] || die "a release without a proper version"
+  mkdir -p "$RELEASES" "$SETUP"; chmod 0755 /var/lib/rustino "$RELEASES" "$SETUP"
+  if [ "$REL" != "$RELEASES/$v" ] && [ "$(readlink -f "$REL")" != "$RELEASES/$v" ]; then
+    rm -rf "$RELEASES/$v.new"; cp -r "$REL" "$RELEASES/$v.new"
+    ( cd "$RELEASES/$v.new" && sha256sum -c --quiet SHA256SUMS ) || { rm -rf "$RELEASES/$v.new"; die "the copy of the release is damaged (disk full?); nothing was changed"; }
+    chown -R root:root "$RELEASES/$v.new"; chmod -R go-w "$RELEASES/$v.new"; sync
+    rm -rf "${RELEASES:?}/$v"; mv -T "$RELEASES/$v.new" "$RELEASES/$v"
+  fi
+  ln -sfn "$v" "$RELEASES/current.new"; mv -fT "$RELEASES/current.new" "$RELEASES/current"; sync
+  REL=$RELEASES/current; S=$REL
+  local f; for f in deploy switch-mode routinoq; do place "$REL/$f" "/usr/local/sbin/$f" -m 0755; done
+}
+
+# ---- set-up
+
+ssh_since() { # when the ssh connection this runs in began (seconds after boot); empty: no ssh (the board's own screen, adb)
+  # by the parent processes: Arduino's urm.service takes programs out of their login's group, so logind cannot tell
+  local p=$$
+  while [ "${p:-0}" -gt 1 ]; do
+    case "$(cat "/proc/$p/comm" 2>/dev/null)" in sshd*) sed 's/.*) //' "/proc/$p/stat" | awk -v hz="$(getconf CLK_TCK)" '{print int($20 / hz)}'; return 0 ;; esac
+    p=$(awk '/^PPid:/ {print $2}' "/proc/$p/status" 2>/dev/null)
+  done
+}
+
+cmd_install() {
+  root install
+  exec 9> /run/routinoq.lock; flock -n 9 || die "it is already running in another window"
+  if [ -d "$TRIAL" ]; then
+    if [ -e "$TRIAL/keeping" ]; then cmd_keep; return; fi
+    die "the router is on trial right now. Keep it (from a new login over its Wi-Fi): sudo routinoq keep. Or wait: it goes back by itself"
+  fi
+  echo; echo "routinoq $(cat "$REL/VERSION"): the OSSC router on this board"; echo
+  check_board
+  [ "$BAD" = 0 ] || { echo; echo "$BAD thing(s) to do first (STOP above). Then run the same command again. Nothing was changed."; exit 1; }
+  if is_router; then update_router; return; fi
+  if [ -s "$SETUP/last" ]; then echo; echo "The last try went back to the stock system: $(cat "$SETUP/last")"; echo "Its log: $LOG"; fi
+  mkdir -p "$SETUP"; chmod 0755 /var/lib/rustino "$SETUP"
+  questions
+  keep_release
+  echo
+  need_uplink || exit 1
+  wan_names "$UPLINK"
+  "$REL/wand" --check-config "$ETC/wan.toml" > /dev/null && "$REL/rfw" check "$ETC/firewall.toml" > /dev/null || die "the network settings are not valid; nothing was switched. Please report this: ${DOCS%/blob*}/issues"
+  local ssid; ssid=$(sed -n 's/^ssid *= *"\(.*\)".*/\1/p' "$ETC/ap.toml" | sed -n 1p)
+  local user=${SUDO_USER:-arduino}; [ "$user" != root ] || user=arduino
+  cat <<EOF
+
+Ready. What happens now, in about a minute:
+
+  - The board leaves the Wi-Fi it is in and opens its own: "$ssid"
+    Were you connected over Wi-Fi? Then this window stops. That is normal, the board goes on by itself.
+  - The desktop, App Lab and Docker stay off while it is a router. Nothing is deleted; sudo switch-mode desktop
+    brings them back.
+  - It is a trial of $MINUTES minutes. To keep it:
+
+      1.  join "$ssid" with your computer
+      2.  ssh $user@10.42.0.1
+      3.  sudo routinoq keep
+
+    If you do nothing, or cannot get in, everything goes back to how it is now. So does switching the board off and on.
+
+EOF
+  yes_no "Start?" n || { echo "Nothing was switched. Your answers are kept; run the same command when you want to go on."; exit 0; }
+  : > "$LOG"; chmod 0644 "$LOG"; rm -f "$SETUP/last"
+  systemctl reset-failed routinoq-switch.service 2>/dev/null || true
+  systemd-run --quiet --collect --unit=routinoq-switch --setenv=ROUTINOQ_TRIAL_MIN="$MINUTES" /usr/local/sbin/routinoq _switch
+  exec 9>&-
+  tail -n +1 -f "$LOG" & local t=$!
+  while [ ! -e "$TRIAL/up" ] && systemctl is-active -q routinoq-switch.service; do sleep 1; done
+  sleep 1; kill $t 2>/dev/null || true
+  if [ -e "$TRIAL/up" ]; then
+    echo; echo "The router runs. Now, within $MINUTES minutes: join \"$ssid\", then  ssh $user@10.42.0.1  and  sudo routinoq keep"
+  else echo; echo "It did not work, and the board is as it was before: $(cat "$SETUP/last" 2>/dev/null || echo "see $LOG")"; exit 1; fi
+}
+
+wait_ready() { # wait_ready UNIT SINCE REGEX SECONDS WHAT
+  if wait_log "$1" "$2" "$3" "$4"; then echo "   $5"; return 0; fi
+  journalctl -u "$1" --since "$2" -o cat --no-pager | tail -15; return 1
+}
+now() { date '+%Y-%m-%d %H:%M:%S'; }
+
+cmd_switch() { # (systemd runs this) every step or none: whatever ends it before the last line takes it all back
+  root _switch
+  exec >> "$LOG" 2>&1 8> "$LOCK"; flock 8
+  trap 'back "$STEP did not work"' EXIT
+  STEP="writing down how the board is"; echo "== $STEP"
+  local u since i
+  rm -rf "$TRIAL.new"; mkdir -p "$TRIAL.new"
+  cat /proc/sys/kernel/random/boot_id > "$TRIAL.new/boot"
+  awk '{print int($1)}' /proc/uptime > "$TRIAL.new/began"
+  for u in "${STOCK[@]}"; do if systemctl is-active -q "$u"; then echo "$u"; fi; done > "$TRIAL.new/active"
+  if ! systemctl is-active -q ssh.service; then : > "$TRIAL.new/ssh-off"; fi
+  if [ -L /etc/resolv.conf ]; then readlink /etc/resolv.conf > "$TRIAL.new/resolv.link"; elif [ -e /etc/resolv.conf ]; then cp -p /etc/resolv.conf "$TRIAL.new/resolv.file"; fi
+  sysctl -a -r '^net\.(ipv4|ipv6)\.(conf|ip_forward)' > "$TRIAL.new/sysctl" 2>/dev/null || true
+  cat > "$UNITS/$GUARD" <<EOF
+[Unit]
+Description=routinoq: a trial that was not kept is taken back at boot
+ConditionPathExists=$TRIAL
+Before=NetworkManager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/routinoq _boot
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload; systemctl enable "$GUARD" > /dev/null 2>&1
+  sync; mv -T "$TRIAL.new" "$TRIAL"; sync
+  cat > "$NOTE" <<EOF
+# written by routinoq for the time of the trial
+if [ -e $TRIAL/up ]; then echo; echo "This router is on trial and goes back by itself soon. To keep it:  sudo routinoq keep"; echo; fi
+EOF
+  systemctl stop routinoq-back.timer 2>/dev/null || true
+  systemd-run --quiet --collect --unit=routinoq-back --on-active="${MINUTES}min" --timer-property=AccuracySec=1s /usr/local/sbin/routinoq _back "nobody ran 'sudo routinoq keep' within $MINUTES minutes"
+
+  if [ -e "$TRIAL/ssh-off" ]; then
+    # the way in after the switch; a board that never had it on has no host keys either. On at boot only with `keep`
+    STEP="starting ssh"; echo "== $STEP"
+    ssh-keygen -A > /dev/null; systemctl start ssh.service
+  fi
+
+  STEP="putting the programs in place"; echo "== $STEP"
+  put rfw rfw.service; put wifictl; put apd apd.service; put routerd routerd.service; put wand wand.service
+  systemctl daemon-reload
+
+  STEP="stopping App Lab and Docker"; echo "== $STEP"
+  systemctl stop arduino-app-cli.service docker.socket docker.service containerd.service 2>/dev/null || true
+  # Docker's rule "forward nothing else" outlives Docker, and it would stop everything the router forwards
+  for u in iptables ip6tables; do $u -P FORWARD ACCEPT 2>/dev/null || true; done
+
+  STEP="the firewall"; echo "== $STEP"
+  # (8>&-: rfw leaves a process that waits for the confirmation; with the lock in its hands `keep` could never start)
+  rfw sysctl > /dev/null; rfw apply --confirm $((MINUTES * 60 + 120)) 8>&- | sed -n 1p
+
+  STEP="the Wi-Fi"; echo "== $STEP"
+  mkdir -p "${NMRUN%/*}"; printf '[keyfile]\nunmanaged-devices=interface-name:wlan0;interface-name:wlan0g\n' > "$NMRUN"
+  nmcli general reload conf; nmcli device set wlan0 managed no; sleep 1
+  since=$(now); systemctl start apd.service
+  wait_ready apd "$since" 'AP up on ch' 90 "$(sed -n 's/^ssid *= *//p' "$ETC/ap.toml" | sed -n 1p) is on the air"
+
+  STEP="addresses and names (DHCP, DNS)"; echo "== $STEP"
+  since=$(now); systemctl start routerd.service; wait_ready routerd "$since" 'ready in' 20 "devices get an address"
+
+  STEP="the internet through the cable"; echo "== $STEP"
+  systemctl stop NetworkManager.service systemd-timesyncd.service
+  ln -sfn /run/wand/resolv.conf /etc/resolv.conf.deploy-new; mv -fT /etc/resolv.conf.deploy-new /etc/resolv.conf
+  systemctl start wand.service; wand wait-online --timeout 60
+  for i in 1 2 3 4 5 6; do if curl -s -o /dev/null --max-time 8 https://github.com; then i=ok; break; fi; sleep 2; done
+  [ "$i" = ok ]; echo "   the internet answers"
+
+  STEP=done; trap - EXIT
+  : > "$TRIAL/up"; sync
+  echo "== the router runs, on trial for $MINUTES minutes"
+}
+
+# ---- back to how it was: after a failed step, when the time is up, or at the next boot
+
+files_back() {
+  if [ -s "$TRIAL/resolv.link" ]; then ln -sfn "$(cat "$TRIAL/resolv.link")" /etc/resolv.conf
+  elif [ -e "$TRIAL/resolv.file" ]; then rm -f /etc/resolv.conf; cp -p "$TRIAL/resolv.file" /etc/resolv.conf; fi
+  rm -f "$NOTE" "$NMRUN"
+}
+trial_over() { # last: until the record is gone, a cut leads here again
+  if [ -n "${1:-}" ]; then echo "$1" > "$SETUP/last"; fi
+  sync; systemctl disable "$GUARD" > /dev/null 2>&1 || true
+  rm -rf "$TRIAL.old"; mv -T "$TRIAL" "$TRIAL.old"; sync; rm -rf "$TRIAL.old"; rm -f "$UNITS/$GUARD"; systemctl daemon-reload || true
+}
+
+back() {
+  trap - EXIT; set +e
+  local why=$1
+  echo "== going back to how it was: $why"
+  if [ ! -d "$TRIAL" ]; then rm -f "$NOTE" "$UNITS/$GUARD"; rm -rf "$TRIAL.new"; echo "$why" > "$SETUP/last"; sync; exit 1; fi
+  systemctl stop routerd.service wand.service apd.service
+  if [ -e "$TRIAL/ssh-off" ]; then systemctl stop ssh.service; fi
+  if [ -x "$BIN/rfw" ]; then "$BIN/rfw" stop; fi
+  files_back
+  [ ! -s "$TRIAL/sysctl" ] || sysctl -q -e -p "$TRIAL/sysctl" > /dev/null 2>&1
+  local u; while read -r u; do systemctl start --no-block "$u"; done < "$TRIAL/active"
+  sleep 3; nmcli general reload conf; nmcli device set wlan0 managed yes
+  trial_over "$why"
+  systemctl stop routinoq-back.timer 2>/dev/null
+  echo "== the board is as it was"
+  exit 1
+}
+
+cmd_boot() { # (the guard unit, before NetworkManager) nothing of the router was switched on for the boot, so only files
+  [ -d "$TRIAL" ] && [ ! -e "$TRIAL/keeping" ] || exit 0
+  [ "$(cat "$TRIAL/boot")" != "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 0
+  files_back; trial_over "the board was switched off or restarted during the trial"
+}
+
+# ---- keep it
+
+may_keep() { # a new way in is the proof that the router can be reached: never the login that started the switch
+  local at; at=$(ssh_since)
+  if [ -n "$at" ]; then
+    if [ "$at" -gt "$(cat "$TRIAL/began")" ]; then return 0; fi
+    die "this login is older than the switch, so it does not show that you can get in again. Open a NEW one: join the router's Wi-Fi, ssh to 10.42.0.1, sudo routinoq keep"
+  fi
+  # at the board's own screen (or adb): then a device that has joined has to show that the Wi-Fi works
+  if grep -E '"ip": *"10\.42\.0\.' /run/routerd/status.json > /dev/null 2>&1; then return 0; fi
+  die "no device has joined the router's Wi-Fi yet. Join it with a phone first, then run this again"
+}
+
+LEFT=()
+extra() { # extra WHAT STEP: the parts the router also works without; one that fails stops nothing
+  echo "== $1"
+  if STAGE=$REL /usr/local/sbin/deploy "$2" >> "$LOG" 2>&1 < /dev/null; then echo "   done"; else echo "   did not work (see $LOG)"; LEFT+=("$1:  sudo deploy $2"); fi
+}
+extras() { # what is still in the list $SETUP/todo, and each one off it when it was tried: a closed window loses nothing
+  local s
+  while s=$(sed -n 1p "$SETUP/todo") && [ -n "$s" ]; do
+    case "$s" in
+      web) extra "the router's page, http://router.lan" web ;;
+      mdns) extra "the name $(sed -n 1p /etc/hostname).local" mdns ;;
+      blocklists) extra "blocking of ads and harmful sites (downloads lists)" blocklists ;;
+      vpn) extra "the VPN server" vpn ;;
+      sqm) extra "line sharing (SQM), off until you switch it on" sqm ;;
+      upnp) extra "UPnP, off until you switch it on" upnp ;;
+      ddns) extra "dynamic DNS, off until you switch it on" ddns ;;
+      tools) extra "small tools" tools ;;
+      terminal) extra "the dashboard at ssh logins" terminal ;;
+    esac
+    sed 1d "$SETUP/todo" | hold "$SETUP/todo" 0644
+  done
+  rm -f "$SETUP/todo"
+}
+
+cmd_keep() {
+  root keep
+  if [ ! -d "$TRIAL" ]; then if is_router; then if [ -s "$SETUP/todo" ]; then extras; finished; else echo "It is kept already."; fi; return 0; fi; die "no trial is running. ${1:-$([ -s "$SETUP/last" ] && cat "$SETUP/last")}"; fi
+  exec 8> "$LOCK"; flock -n 8 || die "the switch is still going on (or going back); try again in a minute"
+  [ -d "$TRIAL" ] || die "it has just gone back: $(cat "$SETUP/last" 2>/dev/null)"
+  if [ ! -e "$TRIAL/keeping" ]; then
+    [ -e "$TRIAL/up" ] || die "the switch is still going on (or going back); try again in a minute"
+    may_keep
+    rfw confirm > /dev/null || die "the firewall has gone back already; wait for the rest and run the set-up again"
+    : > "$TRIAL/keeping"; sync
+    systemctl stop routinoq-back.timer 2>/dev/null || true
+  fi
+  echo "== keeping it: the router starts by itself from now on"
+  local u there=()
+  # on before off: a power cut in between leaves too many network services, never none. Then: run this again
+  mkdir -p "${NMCONF%/*}"; printf '[keyfile]\nunmanaged-devices=interface-name:wlan0;interface-name:wlan0g\n' > "$NMCONF"
+  ln -sfn /run/wand/resolv.conf /etc/resolv.conf
+  systemctl enable ssh.service rfw.service apd.service routerd.service wand.service > /dev/null 2>&1
+  for u in "${STOCK[@]}"; do if enabled "$u"; then there+=("$u"); fi; done
+  [ ${#there[@]} = 0 ] || systemctl disable "${there[@]}" > /dev/null 2>&1 || true
+  systemctl set-default multi-user.target > /dev/null 2>&1
+  { echo web; echo mdns; echo blocklists; if [ -e "$SETUP/vpn" ]; then echo vpn; fi; printf '%s\n' sqm upnp ddns tools terminal; } | hold "$SETUP/todo" 0644
+  rm -f "$NOTE" "$SETUP/last"; trial_over; exec 8>&-
+  extras
+  finished
+}
+
+finished() {
+  local x
+  echo; echo "This board is a router now."
+  echo "  Its page:       http://router.lan  (from its Wi-Fi)"
+  echo "  Newer version:  sudo routinoq update"
+  echo "  Arduino again:  sudo switch-mode desktop   (and back: sudo switch-mode router)"
+  if [ ${#LEFT[@]} -gt 0 ]; then echo; echo "These did not work now; run them again later:"; for x in "${LEFT[@]}"; do echo "  - $x"; done; fi
+  echo; echo "What this program does not do by itself, if you want it:"
+  if [ -e "$SETUP/vpn" ]; then echo "  - A phone or laptop for the VPN: sudo wgd peer add NAME --endpoint YOUR-ADDRESS:51820 --qr, then sudo systemctl reload wgd"
+  else echo "  - VPN server:   sudo deploy vpn, then sudo deploy firewall-commit from a new login"; fi
+  cat <<EOF
+  - Alerts and commands over Telegram or Discord: they need a bot token of yours: sudo deploy alerts, sudo deploy bot
+  - Restarting by itself when it hangs, and other safety settings: sudo deploy harden (asks for each)
+  - The LED matrix (Tux and the logo): needs a sketch on the microcontroller: $DOCS/setup.md#7-optional-hardware-extras
+  - 5 GHz right after the start, and line sharing (SQM): two kernel parts are built on the board: sudo routinoq modules
+    (until then the router takes 2.4 GHz as long as it may not use 5 GHz)
+EOF
+  echo; echo "Restart it once to see that everything comes back by itself (about a minute):  sudo reboot"
+}
+
+# ---- kernel modules (asked for by itself): built here, from Arduino's own source of exactly the kernel that runs
+
+ATHSRC="ath.h debug.c dfs_pattern_detector.c dfs_pattern_detector.h dfs_pri_detector.c dfs_pri_detector.h hw.c key.c main.c reg.h
+  regd.c regd.h regd_common.h spectral_common.h testmode_i.h trace.c trace.h"
+cmd_modules() {
+  root modules
+  local k v c f u=${SUDO_USER:-arduino} b raw pk=()
+  k=$(uname -r); b=/home/$u/routinoq-modules
+  [ "$u" != root ] && [ -d "/home/$u" ] || die "run it with sudo from your own user (the building is not done as root)"
+  if [ -e "/lib/modules/$k/updates/ath.ko" ] && [ -e "/lib/modules/$k/updates/kmods/sch_cake.ko" ]; then echo "They are there already, for this kernel ($k)."; return 0; fi
+  v=$(dpkg-query -W -f='${Version}' "linux-image-$k" 2>/dev/null) || die "the running kernel ($k) is not Arduino's package, so its source is not known; nothing was changed"
+  c=$(sed -nE 's/.*-g([0-9a-f]{12,40})(-.*)?$/\1/p' <<< "$v")
+  [ -n "$c" ] || die "the kernel package ($v) does not say which source it was made from; nothing was changed"
+  command -v gcc-14 > /dev/null || pk+=(gcc-14); command -v make > /dev/null || pk+=(make)
+  cat <<EOF
+Two things Arduino's kernel ($k) cannot do as it comes:
+
+  - 5 GHz right after the start, with the full width: one module (ath.ko) is built again with one option switched on
+  - line sharing, so that one download does not slow everybody down (SQM): five modules the kernel does not have
+
+They are built here from Arduino's source of this very kernel (commit $c). First the module as it is: it must come out the
+same as the one on the board, or nothing is installed. It takes some minutes and about 300 MB${pk:+, and installs: ${pk[*]}}.
+Undo: sudo ath-userhints undo; sudo kmods undo. After an update of the kernel: run this again.
+
+EOF
+  yes_no "Go on?" n || return 0
+  if [ ${#pk[@]} -gt 0 ]; then
+    apt-get update -qq || true
+    apt-get install -y --no-install-recommends "${pk[@]}" || die "could not install ${pk[*]}; nothing else was changed"
+  fi
+  echo "== downloading the headers and the source"
+  install -d -o "$u" -g "$(id -gn "$u")" "$b" "$b/ath" "$b/ath/src" "$b/kmods" "$b/kmods/src"
+  ls "$b/ath/linux-headers-${k}"_*.deb > /dev/null 2>&1 || ( cd "$b/ath" && apt-get download "linux-headers-$k=$v" 2>/dev/null ) ||
+    die "Arduino's package linux-headers-$k ($v) cannot be downloaded; no module was installed. If a newer kernel is waiting: sudo apt-get update && sudo apt-get upgrade, restart, and run this again"
+  raw=https://raw.githubusercontent.com/arduino/linux-qcom/$c
+  for f in $ATHSRC; do get "$raw/drivers/net/wireless/ath/$f" "$b/ath/src/$f" || die "could not download $f; run it again"; done
+  for f in net/sched/sch_cake.c net/sched/sch_fq_codel.c net/sched/sch_htb.c net/sched/cls_matchall.c drivers/net/ifb.c; do get "$raw/$f" "$b/kmods/src/${f##*/}" || die "could not download $f; run it again"; done
+  chown -R "$u:" "$b"
+  place "$REL/ath-userhints" /usr/local/sbin/ath-userhints -m 0755; place "$REL/kmods" /usr/local/sbin/kmods -m 0755
+  echo "== building"
+  runuser -u "$u" -- env ATH_BUILD="$b/ath" /usr/local/sbin/ath-userhints build
+  runuser -u "$u" -- env KMODS="$b/kmods" HDRS="$b/ath/root/usr/src/linux-headers-$k" /usr/local/sbin/kmods build
+  echo "== installing"
+  ATH_BUILD=$b/ath /usr/local/sbin/ath-userhints install
+  KMODS=$b/kmods /usr/local/sbin/kmods install
+  sync; echo; echo "Done. 5 GHz comes with the next start (sudo reboot); SQM can be switched on now, on the router's page. The files in $b can go."
+}
+
+# ---- newer programs on a router
+
+files_of() { # files_of STEP: what that step of deploy installs; empty: unknown
+  case "$1" in
+    routerd) echo routerd routerd.service ;; apd) echo apd apd.service wifictl ;; wand) echo wand wand.service ;;
+    web) echo rweb rweb.service rweb-apply.service rweb-apply.path rweb-diag rweb-diag.socket rweb-diag@.service rweb-log rweb-log.socket rweb-log@.service ;;
+    sqm) echo sqmd sqmd.service ;; upnp) echo upnpd upnpd.service ;; ddns) echo ddnsd ddnsd.service ;; mdns) echo mdnsd mdnsd.service ;;
+    vpn) echo wgd wgd.service ;; alerts) echo alertd alertd.service ;; bot) echo botd botd.service ;; led) echo ledd ledd.service ;; terminal) echo rtui ;;
+  esac
+}
+there() { case "$1" in *.*) echo "$UNITS/$1" ;; *) echo "$BIN/$1" ;; esac; }
+
+update_router() {
+  local s f files changed n=0 old new
+  keep_release
+  echo; echo "This board is a router already: newer programs only, your settings stay as they are."
+  for s in routerd apd web sqm upnp ddns mdns vpn alerts bot led terminal wand; do
+    read -ra files <<< "$(files_of $s)"
+    [ -e "$BIN/${files[0]}" ] || continue
+    changed=no; for f in "${files[@]}"; do cmp -s "$REL/$f" "$(there "$f")" || changed=yes; done
+    [ $changed = yes ] || continue
+    n=$((n + 1))
+    if [ $s != terminal ] && ! enabled "${files[1]}" && [ $s != sqm ] && [ $s != upnp ] && [ $s != ddns ]; then
+      echo "== ${files[0]} (it is switched off and stays off)"; put "${files[@]}"; systemctl daemon-reload; continue
+    fi
+    # (deploy terminal also makes it open at logins: not for somebody who has switched that off)
+    if [ $s = terminal ] && [ ! -e "$LOGIN" ]; then echo "== rtui (it does not open at logins, and that stays)"; put rtui; continue; fi
+    extra "${files[0]}" $s
+  done
+  # the firewall last. The same rules from the new program: nothing to try. Other rules: they are on trial as always
+  if ! cmp -s "$REL/rfw" "$BIN/rfw" || ! cmp -s "$REL/rfw.service" "$UNITS/rfw.service"; then
+    n=$((n + 1)); echo "== rfw"
+    old=$("$BIN/rfw" show 2>/dev/null) || old=; new=$("$REL/rfw" show 2>/dev/null) || new=
+    if [ -n "$new" ] && [ "$old" = "$new" ]; then put rfw rfw.service; systemctl daemon-reload; echo "   done, the rules are the same"
+    else STAGE=$REL /usr/local/sbin/deploy firewall; fi
+  fi
+  if [ $n = 0 ]; then echo "Everything is up to date."; return 0; fi
+  if [ ${#LEFT[@]} -gt 0 ]; then echo; echo "Not done:"; printf '  - %s\n' "${LEFT[@]}"; return 1; fi
+  echo; echo "Done ($n updated). The versions before are kept: sudo deploy rollback NAME"
+}
+
+cmd_update() {
+  local t; t=$(mktemp)
+  # shellcheck disable=SC2064
+  trap "rm -f '$t'" EXIT   # (the name now: it runs when this function is over)
+  curl -fsSL --retry 4 --retry-all-errors --connect-timeout 10 -o "$t" "${DOCS%/blob*}/releases/latest/download/install.sh" || die "could not download the newest version; nothing was changed"
+  bash "$t"
+}
+
+cmd_status() {
+  if [ -e "$TRIAL/up" ]; then
+    local s; s=$(($(cat "$TRIAL/began") + MINUTES * 60 - $(awk '{print int($1)}' /proc/uptime)))
+    echo "router, on trial, about $((s / 60)) minutes left. Keep it: sudo routinoq keep"
+  elif [ -d "$TRIAL" ]; then echo "switching right now, see $LOG"
+  elif [ -e "$SWITCHED" ]; then echo "set to its desktop. The router again: sudo switch-mode router"
+  elif is_router; then echo "router, version $(cat "$RELEASES/current/VERSION" 2>/dev/null || echo unknown). Its parts: sudo deploy status"
+    if [ -s "$SETUP/todo" ]; then echo "some parts are still to be put in place ($(tr '\n' ' ' < "$SETUP/todo")): sudo routinoq keep"; fi
+  else echo "stock, not a router"; if [ -s "$SETUP/last" ]; then echo "the last try went back: $(cat "$SETUP/last") (log: $LOG)"; fi; fi
+}
+
+args=(); for a in "$@"; do if [ "$a" = --any-board ]; then ANY=yes; else args+=("$a"); fi; done
+set -- "${args[@]}"
+case "${1:-install}" in
+  check) cmd_check ;;
+  install) cmd_install ;;
+  keep) cmd_keep ;;
+  status) cmd_status ;;
+  update) cmd_update ;;
+  modules) cmd_modules ;;
+  undo) root undo; exec /usr/local/sbin/switch-mode desktop ;;
+  _switch) cmd_switch ;;
+  _back) root _back; exec >> "$LOG" 2>&1 8> "$LOCK"; flock 8; [ -d "$TRIAL" ] && [ ! -e "$TRIAL/keeping" ] || exit 0; back "${2:-the time is up}" ;;
+  _boot) root _boot; cmd_boot ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
+esac

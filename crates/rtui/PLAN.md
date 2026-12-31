@@ -61,7 +61,7 @@ every ssh login while the board is a router (`system/router/rtui-login.sh`, `sud
 while nobody looks. Drawing there costs about 13 % of one core (6.9 % at 6 pictures a second), the feed 0.1 %. On the server's
 monitor a terminal window with `rtui --ssh` takes the place of the web page
 (`system/server/router-screen install`; `--ssh-config FILE` is there for it, and the interval goes over the line because its key
-may only run `rtui --feed`). That one is still to do (it needs a program for x86_64).
+may only run `rtui --feed`). That one is still to do (by the user, on the server).
 The web page is switched off, not deleted (`sudo deploy dashboard-off`).
 
 What is below is the original plan, kept for its reasons.

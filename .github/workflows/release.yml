@@ -1,0 +1,60 @@
+name: Release
+
+# A tag v* makes a release: the programs for the board, and the install.sh that belongs to them.
+#   git tag v0.1.0 && git push origin v0.1.0
+# "Run workflow" by hand makes the same files without publishing anything (they are kept with the run for a week).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy and tests
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+      - name: programs for the board
+        run: |
+          python3 -m venv /tmp/zig && /tmp/zig/bin/pip install --quiet cargo-zigbuild ziglang
+          PATH="/tmp/zig/bin:$PATH" cargo zigbuild --workspace --release --target aarch64-unknown-linux-gnu.2.36
+      - name: put the release together
+        run: |
+          system/make-release "$([ "$GITHUB_REF_TYPE" = tag ] && echo "$GITHUB_REF_NAME" || echo "try-${GITHUB_SHA::7}")" dist
+          bash -n dist/install.sh
+          (cd dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "routinoq $GITHUB_REF_NAME" --notes-file docs/release-notes.md

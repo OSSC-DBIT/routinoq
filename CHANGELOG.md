@@ -2,6 +2,16 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## Not released yet
+- `install.sh`: a stock UNO Q becomes the router with one command (`curl ... | bash`). It looks at the board and says what to do where it
+  cannot go on, asks a few questions, needs internet from a cable, and switches on trial: without `sudo routinoq keep` from a new login,
+  after a failed step or a power cut the board starts its stock system again. On a router it only brings newer programs. docs/install.md
+- `routinoq` on the board: `check`, `install`, `keep`, `status`, `update`, `undo`, and `modules` (builds the 5 GHz and SQM kernel parts there).
+- A tag `v*` makes a release (programs, checksums and the `install.sh` that belongs to them) on GitHub.
+- `deploy blocklists`: Berserk mode's lists come from the author's GitLab mirror when GitHub does not have them (gone there at the end
+  of December); what answers 404 is asked for once. `deploy tools` does not fail any more while a boot is not finished.
+- New suite: routinoq (50 checks); deploy-blocklists has 11.
+
 ## 2026-12-31, evening (on the router)
 - `rtui`: the dashboard in the terminal, with the whole animated strip of the web page drawn by the program itself (real pixels in
   Ghostty and kitty, block characters elsewhere), five pages, 25 settings and ten themes. `rtui --ssh HOST` draws on your own computer

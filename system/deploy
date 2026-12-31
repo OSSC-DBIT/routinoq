@@ -54,6 +54,8 @@
 set -euo pipefail
 
 S=${STAGE:-/home/arduino/bin/stage}
+# a board set up with install.sh has no staging directory of its own: the files of its release are the stage
+if [ -z "${STAGE:-}" ] && [ ! -d "$S" ] && [ -d /var/lib/rustino/release/current ]; then S=/var/lib/rustino/release/current; fi
 BIN=/usr/local/bin
 UNITS=/etc/systemd/system
 ETC=/etc/rustino
@@ -321,9 +323,10 @@ deploy_guest_debug() {
 # get URL FILE: a download in the place of FILE, only when it came whole; FILE stays as it is otherwise. Every try asks DNS
 # again: from the club's network one of GitHub's four addresses does not answer (2026-12-30), and the next try gets another
 get() {
-  local i
+  local i code
   for i in 1 2 3 4 5; do
-    if curl -fsSL --connect-timeout 10 --max-time 120 -o "$2.new" "$1" && [ -s "$2.new" ] && sync "$2.new" && mv "$2.new" "$2"; then return 0; fi
+    code=$(curl -fsSL --connect-timeout 10 --max-time 120 -o "$2.new" -w '%{http_code}' "$1") && [ -s "$2.new" ] && sync "$2.new" && mv "$2.new" "$2" && return 0
+    [ "$code" != 404 ] || break   # it is not there: asking again does not bring it
     sleep 2
   done
   rm -f "${2:?}.new"; return 1
@@ -350,7 +353,9 @@ blocklists_get() {
   # (GPL-3.0), "pro plus" and the names of DNS-over-HTTPS services
   say "downloading Berserk mode's strict lists"
   for cat in pro.plus doh; do
-    if get "$raw/hagezi/dns-blocklists/main/wildcard/$cat-onlydomains.txt" "$d/strict/$cat.txt"; then
+    # (GitLab: the author's own daily mirror; on 2026-12-31 the repository on GitHub was gone)
+    if get "$raw/hagezi/dns-blocklists/main/wildcard/$cat-onlydomains.txt" "$d/strict/$cat.txt" ||
+      get "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/$cat-onlydomains.txt" "$d/strict/$cat.txt"; then
       echo "   strict $cat: $(grep -vc '^#' "$d/strict/$cat.txt") domains"
     else echo "   strict $cat: download failed (kept the old list, if any)"; fi
   done
@@ -727,7 +732,7 @@ deploy_mdns_revert() {
 deploy_tools() {
   need_root tools; need_stage bootprof pkgplan wifictl netbench
   local t; for t in bootprof pkgplan wifictl netbench; do put "$t"; done
-  bootprof report 0 | sed -n '1,3p'
+  bootprof report 0 | sed -n '1,3p' || true   # (nothing to report while the boot is not finished)
   say "tools installed in $BIN (they replace boot-report, boot-drivers.py, debloat-plan.py, wifi-caps.py)"
 }
 
@@ -1062,6 +1067,9 @@ deploy_rollback() {
   systemctl try-restart "$n.service" || true
   say "$n rolled back to the previous version"
 }
+
+# `routinoq` (the set-up) reads this file for the functions above
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 case "${1:-}" in
   status) deploy_status ;;

@@ -234,6 +234,10 @@ step. After a cut: `deploy status` names empty files and a step that stopped hal
 appends (`[guest]`, the VPN or dashboard zone, `[dns.blocking]`) is safe from the next restart of a service or the end of the
 step, not from the moment it is written.
 
+A **new board** does not need this table: `install.sh` (docs/install.md) does the first set-up with the same `deploy`, whose functions
+`system/routinoq` reads. A release is the staging directory in one archive (`system/make-release`); on such a board `deploy` takes its files
+from `/var/lib/rustino/release/current` when there is no `~/bin/stage`.
+
 ## 6. Operating it
 
 - **Admin page**: http://10.42.0.1/ (or http://router.lan/) from "ossc router"; LAN only (rweb is sandboxed to
@@ -376,6 +380,12 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    - Still to test (morning, someone at the board): a **power cut** (the boot should start at most 5 min behind),
      and the **shut down** (then replug).
 
+0i. **One-command installer** (2026-12-31, results/2026-12-31-installer.txt, docs/install.md): `install.sh` fetches a release and starts
+   `system/routinoq`: look, ask, switch on trial, `keep`. Written and pushed, **not released** (the owner's choice for now) and not on the
+   club's router. **Left, in this order:** the rest of the rehearsal in the virtual machine (nobody keeps it, power cut, failing step,
+   Ethernet adapter, clash of addresses, update, desktop and back, `modules`), then a tag `v0.1.0`, then somebody with a board fresh from the shop.
+   The router needs the new `deploy` for Berserk mode's lists (gone from GitHub; mirror): `deploy` first, then `sudo deploy blocklists`.
+
 0h. **Router or desktop** (2026-12-30, results/2026-12-30-desktop-mode.txt): the board is to be lent out for a few days as a normal
    Arduino desktop: router off, its settings and secrets stay on it (the owner's choice), App Lab on. `sudo switch-mode desktop`,
    `router` or `toggle`, then a restart; tried in both directions on the board, the way back typed in the desktop's own terminal.
@@ -386,8 +396,8 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    there is no `usb0`.
 0d. Dashboard: `rtui` (the terminal) took the place of the web page on 2026-12-31, at the user's wish. **Done on the router**: it opens
    at every ssh login in router mode; `rdash` is switched off (not deleted) and port 8088 closed, committed. **Left:** the window on
-   the server's monitor, dark until `router-screen install` is run there; it needs `rtui` built for x86_64 first
-   (docs/MORNING-CHECKLIST.md); then one restart of the router to see all of it come back. Results: results/2026-12-31-rtui.txt.
+   the server's monitor, dark until `router-screen install` is run there (docs/MORNING-CHECKLIST.md); its program (x86_64) is in
+   `~/bin` on the board and has not run anywhere yet. A restart of the router brought all of it back (2026-12-31 20:08 IST). Results: results/2026-12-31-rtui.txt.
 0b. Server access (2026-12-16 night): rfw `[server]` + routerd `[[dns.host]]` deployed (no `[server]` in the file
    yet, so nothing is restricted); the admin page (Security > Server access) and the server's ufw rule wait for the
    morning. Morning order: `deploy web` (after the shut-down test), turn Server access on with your own devices on the

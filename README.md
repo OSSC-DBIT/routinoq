@@ -7,6 +7,23 @@ alerts and bots, and an LED-matrix status display.
 
 Built and maintained by the **OpenSource Students Club, DBIT (OSSC)**.
 
+## Install
+
+On the board (an Arduino UNO Q with Arduino's own system), in a terminal:
+
+```sh
+curl -fsSL https://github.com/OSSC-DBIT/routinoq/releases/latest/download/install.sh | bash
+```
+
+It looks at the board, says what is missing and what to do about it, asks a few questions and switches the board to a router **on
+trial**: if you do not confirm the router from a new login, or the power goes, the board starts its stock system again. You need internet
+from a cable (a computer that shares it over USB, or an Ethernet adapter), because the Wi-Fi becomes the router's own. What you
+need, step by step, and what to do when it stops: **[docs/install.md](docs/install.md)**.
+
+> **Not released yet.** Until the first [release](https://github.com/OSSC-DBIT/routinoq/releases) is out the command answers 404; the
+> way there is [by hand](docs/setup.md). The installer was partly rehearsed on Arduino's system image in a virtual machine; nobody has
+> run it on a board fresh from the shop.
+
 ## How it fits together
 
 ```mermaid
@@ -19,7 +36,7 @@ flowchart LR
     ADM["Admin page<br/>http://router.lan"] -.- R
 ```
 
-Quick links: [Setup guide](docs/setup.md) · [Architecture](docs/architecture.md) ·
+Quick links: [Install](docs/install.md) · [Setup by hand](docs/setup.md) · [Architecture](docs/architecture.md) ·
 [Network design](docs/network.md) · [Admin page guide](docs/admin-guide.md) ·
 [Troubleshooting](docs/troubleshooting.md) · [Testing](docs/testing.md)
 
@@ -58,6 +75,8 @@ Quick links: [Setup guide](docs/setup.md) · [Architecture](docs/architecture.md
 | Path | What |
 |---|---|
 | `crates/` | the Rust workspace: one crate per daemon or tool, plus shared libraries (`nl80211`, `rtime`, `unoq-proto`) |
+| `install.sh`, `system/routinoq` | the one-command installer: looks, asks, switches on trial, updates |
+| `system/make-release`, `.github/workflows/release.yml` | what a release is made with (a tag `v*` publishes one) |
 | `system/deploy` | the deploy tool used on the board (`sudo deploy STEP`) |
 | `system/tests/` | network-namespace test suites run on the board's real kernel, and the `regress.sh` runner |
 | `system/router/`, `system/server/`, `system/mcu-matrix/`, `system/kmods/`, `system/ath-userhints/` | configs, host-side helpers, the LED sketch and flashing tool, kernel-module builds |
@@ -81,9 +100,9 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Deploying
+## Deploying by hand
 
-Copy the release binaries and the unit/config files to `~/bin/stage` on the board (with a `SHA256SUMS` file), install
+(For development; `install.sh` does all of this for a new board.) Copy the release binaries and the unit/config files to `~/bin/stage` on the board (with a `SHA256SUMS` file), install
 `system/deploy` as `/usr/local/sbin/deploy`, then run steps such as `sudo deploy firewall`, `sudo deploy routerd`,
 `sudo deploy apd`, `sudo deploy web`. Firewall and WAN changes roll back by themselves unless committed from a new
 session. See `docs/OSSC-ROUTER.md` §5 for the full order.

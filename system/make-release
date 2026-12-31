@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# make-release: one release for `curl ... install.sh | bash`, from programs that are built already. The release job
+# (.github/workflows/release.yml) runs it for every tag; by hand it makes the same files for a rehearsal.
+#
+#   system/make-release VERSION [OUT]     OUT (default dist): install.sh, routinoq-aarch64.tar.gz, SHA256SUMS
+#
+# The archive is flat: it is the staging directory of `deploy`, with SHA256SUMS over every file in it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+V=${1:-}; OUT=${2:-dist}; BINS=${BINS:-target/aarch64-unknown-linux-gnu/release}
+[[ "$V" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { sed -n '2,7p' "$0" >&2; exit 2; }
+PROGRAMS=(rfw routerd apd wand wgd rweb rweb-diag rweb-log sqmd upnpd mdnsd ddnsd alertd botd ledd rdash rtui wifictl netbench bootprof pkgplan rrouter)
+
+sum() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+r=$t/release; mkdir -p "$r" "$OUT"
+for p in "${PROGRAMS[@]}"; do
+  [ -s "$BINS/$p" ] || { echo "make-release: $BINS/$p is missing: cargo zigbuild --workspace --release --target aarch64-unknown-linux-gnu.2.36" >&2; exit 1; }
+  # an ELF file for aarch64 (EM_AARCH64 = 183), not something built for this computer
+  [ "$(od -An -tx1 -j18 -N1 "$BINS/$p" | tr -d ' ')" = b7 ] || { echo "make-release: $BINS/$p is not built for the board" >&2; exit 1; }
+  install -m 0755 "$BINS/$p" "$r/$p"
+done
+for f in crates/*/*.service crates/*/*.socket crates/*/*.path crates/*/*.example system/router/routerd.toml system/router/firewall-*.toml LICENSE; do install -m 0644 "$f" "$r/"; done
+install -m 0644 system/router/rtui-login.sh system/usb-wan/50-usb-wan.conf system/usb-wan/*.rules "$r/"
+install -m 0755 system/deploy system/routinoq system/switch-mode system/usb-wan/usb-wan system/ath-userhints/ath-userhints system/kmods/kmods "$r/"
+echo "$V" > "$r/VERSION"
+( cd "$r" && sum ./* | sed 's# \./# #' > "$t/sums" ); mv "$t/sums" "$r/SHA256SUMS"
+
+# (numeric root owner, no names or attributes of the computer it was made on)
+own=(--owner=0 --group=0 --numeric-owner); if tar --version | grep -q bsdtar; then own=(--uid 0 --gid 0 --no-mac-metadata --no-xattrs); fi
+COPYFILE_DISABLE=1 tar "${own[@]}" -C "$r" -czf "$OUT/routinoq-aarch64.tar.gz" .
+h=$(sum "$OUT/routinoq-aarch64.tar.gz" | cut -d' ' -f1)
+sed -e "s/^VERSION='@VERSION@'/VERSION='$V'/" -e "s/^SHA256='@SHA256@'/SHA256='$h'/" -e "s/^BUILT='@BUILT@'/BUILT='$(date +%s)'/" install.sh > "$OUT/install.sh"
+if grep -nE "^[A-Z0-9]+='@" "$OUT/install.sh"; then echo "make-release: install.sh still has an empty value" >&2; exit 1; fi
+( cd "$OUT" && sum install.sh routinoq-aarch64.tar.gz > SHA256SUMS )
+echo "release $V in $OUT: $(ls "$r" | wc -l | tr -d ' ') files, $(du -h "$OUT/routinoq-aarch64.tar.gz" | cut -f1 | tr -d ' ')"

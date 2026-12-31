@@ -2,7 +2,8 @@
 
 | Document | Read it for |
 |---|---|
-| [Setup guide](setup.md) | installing the router from scratch, step by step (with the deploy order) |
+| [Install](install.md) | the one-command installer: what you need, what happens, what to do when it stops |
+| [Setup guide](setup.md) | the same by hand and from your own build, step by step (with the deploy order) |
 | [Architecture](architecture.md) | the daemons, how they talk, how a change from the admin page is applied, boot order |
 | [Network design](network.md) | topology, addresses, firewall zones, packet path, DNS, IPv6, VPN, QoS |
 | [Admin page guide](admin-guide.md) | every page of the admin site, parental controls, saving and Confirm |
@@ -15,7 +16,7 @@
 
 ```mermaid
 flowchart LR
-    NEW([New here?]) --> SETUP[Setup guide] --> ADMIN[Admin page guide]
+    NEW([New here?]) --> SETUP[Install] --> ADMIN[Admin page guide]
     DEV([Developer?]) --> ARCH[Architecture] --> NET[Network design] --> TEST[Testing]
     OPS([Something broken?]) --> TS[Troubleshooting]
 ```

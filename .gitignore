@@ -12,6 +12,7 @@ backup/
 
 # Rust build output
 target/
+dist/
 
 # Secrets and local config
 .env

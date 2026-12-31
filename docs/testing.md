@@ -62,7 +62,8 @@ bash system/tests/regress.sh ~/bin/stage "rfw ipv6" # some
 | deploy-powercut | 30 | a power cut at every step of `deploy web` and `deploy rollback`: no empty file, no lost `.prev` |
 | switch-mode | 23 | router to desktop and back with the board's real units; a cut at every step |
 | debloat-undo | 25 | the desktop's packages come back; refused if apt would remove, upgrade or touch how the board boots; the old start-up files are put back, with a cut at every step |
-| deploy-blocklists | 9 | not through `regress.sh`: `deploy-blocklists-test.sh DEPLOY`; downloads that break off, never arrive or arrive empty |
+| deploy-blocklists | 11 | not through `regress.sh`: `deploy-blocklists-test.sh DEPLOY`; downloads that break off, never arrive or arrive empty, a list that moved to its mirror |
+| routinoq | 50 | not through `regress.sh`: `routinoq-test.sh DIR` (DIR: `install.sh` and the files of a release); the installer with stand-ins for the programs, a power cut at every step of the switch and of `keep` |
 | board-backup | 19 | the encrypted backup: what comes out is what was there; damage, a wrong passphrase and a cut are noticed |
 | backup-to-server | 14 | on any Linux with user namespaces, not through `regress.sh`: `backup-to-server-test.sh SCRIPT BOARD-BACKUP`; broken connections, damage, no disk, no rights |
 | ddnsd | 40 | DDNS against a fake provider |

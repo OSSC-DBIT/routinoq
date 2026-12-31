@@ -73,7 +73,8 @@ On the router (installed 2026-12-31 19:34 IST, the website switched off and its 
   the three with pictures at the same time.)
   Both suites on the board's kernel before that, without root: deploy-terminal 33 passed, 1 skipped (no rsync there),
   deploy-dashboard 35 passed.
-  Not tried: a restart of the router (nothing of rtui is started at boot; rdash is disabled).
+  A restart, 20:08 IST: back after about 70 s with every router service running and none failed; a login opens the dashboard, rdash
+  stayed disabled, nothing listens on 8088 and its rule is not in the running firewall.
 
 The automatic speed of sqmd (on the board since the same day, switched off): "Auto" and the limits in place now,
 as on the web page; the same numbers read directly and over the feed (test).
@@ -94,7 +95,7 @@ made-up homes, network namespaces, no root; the server was not touched)
   deploy-powercut-test.sh                   29 passed, 1 skipped (needs ext4)
   The real Ghostty, kitty and Konsole take the options the script gives them (120x34, Konsole 110x28) and close when rtui
   ends (in a desktop without a screen). GNOME Terminal and xterm were not tried, and the window was not looked at there.
-  Not built yet: the program for the server (x86_64).
+  The program for the server (x86_64) is built and in ~/bin on the router since 20:07 IST; it has not run on any computer yet.
 
 Broken files (new test, 1,000 random steps)
   Cut off, empty, nonsense, gone, folders in their place, absurd numbers, control characters in a name, a jumping clock:
