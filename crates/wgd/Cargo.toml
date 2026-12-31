@@ -11,7 +11,7 @@ rust-version.workspace = true
 # `device` feature (its own threads, TUN code and UAPI socket) is deliberately not used.
 boringtun = { version = "0.7.1", default-features = false }
 # Keys are standard base64 (44 characters), as in wg(8) and the WireGuard apps.
-base64 = "0.22"
+base64 = "0.23"
 # /etc/rustino/wireguard.toml (same versions as routerd, apd, rfw)
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }

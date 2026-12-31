@@ -30,7 +30,7 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
 # `--check-config`: the bot user id is the first (base64) part of the token.
-base64 = "0.22"
+base64 = "0.23"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["signal", "test-util"] }
