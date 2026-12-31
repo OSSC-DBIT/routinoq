@@ -13,6 +13,6 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 # `rfw status` reads the counters from `nft -j list table inet rustino`
 serde_json = "1"
 # the apply-with-rollback watcher ignores SIGHUP without unsafe code (an SSH drop must not stop it)
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
 # parental-control schedules: the time zone (TZif) and local windows as UTC weekday/hour ranges
 rtime = { path = "../rtime" }

@@ -20,4 +20,4 @@ nl80211 = { path = "../nl80211" }
 # the ping socket for `auto` (same version as wand)
 socket2 = { version = "0.6", features = ["all"] }
 # SIGTERM/SIGINT/SIGHUP -> flags plus a byte on the wake socket, without signal handlers of our own
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
