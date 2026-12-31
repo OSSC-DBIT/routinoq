@@ -22,6 +22,6 @@ socket2 = { version = "0.6", features = ["all"] }
 # sockaddr_ll and clock_settime(CLOCK_REALTIME), which have no safe wrapper
 libc = "0.2"
 # SIGTERM/SIGINT/SIGHUP as flags, without writing signal handlers
-signal-hook = "0.3"
+signal-hook = "0.4"
 # the service watchdog (WATCHDOG=1 to systemd)
 sdnotify = { path = "../sdnotify" }
