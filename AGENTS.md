@@ -60,5 +60,5 @@ The board is a live router. These rules exist because each was learned the hard 
   (`.gitignore` covers them). Keep personal data (chat IDs, device MACs/names, serials) out of docs and results.
 - After a change, update `docs/OSSC-ROUTER.md` (and the result files under `results/`) so the documentation
   matches what is deployed.
-- Commits: only when asked. Authored by a maintainer; the project's convention is a
-  `Co-authored-by: Mithun Gowda B <mithungowda.b7411@gmail.com>` trailer and **no AI co-author trailer**.
+- Commits: only when asked. Authored by a maintainer, with **no `Co-authored-by:` trailer** by default: no other person unless a
+  maintainer asks for it, and never an AI.
