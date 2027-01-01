@@ -382,9 +382,9 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
      and the **shut down** (then replug).
 
 0i. **One-command installer** (2026-12-31, results/2026-12-31-installer.txt, docs/install.md): `install.sh` fetches a release and starts
-   `system/routinoq`: look, ask, switch on trial, `keep`. Written and pushed, **not released** (the owner's choice for now) and not on the
-   club's router. Rehearsed on Arduino's
-   own system on 2027-01-01 (results/2027-01-01-installer-rehearsal.txt, system/tests/rehearsal). **Left, in this order:** a tag `v0.1.0`, then somebody with a board fresh from the shop.
+   `system/routinoq`: look, ask, switch on trial, `keep`. **Released as v0.1.0 on 2027-01-01** (a tag makes the release), not on the club's
+   router. Rehearsed on Arduino's own system the same day (results/2027-01-01-installer-rehearsal.txt, system/tests/rehearsal).
+   **Left:** somebody with a board fresh from the shop.
    The `deploy` of this version (Berserk mode's lists also from the author's mirror) is on the router since 2027-01-01 07:55 IST, and the
    lists are new; ads are blocked and other names answer.
 

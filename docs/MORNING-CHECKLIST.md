@@ -242,10 +242,10 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   4. New lists: **done 2027-01-01 07:55 IST**. The `deploy` that also knows the author's GitLab mirror is installed (the one before:
      `/usr/local/sbin/deploy.prev`) and `sudo deploy blocklists` brought all seven lists. HaGeZi's repository, which answered 404 on GitHub
      on 2026-12-31, was there again that morning, with the same list as the mirror.
-- **One-command installer** (`install.sh`, docs/install.md; results/2026-12-31-installer.txt): written, **not released**, not on the router. Left:
+- **One-command installer** (`install.sh`, docs/install.md; results/2026-12-31-installer.txt): **released as v0.1.0 on 2027-01-01**, not on the router. Left:
   1. The rest of the rehearsal in a virtual machine: **done 2027-01-01** (results/2027-01-01-installer-rehearsal.txt).
-  2. The release: `git tag v0.1.0 && git push origin v0.1.0`; GitHub tests, builds and publishes it (that workflow has not run yet;
-     "Run workflow" on its page builds the same without publishing). Then take "not released yet" out of README.md and docs/install.md.
+  2. The release: **done**. The next one: a new part in CHANGELOG.md, then `git tag vX.Y.Z && git push origin vX.Y.Z`; GitHub tests, builds and
+     publishes it ("Run workflow" on its page builds the same without publishing).
   3. Somebody with a board fresh from the shop runs the command.
 - **Automatic speed for SQM** (deployed 2026-12-31, switched **off**; results/2026-12-31-sqm-auto.txt). The limits are fixed, 250/250 since 2026-12-31 (before: 79/216, in /etc/rustino/sqm.toml.prev-79).
   On the home line the usual ping stayed low during uploads (at half to 60 % of their speed), but one of three downloads was much slower (a slow spell of the line takes the

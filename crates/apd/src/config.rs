@@ -335,7 +335,7 @@ pub fn overlaps(a: Ipv4Addr, ap: u8, b: Ipv4Addr, bp: u8) -> bool {
 /// "aa:bb:cc:dd:ee:ff" -> bytes; must be a unicast address.
 pub fn parse_mac(text: &str) -> Result<[u8; 6], String> {
     let parts: Vec<&str> = text.split(':').collect();
-    let bad = || format!("mac {text:?} must be six hex bytes like 16:b5:cd:e4:19:0b");
+    let bad = || format!("mac {text:?} must be six hex bytes like 16:00:00:00:00:01");
     if parts.len() != 6 {
         return Err(bad());
     }

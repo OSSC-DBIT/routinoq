@@ -149,7 +149,7 @@ ssid = "ardn5-guest"          # must differ from the main SSID
 # address = "10.43.0.1/24"    # must not overlap lan_address
 # security = "wpa2"           # or "wpa2-wpa3"
 # isolate = true              # no client-to-client traffic inside the guest network
-# mac = "16:b5:cd:e4:19:0b"   # default: wlan0's MAC with the locally-administered bit set
+# mac = "16:00:00:00:00:01"   # default: wlan0's MAC with the locally-administered bit set
 # psk_file = "/etc/rustino/ap-guest.psk"
 ```
 

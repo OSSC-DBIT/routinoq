@@ -1,6 +1,6 @@
 # Install with one command
 
-> Not released yet, see [the end of this page](#how-far-this-is-tested).
+> New, and not yet tried on a board fresh from the shop: see [the end of this page](#how-far-this-is-tested).
 
 Turns an Arduino UNO Q as it comes from the shop into the OSSC router. You type one command **on the board**, answer a few
 questions, and confirm the new router once. About ten minutes.
@@ -98,7 +98,7 @@ What the installer leaves to you, because it needs something of yours or changes
 
 ## How far this is tested
 
-There is no release yet: until the first one is out, the command answers 404.
+The first release is v0.1.0 (2027-01-01).
 
 - **On Arduino's own system image** (20261109-806) in a virtual machine, with simulated Wi-Fi and a simulated USB cable: the whole way to a
   router and a restart, with a Linux computer and with a USB Ethernet adapter, with guests and the VPN; a trial nobody keeps, a power cut in

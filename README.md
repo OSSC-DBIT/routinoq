@@ -20,9 +20,9 @@ trial**: if you do not confirm the router from a new login, or the power goes, t
 from a cable (a computer that shares it over USB, or an Ethernet adapter), because the Wi-Fi becomes the router's own. What you
 need, step by step, and what to do when it stops: **[docs/install.md](docs/install.md)**.
 
-> **Not released yet.** Until the first [release](https://github.com/OSSC-DBIT/routinoq/releases) is out the command answers 404; the
-> way there is [by hand](docs/setup.md). The installer was rehearsed on Arduino's system image in a virtual machine; nobody has
-> run it on a board fresh from the shop.
+> **First release, v0.1.0.** The installer was rehearsed on Arduino's system image in a virtual machine; nobody has run it on a board
+> fresh from the shop yet. If you are the first, please [tell us how it went](https://github.com/OSSC-DBIT/routinoq/issues). The way
+> without it is [by hand](docs/setup.md).
 
 ## How it fits together
 

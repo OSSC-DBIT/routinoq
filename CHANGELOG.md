@@ -2,7 +2,7 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
-## Not released yet
+## v0.1.0, 2027-01-01: the first release
 - `install.sh`: a stock UNO Q becomes the router with one command (`curl ... | bash`). It looks at the board and says what to do where it
   cannot go on, asks a few questions, needs internet from a cable, and switches on trial: without `sudo routinoq keep` from a new login,
   after a failed step or a power cut the board starts its stock system again. On a router it only brings newer programs. docs/install.md

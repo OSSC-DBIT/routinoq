@@ -21,3 +21,9 @@ Found and corrected:
   - A cable with an address but no internet: what to look at was said after several minutes; now after about 40 seconds.
 
 Not shown: a real board fresh from the shop, a real adapter, a Mac or Windows on the other end, compiling in `routinoq modules`.
+
+The release itself (22:30-23:00 IST)
+  A trial run of .github/workflows/release.yml on GitHub (e1b728d): tests, programs and packing all passed. Its files, in the Debian virtual
+  machine: every checksum right, all 22 programs start; `install.sh` says no to a computer that is not a UNO Q, and with `check --any-board` what is
+  missing there; nothing was changed. The whole rehearsal above was with the release of the morning; since then only rtui (its effects), one example
+  address of apd, and texts are different.
