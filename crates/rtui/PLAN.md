@@ -67,7 +67,7 @@ The web page is switched off, not deleted (`sudo deploy dashboard-off`).
 **Fifth round, 2027-01-01** ("the animations lack gravity and weight"): calm had taken the shaking away, the web page's own is one dot,
 too little in a strip this low, and sparks hardly fell. `src/scene/weight.rs` makes a picture of `World::shake` (how hard something
 hit): stop, shake, wave, debris, dust, cracks. `tux.effects`: strong (the usual), calm, full (the web page's, pixel by pixel, which is
-what a comparison with it needs). To look at it: `FILM=DIR ACTS="Slam,Launcher" cargo test --release -p rtui film -- --ignored`.
+what a comparison with it needs). On the router since the same day. To look at it: `FILM=DIR ACTS="Slam,Launcher" cargo test --release -p rtui film -- --ignored`.
 
 What is below is the original plan, kept for its reasons.
 

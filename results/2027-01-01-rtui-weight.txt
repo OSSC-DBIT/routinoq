@@ -7,4 +7,7 @@ rtui, the weight of a blow (tux.effects = strong): results of 2027-01-01, on the
                                             bytes 7.1 KB (calm 6.4) and 18.6 KB (calm 17.5), most in one picture 29.7 KB (calm 25.4)
   Looked at picture by picture, 340 wide    the slam, the cleave, hollow purple, the boss, the giant snowball. The others: tests only
   In a real terminal window on the Mac (--demo) the owner tried it: "looks good".
-  Not yet: the router, the server's monitor.
+  On the router since 2027-01-01 (deploy terminal, sha256 83b2a61c2c92f9b1...; system running). The program for the server
+  (x86_64, 08f8bab531c54ec0...) is in ~/bin there. Where an effect had been chosen before, it stayed: switched to strong by hand,
+  "looks good".
+  Not measured: what it costs the router to draw it.
