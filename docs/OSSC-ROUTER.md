@@ -397,9 +397,10 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    kernel, for which our patched Wi-Fi and traffic-shaping modules would have to be rebuilt. With a monitor hub on the USB-C port
    there is no `usb0`.
 0d. Dashboard: `rtui` (the terminal) took the place of the web page on 2026-12-31, at the user's wish. **Done on the router**: it opens
-   at every ssh login in router mode; `rdash` is switched off (not deleted) and port 8088 closed, committed. **Left:** the window on
-   the server's monitor, dark until `router-screen install` is run there (docs/MORNING-CHECKLIST.md); its program (x86_64) is in
-   `~/bin` on the board and has not run anywhere yet. A restart of the router brought all of it back (2026-12-31 20:08 IST). Results: results/2026-12-31-rtui.txt.
+   at every ssh login in router mode; `rdash` is switched off (not deleted) and port 8088 closed, committed. The window on
+   the server's monitor: `router-screen install` was run there by the owner on 2027-01-01 (over RustDesk, with kitty, because GNOME Terminal can only
+   show blocks); whether the picture is sharp on the monitor itself has not been said. Since the same day blows have weight
+   (`tux.effects = strong`, results/2027-01-01-rtui-weight.txt). A restart of the router brought all of it back (2026-12-31 20:08 IST). Results: results/2026-12-31-rtui.txt.
 0b. Server access (2026-12-16 night): rfw `[server]` + routerd `[[dns.host]]` deployed (no `[server]` in the file
    yet, so nothing is restricted); the admin page (Security > Server access) and the server's ufw rule wait for the
    morning. Morning order: `deploy web` (after the shut-down test), turn Server access on with your own devices on the

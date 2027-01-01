@@ -64,6 +64,7 @@ It says what is wrong and what to do. Then run the same command again: your answ
 
 | It says | Do this |
 |---|---|
+| curl: Failed to connect to release-assets.githubusercontent.com | some networks cannot reach one of GitHub's four addresses. Type the command again a few minutes later. Always the same? `echo '185.199.110.133 release-assets.githubusercontent.com' \| sudo tee -a /etc/hosts`, type it again, and take that line out of `/etc/hosts` afterwards |
 | This has to run on the Arduino UNO Q itself | you typed it on your computer; log in to the board first |
 | The board's clock is wrong | wait a minute after connecting the board, it has no battery; `sudo timedatectl set-ntp true` |
 | There is no terminal to ask you anything on | `ssh -t arduino@ADDRESS '...'`, or log in first and then type the command |

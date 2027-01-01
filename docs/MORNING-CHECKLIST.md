@@ -223,7 +223,7 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
   `q` gives the shell; without it: `ssh -t HOST bash`; off: `sudo deploy terminal-off`; the web page back: `sudo deploy dashboard`.
   The light way, where the Mac draws: `target/release/rtui --ssh arduino@10.42.0.1` (`router = arduino@10.42.0.1` in
   `~/.config/rtui/settings` makes it the usual one). Left:
-  1. On the server's own desktop, as the desktop user, with the router plugged in there (everything it needs is in `~/bin` on
+  1. (Run by the owner over RustDesk on 2027-01-01, with kitty; a look at the monitor itself is left.) On the server's own desktop, as the desktop user, with the router plugged in there (everything it needs is in `~/bin` on
      the router since 2026-12-31 20:07):
      `ssh arduino@10.55.0.2 cat bin/router-screen > ~/router-screen && bash ~/router-screen install`
      It takes the place of the Brave window, which stays closed now. Tux is a real picture only in kitty or Ghostty

@@ -27,3 +27,9 @@ The release itself (22:30-23:00 IST)
   machine: every checksum right, all 22 programs start; `install.sh` says no to a computer that is not a UNO Q, and with `check --any-board` what is
   missing there; nothing was changed. The whole rehearsal above was with the release of the morning; since then only rtui (its effects), one example
   address of apd, and texts are different.
+  v0.1.0 (2736fc1) published at about 23:00 IST by the workflow, every step passed. The command of the README from the internet, in Debian: it
+  says "routinoq v0.1.0: downloading" and comes to the list of checks (`check --any-board`); all 74 files whole.
+  At first it did not get there: one of the four addresses of release-assets.githubusercontent.com (185.199.109.133) cannot be reached from this
+  network, and Debian was given that one each time; over another address it works. In docs/install.md ("If it stops").
+  The rehearsal's seven scenarios were with programs built on the Mac; GitHub's own build got the start of every program (the trial run's)
+  and `check`.
