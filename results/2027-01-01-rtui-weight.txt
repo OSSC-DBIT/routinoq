@@ -1,0 +1,10 @@
+rtui, the weight of a blow (tux.effects = strong): results of 2027-01-01, on the Mac only
+
+  cargo test -p rtui                        132 passed, 3 only by hand; clippy clean on the host
+  All 58 acts, strong (test)                each ends; no hole in the picture; nobody stands still for more than 3 pictures; no picture is
+                                            more than 61 of 255 lighter than the one before; afterwards the street is still again
+  Cost at 150x16 cells, all acts            drawing and packing one picture: Tux 352 us (calm 327), the Berserker 965 us (calm 916);
+                                            bytes 7.1 KB (calm 6.4) and 18.6 KB (calm 17.5), most in one picture 29.7 KB (calm 25.4)
+  Looked at picture by picture, 340 wide    the slam, the cleave, hollow purple, the boss, the giant snowball. The others: tests only
+  In a real terminal window on the Mac (--demo) the owner tried it: "looks good".
+  Not yet: the router, the server's monitor.

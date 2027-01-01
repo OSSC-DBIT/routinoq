@@ -6,6 +6,7 @@ use crate::scene::Thing;
 use crate::scene::paint::Pixels;
 use crate::scene::stage::{Size, Stage, guess};
 use crate::scene::tiles::Shapes;
+use crate::scene::weight::Effects;
 use crate::settings::{ENTRIES, Key, Settings};
 use crate::theme::{Glyphs, ROUTER, BERSERKER, THEMES, Theme};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
@@ -217,7 +218,7 @@ impl App {
             _ => Shapes::Dots,
         };
         s.look.how = [s.best, Pixels::Picture, Pixels::Octants, Pixels::Quadrants][set.get(Key::Drawing)];
-        s.steady(set.is(Key::Effects, "calm"));
+        s.effects([Effects::Strong, Effects::Calm, Effects::Web][set.get(Key::Effects)]);
         s.dress([None, Some(false), Some(true)][set.get(Key::Who)]);
         if before != (s.on, s.off, s.size, s.speech, s.every, s.behind, s.look) {
             s.changed();

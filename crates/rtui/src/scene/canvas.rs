@@ -72,6 +72,18 @@ impl Canvas {
     pub fn moved(&mut self, x: f64, y: f64) {
         self.s.m = [1.0, 0.0, 0.0, 1.0, x, y];
     }
+    /// Everything that is painted already moved by `by`, and what is at a place also up by `lift` (x, y). What comes in from
+    /// outside looks like the edge.
+    pub fn bend(&mut self, by: (i64, i64), lift: impl Fn(usize, usize) -> i64) {
+        let old = self.px.clone();
+        let (w, h) = (self.w as i64, self.h as i64);
+        for (i, p) in self.px.iter_mut().enumerate() {
+            let (x, y) = (i % self.w, i / self.w);
+            let (from, row) = ((x as i64 - by.0).clamp(0, w - 1), (y as i64 - by.1).clamp(0, h - 1));
+            let row = (row + lift(from as usize, row as usize)).clamp(0, h - 1);
+            *p = old[(row * w + from) as usize];
+        }
+    }
     pub fn alpha(&mut self, a: f64) {
         self.s.alpha = a.clamp(0.0, 1.0);
     }

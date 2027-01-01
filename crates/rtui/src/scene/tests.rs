@@ -219,9 +219,9 @@ fn pictures() {
 fn hits_do_not_shake_the_street() {
     /// How much lighter a frame was than the one before, at most; and how many frames had the devices' numbers, under
     /// the ground where nothing walks, somewhere else than they belong.
-    fn worst(act: &Act, steady: bool) -> (f64, usize) {
+    fn worst(act: &Act, how: Effects) -> (f64, usize) {
         let mut s = strip(420);
-        s.steady(steady);
+        s.effects(how);
         s.tick();
         let (from, top) = (s.s.router() as i64 + 40, GROUND as i64 + 2);
         // what is bright there
@@ -249,7 +249,7 @@ fn hits_do_not_shake_the_street() {
     let all = groups();
     let acts: Vec<&Act> = all.iter().flat_map(|g| &g.acts).collect();
     let found = std::thread::scope(|threads| {
-        let work: Vec<_> = acts.chunks(acts.len().div_ceil(6)).map(|part| threads.spawn(move || part.iter().map(|a| (a.title, worst(a, true), worst(a, false))).collect::<Vec<_>>())).collect();
+        let work: Vec<_> = acts.chunks(acts.len().div_ceil(6)).map(|part| threads.spawn(move || part.iter().map(|a| (a.title, worst(a, Effects::Calm), worst(a, Effects::Web))).collect::<Vec<_>>())).collect();
         work.into_iter().flat_map(|w| w.join().unwrap()).collect::<Vec<_>>()
     });
     for (title, calm, _) in &found {
@@ -298,5 +298,58 @@ fn a_chosen_fight_is_the_one_that_is_played() {
             fought |= s.s.fight.borrow().as_ref().is_some_and(|f| f.training == dummies && level.is_none_or(|l| f.lv == l));
         }
         assert!(fought && !s.showing(), "{}: fought {fought}", act.title);
+    }
+}
+
+/// The strong way: whatever hits whom, no frame is a wall of light, no hole in the picture, the blows are felt, every act
+/// still ends, and then the street is as still as before.
+#[test]
+fn a_blow_has_weight_and_then_it_is_over() {
+    let all = groups();
+    let acts: Vec<&Act> = all.iter().flat_map(|g| &g.acts).collect();
+    let moved = std::thread::scope(|threads| {
+        let work: Vec<_> = acts.chunks(acts.len().div_ceil(6)).map(|part| threads.spawn(move || part.iter().filter(|a| {
+            let mut s = strip(420);
+            s.effects(Effects::Strong);
+            s.tick();
+            let (mut before, mut felt, mut stood, mut longest) = (s.canvas.light(), false, 0, 0);
+            whole(&mut s, a, |s| {
+                let now = s.canvas.light();
+                assert!(now - before < 61.0, "{}: {before} to {now}", a.title);
+                before = now;
+                assert!(s.picture().1.iter().all(|p| p[3] == 255), "{}: a hole in the picture", a.title);
+                felt |= !s.s.weight.borrow().still();
+                stood = if s.s.weight.borrow().holds() { stood + 1 } else { 0 };
+                longest = longest.max(stood);
+            });
+            assert!(longest <= 3, "{}: stood for {longest}", a.title);
+            // nothing new comes, and all of it has to be over some time
+            (0..80).for_each(|_| s.s.settle());
+            assert!(s.s.weight.borrow().still(), "{}", a.title);
+            felt
+        }).count())).collect();
+        work.into_iter().map(|w| w.join().unwrap()).sum::<usize>()
+    });
+    assert!((25..acts.len()).contains(&moved), "{moved} of {}", acts.len());
+}
+
+/// For looking at: FILM=DIR ACTS="Thunder,Slam" cargo test --release -p rtui film -- --ignored
+#[test]
+#[ignore = "writes pictures, for people to look at"]
+fn film() {
+    let (Ok(dir), Ok(acts)) = (std::env::var("FILM"), std::env::var("ACTS")) else { return };
+    for act in groups().iter().flat_map(|g| &g.acts).filter(|a| acts.split(',').any(|t| t == a.title)) {
+        for (name, how) in [("calm", Effects::Calm), ("web", Effects::Web), ("strong", Effects::Strong)] {
+            let mut s = strip(340);
+            s.effects(how);
+            let (mut all, mut notes, mut n) = (Vec::new(), String::new(), 0);
+            whole(&mut s, act, |s| {
+                all.extend(s.picture().1.iter().flat_map(|p| [p[0], p[1], p[2]]));
+                notes += &format!("{n} {}\n", s.s.shake.get());
+                n += 1;
+            });
+            std::fs::write(format!("{dir}/{}-{name}.rgb", act.title.replace(' ', "_")), all).unwrap();
+            std::fs::write(format!("{dir}/{}-{name}.txt", act.title.replace(' ', "_")), notes).unwrap();
+        }
     }
 }

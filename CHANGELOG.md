@@ -13,6 +13,9 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
 - The admin page said that the router stays off after "Shut down". It starts again by itself unless the cable is pulled while the infinity
   symbol plays; the page says so now (on the router since 2027-01-01).
 - New suite: routinoq (51 checks); deploy-blocklists has 11.
+- rtui: blows have weight (`tux.effects = strong`, the usual now): whoever hits stands still for a moment, the picture shakes as hard as
+  the blow was, a wave runs along the street and what stands there jumps, ground flies up and falls, dust, and cracks after the heaviest.
+  `calm` is the way it was; `full` is the web page's. Not on the router yet.
 
 ## 2026-12-31, evening (on the router)
 - `rtui`: the dashboard in the terminal, with the whole animated strip of the web page drawn by the program itself (real pixels in

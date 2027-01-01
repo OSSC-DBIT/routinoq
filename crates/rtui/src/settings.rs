@@ -82,7 +82,7 @@ pub static ENTRIES: [Entry; 25] = [
     entry(Key::Size, "Tux", "tux.size", "Size", &["small", "medium", "large"], 1, "how much of the window he gets; on his page also + and -"),
     entry(Key::Who, "Tux", "tux.who", "Who", &["auto", "tux", "berserker"], 0, "auto: the Berserker while Berserk mode is on"),
     entry(Key::Shapes, "Tux", "tux.shapes", "Shapes", &["auto", "finest", "smooth", "pixels"], 0, "auto: finest, or smooth when the router itself draws"),
-    entry(Key::Effects, "Tux", "tux.effects", "Effects", &["calm", "full"], 0, "full: hits shake the picture and flash, as on the web"),
+    entry(Key::Effects, "Tux", "tux.effects", "Effects", &["strong", "calm", "full"], 0, "strong: you feel every blow; full: as on the web page"),
     entry(Key::Speech, "Tux", "tux.speech", "Speech", &["on", "off"], 0, "what he says"),
     entry(Key::Pictures, "Tux", "tux.pictures", "Pictures", &["12 a second", "6 a second", "4 a second"], 0, "fewer cost less; he is as fast as before"),
     entry(Key::Behind, "Tux", "tux.background", "In the back", &["half as many", "as many", "none"], 0, "pictures while another window has the keys"),

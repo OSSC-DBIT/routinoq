@@ -5,6 +5,7 @@
 use super::art::{BG, LABEL, LINE, P, Pose, TOWN, c, known, pic, sign, tux, wide};
 use super::canvas::{Canvas, Rgba, hex, round};
 use super::knight::{self, Pen, REST, Show, Stance};
+use super::weight::{Effects, Weight};
 use crate::sample::{NetState, View};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -304,9 +305,10 @@ pub struct World {
     pub dark: Cell<f64>,
     pub bright: Cell<f64>,
     pub shake: Cell<i32>,
-    /// The picture never shakes, and flashes only faintly. The web page has it the other way.
-    pub steady: Cell<bool>,
-    /// How light the last picture was, for the steady way.
+    /// What a blow does to the picture, and all that the strong way has of it.
+    pub effects: Cell<Effects>,
+    pub weight: RefCell<Weight>,
+    /// How light the last picture was: only on the web page it may be white at once.
     light: Cell<Option<f64>>,
     pub rift: Cell<Option<Rift>>,
     pub flat: Cell<bool>,
@@ -397,7 +399,8 @@ impl World {
             dark: Cell::new(0.0),
             bright: Cell::new(0.0),
             shake: Cell::new(0),
-            steady: Cell::new(false),
+            effects: Cell::new(Effects::Web),
+            weight: RefCell::default(),
             light: Cell::new(None),
             rift: Cell::new(None),
             flat: Cell::new(false),
@@ -602,9 +605,12 @@ impl World {
     }
     /// A sign in its own colour.
     pub fn fly_in(&self, what: impl Into<Cow<'static, str>>, x: f64, y: f64, (dx, dy): (f64, f64), life: i32, colour: Rgba) {
+        let what = what.into();
+        // what falls has to have the time to come down
+        let life = if self.effects.get() == Effects::Strong && metal(&what) { life * 2 } else { life };
         let mut bits = self.bits.borrow_mut();
         if bits.len() < 110 {
-            bits.push(Bit { what: what.into(), x, y, dx, dy, life, colour });
+            bits.push(Bit { what, x, y, dx, dy, life, colour });
         }
     }
     pub fn burst(&self, what: &'static str, x: f64, n: i32, wide: f64, high: f64, life: i32) {
@@ -708,11 +714,16 @@ impl World {
         self.stark.set((self.stark.get() - 1).max(0));
         self.gloom.set(if self.big() || self.doom.get() { (self.gloom.get() + 0.04).min(1.0) } else { (self.gloom.get() - 0.05).max(0.0) });
         self.bright.set((self.bright.get() - 0.14).max(0.0));
+        self.settle();
+        let heavy = self.effects.get() == Effects::Strong;
         self.bits.borrow_mut().retain_mut(|q| {
             q.x += q.dx;
             q.y += q.dy;
             if !matches!(&*q.what, "Z" | "note" | "heart") && known(&q.what).is_some() {
-                q.dy += 0.08;
+                q.dy += if heavy && metal(&q.what) { 0.26 } else { 0.08 };
+            }
+            if heavy && metal(&q.what) && q.y >= GROUND && q.dy > 0.0 {
+                (q.y, q.dx, q.dy) = (GROUND, q.dx * 0.5, q.dy * -0.35);
             }
             q.life -= 1;
             q.life >= 0
@@ -891,16 +902,16 @@ impl World {
 
     /// The world cut in two along a line, with nothing in between. Tux comes later and stays whole.
     fn tear(&self, g: &mut Canvas, cut: Rift) {
-        let (w, t) = (self.w.get(), self.frame.get());
+        let (w, t, calm) = (self.w.get(), self.frame.get(), self.effects.get() == Effects::Calm);
         let mut half = Canvas::new(w as usize, H as usize);
         half.copy(g);
         g.save();
         g.moved(0.0, 0.0);
         for col in 0..w as i64 {
             // the calm way: a narrow cut, and nothing is pushed aside
-            let (x, d) = (col as f64, if self.steady.get() { cut.d.min(2.0) } else { cut.d });
+            let (x, d) = (col as f64, if calm { cut.d.min(2.0) } else { cut.d });
             let y = round(cut.y + (x - cut.x) * cut.m).clamp(1.0, H - 1.0);
-            if d > 0.0 && self.steady.get() {
+            if d > 0.0 && calm {
                 g.fill(hex(0x05030a), x, y - d, 1.0, 2.0 * d);
                 g.fill(c('M'), x, y - d, 1.0, 1.0);
                 g.fill(c('M'), x, y + d - 1.0, 1.0, 1.0);
@@ -930,6 +941,7 @@ impl World {
     pub fn draw(&self, g: &mut Canvas) {
         self.backdrop();
         let (w, t, r, lost) = (self.w.get(), self.frame.get(), self.router(), self.lost.get());
+        let web = self.effects.get() == Effects::Web;
         let bar = |g: &mut Canvas, colour: char, x: f64, y: f64, w: f64, h: f64| g.fill(c(colour), x, y, w, h);
         {
             let back = self.back.borrow();
@@ -946,7 +958,7 @@ impl World {
         if let Some(sky) = self.sky.get() {
             sky(self, g);
         }
-        if self.shake.get() > 0 && !self.steady.get() {
+        if self.shake.get() > 0 && web {
             g.moved(if t % 2 == 1 { 1.0 } else { -1.0 }, if self.shake.get() > 6 && t % 4 < 2 { 1.0 } else { 0.0 });
         }
 
@@ -1134,7 +1146,7 @@ impl World {
         if self.stark.get() > 0 {
             // one blow, black on white
             let (mut black, mut rays) = (hex(0x14060a), hex(0x14060a));
-            if self.steady.get() {
+            if !web {
                 // white on black, with what is there still to be seen
                 g.fill([black[0], black[1], black[2], 215], 0.0, 0.0, w, GROUND);
                 (black, rays) = (hex(0xf3e9df), hex(0x5c1a22));
@@ -1147,7 +1159,7 @@ impl World {
                 line(g, (x + cos * from, GROUND - 20.0 + q * 52.0), (x + cos * 260.0, GROUND - 20.0 + q * 260.0), rays);
             }
             g.fill(BG, 0.0, GROUND, w, H);
-            if let Some(f) = fight.as_deref().filter(|f| f.own.get().is_none() && !self.steady.get()) {
+            if let Some(f) = fight.as_deref().filter(|f| f.own.get().is_none() && web) {
                 for b in f.pack.iter().filter(|b| !b.dead.get()) {
                     g.image(pic("shade"), round(b.x.get()) - 5.0, GROUND - 8.0);
                 }
@@ -1166,13 +1178,21 @@ impl World {
             bar(g, 'Y', 6.0, 14.0, round(31.0 * part), 2.0);
         }
         if self.bright.get() > 0.0 {
-            let much = if self.steady.get() { 0.2 } else { 1.0 };
+            let much = match self.effects.get() {
+                Effects::Calm => 0.2,
+                // white on black is light enough
+                Effects::Strong if self.stark.get() > 0 => 0.12,
+                Effects::Strong => 0.5,
+                Effects::Web => 1.0,
+            };
             g.fill([255, 250, 225, (self.bright.get() * much * 255.0).round().min(255.0) as u8], 0.0, 0.0, w, H);
         }
         g.moved(0.0, 0.0);
-        if self.steady.get() {
+        self.jolt(g);
+        self.draw_debris(g);
+        if !web {
             // a sudden light comes up over some frames, as if the eyes had to get used to it
-            let (now, most) = (g.light(), self.light.get().map_or(255.0, |l| l + 18.0));
+            let (now, most) = (g.light(), self.light.get().map_or(255.0, |l| l + if self.effects.get() == Effects::Strong { 60.0 } else { 18.0 }));
             if now > most {
                 g.dim(most / now);
             }
@@ -1231,6 +1251,10 @@ impl World {
 }
 
 /// Packets a frame for a speed: a few at 100 kbit/s, a stream at 100 Mbit/s.
+/// Falls like what it is made of.
+fn metal(what: &str) -> bool {
+    matches!(what, "ember" | "spark" | "gore" | "chip" | "plate")
+}
 fn density(bps: f64) -> f64 {
     if bps > 1e4 { (0.04 + (1.0 + bps / 1e5).log10() * 0.16).min(0.5) } else { 0.0 }
 }

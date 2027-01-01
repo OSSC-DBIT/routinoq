@@ -7,6 +7,7 @@ use super::camera::Camera;
 use super::kitty::Place;
 use super::paint::{self, Depth, Pixels};
 use super::tiles::{How, Shapes, Tiles};
+use super::weight::Effects;
 use super::{FRAME, HEIGHT, Strip, Thing, WIDTH};
 use crate::fmt;
 use crate::sample::{NetState, View};
@@ -282,9 +283,9 @@ impl Stage {
         self.with(|s| s.dress(dark));
     }
 
-    /// Whether hits shake the picture and flash.
-    pub fn steady(&mut self, on: bool) {
-        self.with(|s| s.steady(on));
+    /// What a blow does to the picture.
+    pub fn effects(&mut self, how: Effects) {
+        self.with(|s| s.effects(how));
     }
 
     /// The terminal was cleared: whatever it showed is gone.
@@ -736,7 +737,8 @@ mod tests {
         let at = Rect::new(0, 0, 150, 16);
         s.put(Some(at));
         let (mut buf, n) = (Buffer::empty(at), s.list().count());
-        for (name, acts) in [("Tux", 0..n - 24), ("the Berserker", n - 24..n)] {
+        for (how, name, acts) in [Effects::Calm, Effects::Strong].into_iter().flat_map(|e| [(e, "Tux", 0..n - 24), (e, "the Berserker", n - 24..n)]) {
+            s.effects(how);
             let (mut frames, mut took, mut bytes, mut most) = (0u32, [Duration::ZERO; 3], 0, 0);
             for i in acts {
                 s.play(i);
@@ -756,7 +758,7 @@ mod tests {
                 }
             }
             let [draw, picture, cells] = took.map(|t| t / frames);
-            println!("{name}: {frames} frames; drawing {draw:?}, a picture {picture:?} and {} bytes (most {most}), characters {cells:?}", bytes / frames as usize);
+            println!("{how:?}, {name}: {frames} frames; drawing {draw:?}, a picture {picture:?} and {} bytes (most {most}), characters {cells:?}", bytes / frames as usize);
         }
     }
 }

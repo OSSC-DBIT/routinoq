@@ -16,6 +16,7 @@ mod octants;
 pub mod paint;
 pub mod stage;
 pub mod smooth;
+pub mod weight;
 pub mod tiles;
 mod tux;
 mod world;
@@ -29,6 +30,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Waker};
 use std::time::Duration;
+use weight::Effects;
 use world::{Bug, Dns, GROUND, Live, News, SERVER, World};
 
 /// The strip's height in its own pixels, and the time of one frame.
@@ -135,6 +137,7 @@ impl Strip {
         }
         self.canvas = Canvas::new(wide, HEIGHT);
         self.s.w.set(wide as f64);
+        self.s.weight.take();
         let (a, b) = self.s.stage();
         self.s.x.set(self.s.x.get().max(a).min(b));
         self.end();
@@ -144,9 +147,11 @@ impl Strip {
         }
     }
 
-    /// Whether the picture stands still, whatever hits whom.
-    pub fn steady(&mut self, on: bool) {
-        self.s.steady.set(on);
+    /// What a blow does to the picture.
+    pub fn effects(&mut self, how: Effects) {
+        if self.s.effects.replace(how) != how {
+            self.s.weight.take();
+        }
     }
 
     /// The hour of the day where the router is.
@@ -162,11 +167,14 @@ impl Strip {
 
     /// The next frame, which nobody sees.
     pub fn skip(&mut self) {
-        if !self.s.lost.get() {
+        if !self.s.lost.get() && !self.s.held() {
             self.direct();
+            // some things land in `step`
+            let before = self.s.before();
             self.s.step();
             let mut on = self.on.take().unwrap_or_else(|| self.next());
             let over = on.act.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
+            self.s.felt(&before);
             self.on = Some(if over { self.next() } else { on });
         }
     }
