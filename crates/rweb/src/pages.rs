@@ -1201,12 +1201,12 @@ pub fn system(s: &Snapshot, csrf: &str, err: Option<&str>) -> String {
         "Shut down",
         &card(&format!(
             "{}{}",
-            row(Some("power"), "Shut the router down", Some("Stops it safely before you unplug it. It does not come back by itself: the board stays powered from USB, so unplug the USB-C cable and plug it back in to start it."), None),
+            row(Some("power"), "Shut the router down", Some("Stops it safely, so that you can unplug it. Be at the router: pull its USB-C cable while the infinity symbol plays on its lights, otherwise it starts again by itself."), None),
             ui::actions(&ui::sheet_link("poweroff", "Shut down", Btn::Destructive, Some("power"), false))
         )),
         None,
     ));
-    out.push_str(&ui::sheet("poweroff", "Shut the router down?", "Wi-Fi, the internet and this page stay off until someone unplugs the router's USB-C cable and plugs it back in. You cannot start it again from here.", &off));
+    out.push_str(&ui::sheet("poweroff", "Shut the router down?", "Wi-Fi, the internet and this page stop. Pull the router's USB-C cable while the infinity symbol plays on its lights, otherwise it starts again by itself. Plug it in again to start it.", &off));
     out
 }
 

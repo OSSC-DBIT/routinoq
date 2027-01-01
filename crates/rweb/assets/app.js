@@ -201,7 +201,7 @@
         if (r.ok && r.redirected && !stay && to.pathname !== location.pathname) { location.assign(to.href); return; }
         if (r.ok && id) {
           closeSheet();
-          follow(id, f, btn, url.pathname === "/system/poweroff" ? "Shutting down. To start it again, unplug the router's cable and plug it back in." : "");
+          follow(id, f, btn, url.pathname === "/system/poweroff" ? "Shutting down. Pull the router's cable while the infinity symbol plays, otherwise it starts again by itself." : "");
           return;
         }
         var doc = new DOMParser().parseFromString(t, "text/html"), why = doc.querySelector("#main .note.n-err p"), told = doc.querySelector("#main .toast p");

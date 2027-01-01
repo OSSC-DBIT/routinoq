@@ -647,7 +647,7 @@ pub fn handle(cfg: &Config, sys: &mut dyn Sys, env: &Envelope, now: u64) -> Outc
         }),
         Request::PowerOff { boot_id } => same_boot(sys, boot_id.as_deref()).map(|()| {
             power_after = Some(Power::PowerOff);
-            "shutting down now: unplug the router's USB-C cable and plug it back in to start it again".into()
+            "shutting down now: unplug the router's USB-C cable while the infinity symbol plays, otherwise it starts again by itself".into()
         }),
         Request::FirewallConfirm => match sys.run(&cfg.commands.rfw, &["confirm"]) {
             (true, out) => {

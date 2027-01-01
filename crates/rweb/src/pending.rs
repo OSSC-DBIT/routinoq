@@ -164,7 +164,7 @@ pub enum Request {
         boot_id: Option<String>,
     },
     /// Shut the router down (`systemctl poweroff`). The UNO Q stays powered from USB: it starts
-    /// again only when its cable is unplugged and plugged back in.
+    /// again by itself unless its cable is pulled while the infinity symbol plays.
     PowerOff {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         boot_id: Option<String>,

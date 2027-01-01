@@ -50,3 +50,5 @@ Found on the way: the blocklists of Berserk mode (HaGeZi) answer 404 on GitHub s
    there. `deploy` now takes them from the author's own mirror on GitLab when GitHub does not have them, and does not ask five times for
    what is not there (deploy-blocklists-test.sh: 11 PASS). The router keeps the lists it has; it needs this `deploy` for new ones.
    `deploy tools` no longer fails when there is no finished boot to report.
+   2027-01-01 07:50: the repository is back on GitHub, with the same pro.plus list as the mirror (285412 domains). `deploy` installed on the
+   club's router and `deploy blocklists` run: seven lists, no failed unit, doubleclick.net blocked, github.com answers.

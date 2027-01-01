@@ -365,8 +365,9 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
      15-min uptime guard. Calendar timers are not held until the first sync. That was a choice: a
      `time-sync.target` unit was not tried. With the epoch file current, a boot starts at most 5 min plus the
      time the router was off behind.
-   - **Shut down from the admin page** (System). The UNO Q stays powered from USB after a poweroff (the
-     MCU only replays its animation), so the page says to replug the cable. Real poweroff over SSH on
+   - **Shut down from the admin page** (System). The UNO Q stays powered from USB after a poweroff, and
+     **it starts again by itself unless the cable is pulled while the infinity symbol plays** on the matrix (the maintainers' experience;
+     seen again 2026-12-31: poweroff over SSH at 22:03, running again within seconds). The page said the opposite until 2027-01-01. Earlier real poweroff over SSH on
      2026-12-28 at 11:53:22 IST: a clean shutdown, and the journal has no boot between it and the replug about 6 h
      later, so the watchdog did not bring it back (unless the cable was pulled within the first 30 s). After the
      replug the clock started 2.5 min behind the shutdown and was right within a minute; no failed unit.
@@ -384,7 +385,8 @@ aarch64-unknown-linux-gnu --target-dir target/clippy-a64`.
    `system/routinoq`: look, ask, switch on trial, `keep`. Written and pushed, **not released** (the owner's choice for now) and not on the
    club's router. **Left, in this order:** the rest of the rehearsal in the virtual machine (nobody keeps it, power cut, failing step,
    Ethernet adapter, clash of addresses, update, desktop and back, `modules`), then a tag `v0.1.0`, then somebody with a board fresh from the shop.
-   The router needs the new `deploy` for Berserk mode's lists (gone from GitHub; mirror): `deploy` first, then `sudo deploy blocklists`.
+   The `deploy` of this version (Berserk mode's lists also from the author's mirror) is on the router since 2027-01-01 07:55 IST, and the
+   lists are new; ads are blocked and other names answer.
 
 0h. **Router or desktop** (2026-12-30, results/2026-12-30-desktop-mode.txt): the board is to be lent out for a few days as a normal
    Arduino desktop: router off, its settings and secrets stay on it (the owner's choice), App Lab on. `sudo switch-mode desktop`,

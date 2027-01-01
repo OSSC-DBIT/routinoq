@@ -8,8 +8,10 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
   after a failed step or a power cut the board starts its stock system again. On a router it only brings newer programs. docs/install.md
 - `routinoq` on the board: `check`, `install`, `keep`, `status`, `update`, `undo`, and `modules` (builds the 5 GHz and SQM kernel parts there).
 - A tag `v*` makes a release (programs, checksums and the `install.sh` that belongs to them) on GitHub.
-- `deploy blocklists`: Berserk mode's lists come from the author's GitLab mirror when GitHub does not have them (gone there at the end
-  of December); what answers 404 is asked for once. `deploy tools` does not fail any more while a boot is not finished.
+- `deploy blocklists`: Berserk mode's lists come from the author's GitLab mirror when GitHub does not have them (it answered 404 there
+  on 2026-12-31 and was back the next morning; on the router since 2027-01-01); what answers 404 is asked for once. `deploy tools` does not fail any more while a boot is not finished.
+- The admin page said that the router stays off after "Shut down". It starts again by itself unless the cable is pulled while the infinity
+  symbol plays; the page says so now (needs a new `rweb` on the router).
 - New suite: routinoq (50 checks); deploy-blocklists has 11.
 
 ## 2026-12-31, evening (on the router)

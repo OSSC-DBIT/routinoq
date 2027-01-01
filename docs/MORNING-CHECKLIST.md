@@ -239,9 +239,9 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
      `sudo deploy web`, `sudo deploy dashboard`.
   3. Security > Berserk mode: start, Confirm; a phone keeps its internet with Private DNS off, loses it with a provider set;
      Tux wears the armour; Stop, Confirm.
-  4. New lists: HaGeZi's repository is gone from GitHub (seen 2026-12-31), so the weekly job (next: Monday 2027-01-04) keeps the old strict
-     lists until the router has the `deploy` that knows the author's mirror: copy `system/deploy` to `~/bin/stage/`, then
-     `sudo install -m 0755 ~/bin/stage/deploy /usr/local/sbin/deploy && sync`, then `sudo deploy blocklists`.
+  4. New lists: **done 2027-01-01 07:55 IST**. The `deploy` that also knows the author's GitLab mirror is installed (the one before:
+     `/usr/local/sbin/deploy.prev`) and `sudo deploy blocklists` brought all seven lists. HaGeZi's repository, which answered 404 on GitHub
+     on 2026-12-31, was there again that morning, with the same list as the mirror.
 - **One-command installer** (`install.sh`, docs/install.md; results/2026-12-31-installer.txt): written, **not released**, not on the router. Left:
   1. The rest of the rehearsal in a virtual machine (list in the results file).
   2. The release: `git tag v0.1.0 && git push origin v0.1.0`; GitHub tests, builds and publishes it (that workflow has not run yet;
