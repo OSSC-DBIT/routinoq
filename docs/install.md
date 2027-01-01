@@ -100,10 +100,11 @@ What the installer leaves to you, because it needs something of yours or changes
 
 There is no release yet: until the first one is out, the command answers 404.
 
-- **On Arduino's own system image** (20261109-806) in a virtual machine with simulated Wi-Fi and a simulated USB cable to a Linux
-  computer: the questions, the switch, a phone and a guest online, `keep`, and a restart.
-- **Only with stand-ins for the router's programs**: nobody runs `keep`, a power cut at every step, a step that fails, an update.
-- **Not at all**: a real board fresh from the shop, back to the desktop after this set-up (`undo`), a USB
-  Ethernet adapter, a Mac or Windows on the other end, the VPN together with the rest, `routinoq modules` as a whole.
+- **On Arduino's own system image** (20261109-806) in a virtual machine, with simulated Wi-Fi and a simulated USB cable: the whole way to a
+  router and a restart, with a Linux computer and with a USB Ethernet adapter, with guests and the VPN; a trial nobody keeps, a power cut in
+  the switch, in the trial and in `keep`, a step that fails, a cable without internet; an update, back to the desktop and to the router again.
+- **Only with stand-ins for the router's programs**: a power cut at every single step.
+- **Not at all**: a real board fresh from the shop, a real adapter, a Mac or Windows on the other end, the building itself in
+  `routinoq modules` (its downloads and steps were tried; the two scripts that build are the ones used on the club's board).
 
-Details: `results/2026-12-31-installer.txt`. If you are the first to try one of these, please tell us how it went.
+Details: `results/2027-01-01-installer-rehearsal.txt`. If you are the first to try one of these, please tell us how it went.

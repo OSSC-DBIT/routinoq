@@ -1,0 +1,66 @@
+#!/bin/bash
+# lab (root, in the Debian VM): a practice UNO Q (Arduino's own system, as a container) and the world around it
+#   new          a stock board again (everything it wrote is thrown away)
+#   on | cut     power; cut = the plug is pulled
+#   cable uno|adapter|none    what gives the internet: a computer on the USB port, a USB Ethernet adapter, nothing
+#   in | world | phone        run the script on stdin there
+Q=$(cd "$(dirname "$0")" && pwd); cd "$Q"; export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+HM=02:55:4e:4f:51:01 DM=02:55:4e:4f:51:02; G=/sys/kernel/config/usb_gadget/lab
+pid() { machinectl show board -p Leader --value 2>/dev/null; }
+ungadget() { [ -d $G ] || return 0; echo "" > $G/UDC 2>/dev/null; sleep .3; rm -f $G/configs/c.1/ncm.0; rmdir $G/configs/c.1 $G/functions/ncm.0 $G/strings/0x409 $G; }
+cable() {
+  kill "$(cat /run/lab-usb.pid 2>/dev/null)" 2>/dev/null; ungadget   # (its network card lives as long as it does, wherever it went)
+  echo "$1" > /run/lab-cable; [ "$1" != none ] || return 0
+  { modprobe dummy_hcd; modprobe libcomposite; mkdir -p $G; echo 0x2341 > $G/idVendor; echo 0x0078 > $G/idProduct; mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/ncm.0
+    echo lab > $G/strings/0x409/serialnumber; echo $DM > $G/functions/ncm.0/dev_addr; echo $HM > $G/functions/ncm.0/host_addr; echo 'usb%d' > $G/functions/ncm.0/ifname; ln -s $G/functions/ncm.0 $G/configs/c.1/; }
+  ls /sys/class/udc | grep dummy | head -1 > $G/UDC; sleep 1.2
+  local g h; g=$(cat $G/functions/ncm.0/ifname); h=$(grep -il $HM /sys/class/net/*/address | cut -d/ -f5 | head -1); [ -n "$h" ] || { echo "no usb card"; return 1; }
+  # usb0 is what the board has when a computer is on its port; an adapter is a USB device of the board: the other end of the same cable
+  if [ "$1" = uno ]; then b=$g; bn=usb0; c=$h; else b=$h; bn=enx0255e4f45101; c=$g; fi
+  ip link set "$c" netns world name pc0; if [ "$b" = $bn ]; then ip link set $b netns "$(pid)"; else ip link set "$b" netns "$(pid)" name $bn; fi
+  net=$(cat /run/lab-net 2>/dev/null || echo 10.55.0); ip netns exec world ip addr add $net.1/24 dev pc0; ip netns exec world ip link set pc0 up
+  ip netns exec world dnsmasq --conf-file=/dev/null --pid-file=/run/lab-usb.pid --interface=pc0 --bind-interfaces --except-interface=lo --dhcp-range=$net.2,$net.9,1h --server=1.1.1.1 --no-resolv --dhcp-leasefile=/run/lab-usb.leases
+}
+world() {
+  mkdir -p /run/NetworkManager/conf.d; printf '[keyfile]\nunmanaged-devices=interface-name:wlan*;interface-name:enx*;interface-name:labg*;interface-name:vw*;interface-name:usb*\n' > /run/NetworkManager/conf.d/99-lab.conf; nmcli general reload conf
+  ip netns add world; ip netns add phone; ip link add vw0 type veth peer name up0 netns world; ip addr add 172.31.9.1/30 dev vw0; ip link set vw0 up
+  ip -n world addr add 172.31.9.2/30 dev up0; for i in lo up0; do ip -n world link set $i up; done; ip -n phone link set lo up; ip -n world route add default via 172.31.9.1
+  sysctl -qw net.ipv4.ip_forward=1; ip netns exec world sysctl -qw net.ipv4.ip_forward=1
+  printf 'table ip lab {\nchain post {\ntype nat hook postrouting priority 100;\nip saddr 172.31.9.0/30 masquerade\n}\n}\n' | nft -f -
+  printf 'table ip w {\nchain post {\ntype nat hook postrouting priority 100;\noifname "up0" masquerade\n}\n}\n' | ip netns exec world nft -f -
+  printf 'interface=wlan1\nssid=Home WiFi\nhw_mode=g\nchannel=6\nwpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=home-wifi-pass\n' > /run/lab-home.conf
+  mkdir -p /srv/lab; (cd /srv/lab; ip netns exec world setsid python3 -m http.server 8000 > /dev/null 2>&1 < /dev/null &)
+}
+radios() { # three new ones each time the board gets power
+  kill $(cat /run/lab-hostapd.pid /run/lab-home.pid 2>/dev/null) 2>/dev/null; pkill -f 'wpa_supplicant.*wlan2'; sleep .3; modprobe -r mac80211_hwsim; modprobe mac80211_hwsim radios=3; sleep .7; rfkill unblock all 2>/dev/null
+  iw phy "phy$(cat /sys/class/net/wlan1/phy80211/index)" set netns name world; iw phy "phy$(cat /sys/class/net/wlan2/phy80211/index)" set netns name phone
+  ip -n world addr add 192.168.50.1/24 dev wlan1; ip netns exec world hostapd -B -P /run/lab-hostapd.pid /run/lab-home.conf > /dev/null
+  ip netns exec world dnsmasq --conf-file=/dev/null --pid-file=/run/lab-home.pid --interface=wlan1 --bind-interfaces --except-interface=lo --dhcp-range=192.168.50.10,192.168.50.50,1h --server=1.1.1.1 --no-resolv --dhcp-leasefile=/run/lab-home.leases
+}
+on() {
+  ip netns list | grep -q world || world
+  mountpoint -q low || mount -o ro,noload,loop img/disk-sdcard.img2 low; mountpoint -q lowhome || mount -o ro,noload,loop img/disk-sdcard.img3 lowhome
+  mountpoint -q root || mount -t overlay overlay -o lowerdir=low,upperdir=up/r,workdir=up/rw root
+  mountpoint -q root/home/arduino || mount -t overlay overlay -o lowerdir=lowhome,upperdir=up/h,workdir=up/hw root/home/arduino
+  [ -d docker ] || cp -a low/var/lib/docker docker
+  for i in iptable_filter iptable_nat ip6table_filter ip6table_nat xt_MASQUERADE xt_conntrack xt_addrtype xt_mark br_netfilter bridge nf_tables tun; do modprobe $i; done
+  radios
+  # the board's own network, with its radio in it before its system starts
+  ip netns del board 2>/dev/null; ip netns add board; ip netns exec board sysctl -qw net.ipv4.ip_forward=0; iw phy "phy$(cat /sys/class/net/wlan0/phy80211/index)" set netns name board
+  SYSTEMD_NSPAWN_API_VFS_WRITABLE=yes systemd-run -q --unit=lab-board --collect -p DeviceAllow='/dev/net/tun rwm' -p DeviceAllow='/dev/rfkill rwm' -p Delegate=yes -E SYSTEMD_NSPAWN_API_VFS_WRITABLE=yes \
+    ip netns exec board sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup; exec "$@"' x systemd-nspawn -q --keep-unit --boot --machine=board --directory=$Q/root --capability=all --bind=$Q/docker:/var/lib/docker --bind=/dev/net/tun --bind=/dev/rfkill --resolv-conf=off --timezone=off --link-journal=no --register=yes --kill-signal=SIGRTMIN+3 --console=read-only --system-call-filter='@keyring bpf'
+  for i in $(seq 50); do [ -n "$(pid)" ] && break; sleep .1; done
+  cable "$(cat /run/lab-cable 2>/dev/null || echo none)"
+  # (systemd in a container takes up devices only at a reload; on a board the announcement comes by itself)
+  for i in $(seq 40); do nsenter -t "$(pid)" -a systemctl is-active -q systemd-udev-trigger 2>/dev/null && break; sleep .2; done; sleep 1; nsenter -t "$(pid)" -a systemctl daemon-reload
+  for i in $(seq 90); do case "$(nsenter -t "$(pid)" -a systemctl is-system-running 2>/dev/null)" in running|degraded) break;; esac; sleep .5; done
+}
+cut_() { local c=/sys/fs/cgroup/system.slice/lab-board.service s; [ ! -d $c ] || echo 1 > $c/cgroup.kill; for i in $(seq 100); do s=$(systemctl show lab-board -p ActiveState --value); [ "$s" = inactive ] || [ "$s" = failed ] && [ ! -d $c ] && { systemctl reset-failed lab-board 2>/dev/null; umount /run/systemd/nspawn/unix-export/board 2>/dev/null; rmdir /run/systemd/nspawn/unix-export/board 2>/dev/null; return 0; }; sleep .1; done; echo "the board did not go off: $s"; exit 1; }
+off() { cut_; for m in root/home/arduino root; do for i in $(seq 20); do mountpoint -q $m || break; umount $m 2>/dev/null || sleep .2; done; if mountpoint -q $m; then echo "$m is still in use"; exit 1; fi; done; }
+case "$1" in
+  new) off; rm -rf up; mkdir -p up/{r,rw,h,hw} root; mkdir -p up/r/etc; echo > up/r/etc/fstab; rm -f /run/lab-net; echo none > /run/lab-cable;;
+  on) on;; cut) cut_;; off) off;; cable) cable "$2";;
+  in) export PATH=/usr/local/sbin:/usr/local/bin:$PATH; exec nsenter -t "$(pid)" -a bash -s;;
+  world) exec ip netns exec world bash -s;; phone) exec ip netns exec phone bash -s;;
+  end) off; kill $(cat /run/lab-hostapd.pid /run/lab-home.pid /run/lab-usb.pid 2>/dev/null); pkill -f 'http.server 8000'; ungadget; ip netns del world; ip netns del phone; ip link del vw0; nft delete table ip lab; modprobe -r mac80211_hwsim dummy_hcd; umount low lowhome; rm -f /run/NetworkManager/conf.d/99-lab.conf; nmcli general reload conf;;
+esac

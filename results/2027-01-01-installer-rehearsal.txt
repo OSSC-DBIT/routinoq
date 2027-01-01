@@ -1,0 +1,23 @@
+The installer on Arduino's own system: the whole rehearsal, 2027-01-01 08:44-10:30 IST
+=====================================================================================
+
+How: system/tests/rehearsal (README there). Arduino's image 20261109-806 as a container in one Debian 13 virtual machine (1.5 GB, 2 processors,
+kernel 6.12.123), release try9 of this state. The Mac stayed at 39-57 C.
+
+  s1  "later"; a trial nobody keeps                                                        11 ok
+  s2  the power goes in the switch, and in the trial                                        9 ok
+  s3  clash of addresses; the access point cannot start; no internet behind the cable      10 ok
+  s4  ssh off before, VPN, board's own screen, `keep` closed half way, restart, guest      23 ok
+  s5  the same release, a newer one (4 programs), `undo`, desktop, the router again        20 ok, 1 failed: lightdm, which has no display there
+                                                                                            (it fails on the untouched system too)
+  s6  a USB Ethernet adapter, `keep`, a restart                                              8 ok
+  s7  the power goes in `keep`, which then goes on; `routinoq modules` without compiling    14 ok
+  After every way back: services, start-up, firewall, resolv.conf and files compared with before, the same.
+  system/tests/routinoq-test.sh in the same virtual machine: 51 PASS, 0 FAIL, 16 s (77 s on the board).
+
+Found and corrected:
+  - Docker's rule "forward nothing" did not come back after a trial that was not kept: Docker sets it only when it is the one that switches
+    forwarding on. Until the next restart the board would have forwarded what it blocks otherwise. Now written down and put back.
+  - A cable with an address but no internet: what to look at was said after several minutes; now after about 40 seconds.
+
+Not shown: a real board fresh from the shop, a real adapter, a Mac or Windows on the other end, compiling in `routinoq modules`.

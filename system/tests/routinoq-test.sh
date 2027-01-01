@@ -2,7 +2,8 @@
 # routinoq-test: the set-up (install.sh, system/routinoq) without root, without internet and without changing anything: its real
 # scripts with stand-ins for the programs of the board, in throwaway namespaces. The power is cut at every single step.
 #                                    bash routinoq-test.sh [DIR]     DIR: install.sh, routinoq, deploy, switch-mode, *.example ...
-# Not shown here: that the router's own programs work together (that was rehearsed on Arduino's system in a virtual machine).
+# Needs wlan0 and usb0 to be there, as on a board; on another Linux: modprobe mac80211_hwsim radios=1; ip link add usb0 type dummy
+# Not shown here: that the router's own programs work together (system/tests/rehearsal does that on Arduino's system).
 set -uo pipefail
 export PATH="/usr/sbin:/sbin:$PATH"
 D=$(cd "${1:-$HOME/bin/stage}" && pwd) || exit 99
@@ -84,7 +85,9 @@ printf '#!/bin/bash\nif [ "$1" = -S ]; then echo "$2 $(cat $T/pw) 2026-01-01"; f
 printf '#!/bin/bash\ncat "$T/ports" 2>/dev/null\nexit 0\n' > "$T/stubs/ss"
 printf '#!/bin/bash\n[ "$1" = show ] && echo Asia/Kolkata\nexit 0\n' > "$T/stubs/timedatectl"
 # (sync: a cut is a kill here, so nothing is lost in memory; the real one would keep the flash of the board busy)
-for c in sync nmcli iptables ip6tables udevadm sshd ssh-keygen groupadd; do printf '#!/bin/bash\n. "$T/count"\nexit 0\n' > "$T/stubs/$c"; done
+# iptables: Docker's rule for what is forwarded ($T/forward.NAME); asking is no change
+for c in iptables ip6tables; do printf '#!/bin/bash\nf=$T/forward.${0##*/}\n[ "$1" != -S ] || { echo "-P FORWARD $(/usr/bin/cat "$f")"; exit 0; }\n. "$T/count"\n[ "$1" != -P ] || echo "$3" > "$f"\nexit 0\n' > "$T/stubs/$c"; done
+for c in sync nmcli udevadm sshd ssh-keygen groupadd; do printf '#!/bin/bash\n. "$T/count"\nexit 0\n' > "$T/stubs/$c"; done
 for c in nft wpa_supplicant; do printf '#!/bin/bash\nexit 0\n' > "$T/stubs/$c"; done
 printf '#!/bin/bash\nexec /usr/bin/sleep 0.02\n' > "$T/stubs/sleep"
 printf '#!/bin/bash\n[ "$1" = -a ] && { echo "net.ipv4.ip_forward = 1"; exit 0; }\nexit 0\n' > "$T/stubs/sysctl"
@@ -113,6 +116,7 @@ stock() { # the board as it came: Arduino's services on, online over Wi-Fi, a co
   echo "nameserver 192.168.1.1" > /etc/resolv.conf; echo uno-q > /etc/hostname; : > /var/lib/arduino-unoq-config/bootloader_burned.flag
   for u in "${STOCK[@]}" ssh.service; do : > "$T/units/on/$u"; : > "$T/units/run/$u"; done; echo graphical.target > "$T/units/target"
   echo 10.55.0.2 > "$T/usb0"; echo P > "$T/pw"; printf 'Arduino UnoQ\0' > "$T/model"; echo one > "$T/boot_id"; : > "$T/calls"
+  echo DROP > "$T/forward.iptables"; echo ACCEPT > "$T/forward.ip6tables"
 }
 state() { # what the next start of the board would find
   ( cd "$T/units/on" && ls | grep -v '^routinoq-trial' ); /usr/bin/cat "$T/units/target"; ls -l /etc/resolv.conf | sed 's/.* \(\/etc\)/\1/'; /usr/bin/cat /etc/resolv.conf 2>/dev/null
@@ -174,11 +178,12 @@ if [ "$RQT_PART" = rest ]; then
   grep -qx 'ssid = "Home Router"' /etc/rustino/ap.toml && grep -qx 'country = "IN"' /etc/rustino/ap.toml && pass "  name and country" || fail "  name and country"
 
   # ---- the switch, and back
-  stock; settings; before=$(state); go '' $Q _switch; [ -e $TR/up ] && [ -e "$T/units/run/apd.service" ] && [ ! -e "$T/units/run/NetworkManager.service" ] && pass "the switch: the router runs" || { fail "switch"; tail -20 /var/log/routinoq.log; }
+  stock; settings; before=$(state); go '' $Q _switch; [ -e $TR/up ] && [ -e "$T/units/run/apd.service" ] && [ ! -e "$T/units/run/NetworkManager.service" ] && [ "$(/usr/bin/cat "$T/forward.iptables")" = ACCEPT ] && pass "the switch: the router runs" || { fail "switch"; tail -20 /var/log/routinoq.log; }
   [ "$(cd "$T/units/on" && ls | grep -cE '^(apd|rfw|wand|routerd)')" = 0 ] && pass "  and nothing of it starts at boot yet" || fail "  enabled during the trial"
   grep -q "on-active=15min" "$T/timer" && pass "  a timer is set to take it back" || fail "  timer"
   go '' $Q install; said "on trial right now" && pass "  a second set-up in between is refused" || fail "  second set-up"
   go '' $Q _back "the time is up"; [ "$(state)" = "$before" ] && [ ! -d $TR ] && [ ! -e "$T/units/run/apd.service" ] && [ -e "$T/units/run/docker.service" ] && pass "not kept: everything is as it was" || fail "back"
+  [ "$(/usr/bin/cat "$T"/forward.ip{,6}tables | tr '\n' ' ')" = "DROP ACCEPT " ] && pass "  with Docker's rule for forwarding" || fail "  forwarding: $(/usr/bin/cat "$T"/forward.*)"
   go '' $Q status; said "the time is up" && pass "  and status says why" || fail "  status"
   for b in rfw:"the firewall" apd.service:"the Wi-Fi" routerd.service:"addresses and names" wand:"the internet through"; do
     stock; settings; before=$(state); : > "$T/broken/${b%%:*}"; go '' $Q _switch

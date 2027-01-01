@@ -239,7 +239,7 @@ usb_network() { # the USB-C port gets a network card for the computer on the oth
 under_adb() { local p=$$ n; while [ "$p" -gt 1 ]; do n=$(cat "/proc/$p/comm" 2>/dev/null) || return 1; [ "$n" = adbd ] && return 0; p=$(awk '/^PPid:/ {print $2}' "/proc/$p/status"); done; return 1; }
 
 need_uplink() {
-  local a func t=0
+  local a func t
   if check_uplink; then return 0; fi
   [ "$BAD" = 0 ] || return 1
   cat <<EOF
@@ -277,11 +277,13 @@ EOF
     echo; echo "Plug the hub and the network cable in now (a restart of the board in between is fine: run the same command again)."
   fi
   echo; echo "Waiting for the internet on the cable. Ctrl-C stops the waiting; the same command goes on from here later."
+  t=$SECONDS
   while ! find_uplink; do
     for a in $(cards); do if overlaps "$a"; then echo; check_uplink || true; return 1; fi; done
-    sleep 3; t=$((t + 3)); printf '.'
-    if [ $((t % 60)) = 0 ]; then
-      a=$(cards | tr '\n' ' ')
+    sleep 3; printf '.'
+    # by the clock: with an address and no internet one look takes half a minute
+    if [ $((SECONDS - t)) -ge 40 ]; then
+      t=$SECONDS; a=$(cards | tr '\n' ' ')
       if [ -z "$a" ]; then echo " no network card yet: is it a data cable, and plugged in on both sides?"
       elif [ -z "$(for i in $a; do address "$i"; done)" ]; then echo " $a is there but gets no address: is the sharing switched on over there?"
       else echo " $a has an address but no internet: is the other side online itself?"; fi
@@ -393,6 +395,7 @@ cmd_switch() { # (systemd runs this) every step or none: whatever ends it before
   for u in "${STOCK[@]}"; do if systemctl is-active -q "$u"; then echo "$u"; fi; done > "$TRIAL.new/active"
   if ! systemctl is-active -q ssh.service; then : > "$TRIAL.new/ssh-off"; fi
   if [ -L /etc/resolv.conf ]; then readlink /etc/resolv.conf > "$TRIAL.new/resolv.link"; elif [ -e /etc/resolv.conf ]; then cp -p /etc/resolv.conf "$TRIAL.new/resolv.file"; fi
+  for u in iptables ip6tables; do $u -S FORWARD 2>/dev/null | sed -n "s/^-P FORWARD \([A-Z]*\)$/$u \1/p"; done > "$TRIAL.new/forward" || true
   sysctl -a -r '^net\.(ipv4|ipv6)\.(conf|ip_forward)' > "$TRIAL.new/sysctl" 2>/dev/null || true
   cat > "$UNITS/$GUARD" <<EOF
 [Unit]
@@ -426,7 +429,8 @@ EOF
 
   STEP="stopping App Lab and Docker"; echo "== $STEP"
   systemctl stop arduino-app-cli.service docker.socket docker.service containerd.service 2>/dev/null || true
-  # Docker's rule "forward nothing else" outlives Docker, and it would stop everything the router forwards
+  # Docker's rule "forward nothing else" outlives Docker, and it would stop everything the router forwards. Written down, because
+  # Docker sets it only when it also switches the forwarding on: after a trial it would not come back by itself
   for u in iptables ip6tables; do $u -P FORWARD ACCEPT 2>/dev/null || true; done
 
   STEP="the firewall"; echo "== $STEP"
@@ -477,7 +481,8 @@ back() {
   if [ -x "$BIN/rfw" ]; then "$BIN/rfw" stop; fi
   files_back
   [ ! -s "$TRIAL/sysctl" ] || sysctl -q -e -p "$TRIAL/sysctl" > /dev/null 2>&1
-  local u; while read -r u; do systemctl start --no-block "$u"; done < "$TRIAL/active"
+  local u p; while read -r u p; do $u -P FORWARD "$p"; done < "$TRIAL/forward"
+  while read -r u; do systemctl start --no-block "$u"; done < "$TRIAL/active"
   sleep 3; nmcli general reload conf; nmcli device set wlan0 managed yes
   trial_over "$why"
   systemctl stop routinoq-back.timer 2>/dev/null

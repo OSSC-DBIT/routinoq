@@ -11,8 +11,8 @@ All notable changes to routinoq. Dates are the build/deploy dates on the club's 
 - `deploy blocklists`: Berserk mode's lists come from the author's GitLab mirror when GitHub does not have them (it answered 404 there
   on 2026-12-31 and was back the next morning; on the router since 2027-01-01); what answers 404 is asked for once. `deploy tools` does not fail any more while a boot is not finished.
 - The admin page said that the router stays off after "Shut down". It starts again by itself unless the cable is pulled while the infinity
-  symbol plays; the page says so now (needs a new `rweb` on the router).
-- New suite: routinoq (50 checks); deploy-blocklists has 11.
+  symbol plays; the page says so now (on the router since 2027-01-01).
+- New suite: routinoq (51 checks); deploy-blocklists has 11.
 
 ## 2026-12-31, evening (on the router)
 - `rtui`: the dashboard in the terminal, with the whole animated strip of the web page drawn by the program itself (real pixels in

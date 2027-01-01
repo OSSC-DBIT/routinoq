@@ -243,7 +243,7 @@ Undo: `sudo ~/ath-build/ath-userhints undo && sudo reboot`.
      `/usr/local/sbin/deploy.prev`) and `sudo deploy blocklists` brought all seven lists. HaGeZi's repository, which answered 404 on GitHub
      on 2026-12-31, was there again that morning, with the same list as the mirror.
 - **One-command installer** (`install.sh`, docs/install.md; results/2026-12-31-installer.txt): written, **not released**, not on the router. Left:
-  1. The rest of the rehearsal in a virtual machine (list in the results file).
+  1. The rest of the rehearsal in a virtual machine: **done 2027-01-01** (results/2027-01-01-installer-rehearsal.txt).
   2. The release: `git tag v0.1.0 && git push origin v0.1.0`; GitHub tests, builds and publishes it (that workflow has not run yet;
      "Run workflow" on its page builds the same without publishing). Then take "not released yet" out of README.md and docs/install.md.
   3. Somebody with a board fresh from the shop runs the command.

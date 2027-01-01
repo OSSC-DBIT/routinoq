@@ -21,7 +21,7 @@ from a cable (a computer that shares it over USB, or an Ethernet adapter), becau
 need, step by step, and what to do when it stops: **[docs/install.md](docs/install.md)**.
 
 > **Not released yet.** Until the first [release](https://github.com/OSSC-DBIT/routinoq/releases) is out the command answers 404; the
-> way there is [by hand](docs/setup.md). The installer was partly rehearsed on Arduino's system image in a virtual machine; nobody has
+> way there is [by hand](docs/setup.md). The installer was rehearsed on Arduino's system image in a virtual machine; nobody has
 > run it on a board fresh from the shop.
 
 ## How it fits together
