@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/wan.toml
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/wand/state.json: written by the daemon, read by `wand status` and `wand wait-online`
 serde_json = "1"
 # rtnetlink: the netlink socket, message framing and attribute helpers already written (and

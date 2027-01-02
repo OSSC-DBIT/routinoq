@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/mdnsd.toml (same versions as routerd, apd, wgd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # rtnetlink: address dumps (RTM_GETADDR, parsed with its attribute reader on any OS) and, on Linux,
 # its socket for the dump and for address/link change events; the netlink unsafe stays in that crate
 nl80211 = { path = "../nl80211" }

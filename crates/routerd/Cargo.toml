@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 tokio = { workspace = true, features = ["signal"] }
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 socket2 = { version = "0.6", features = ["all"] }
 getrandom = "0.3"
 # reads wand's /run/wand/state.json (the delegated IPv6 prefix)

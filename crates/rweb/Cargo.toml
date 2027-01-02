@@ -14,7 +14,7 @@ tokio = { workspace = true, features = ["signal"] }
 # Status files (JSON) and configs (TOML) are read through serde.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # Edits keep the admin's comments and layout and leave unknown keys alone.
 toml_edit = { version = "0.23", default-features = false, features = ["parse", "display"] }
 # Password hashing (argon2id, PHC string format) with the OS RNG for salts.

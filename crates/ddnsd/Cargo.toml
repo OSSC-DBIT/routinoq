@@ -9,7 +9,7 @@ rust-version.workspace = true
 [dependencies]
 # /etc/rustino/ddns.toml (same versions as alertd, routerd, wgd)
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 # /run/ddnsd/status.json, $STATE_DIRECTORY/state.json, Cloudflare's API, wand's state file
 serde_json = "1"
 # HTTPS: the same small blocking client as alertd (rustls on ring, Mozilla's roots compiled in).
