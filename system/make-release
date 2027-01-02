@@ -21,7 +21,7 @@ for p in "${PROGRAMS[@]}"; do
   install -m 0755 "$BINS/$p" "$r/$p"
 done
 for f in crates/*/*.service crates/*/*.socket crates/*/*.path crates/*/*.example system/router/routerd.toml system/router/firewall-*.toml LICENSE; do install -m 0644 "$f" "$r/"; done
-install -m 0644 system/router/rtui-login.sh system/usb-wan/50-usb-wan.conf system/usb-wan/*.rules "$r/"
+install -m 0644 system/router/rtui-login.sh system/netbird/netbird.service system/netbird/netbird.nft system/usb-wan/50-usb-wan.conf system/usb-wan/*.rules "$r/"
 install -m 0755 system/deploy system/routinoq system/switch-mode system/usb-wan/usb-wan system/ath-userhints/ath-userhints system/kmods/kmods "$r/"
 echo "$V" > "$r/VERSION"
 ( cd "$r" && sum ./* | sed 's# \./# #' > "$t/sums" ); mv "$t/sums" "$r/SHA256SUMS"

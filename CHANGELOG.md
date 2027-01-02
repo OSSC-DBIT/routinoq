@@ -2,6 +2,11 @@
 
 All notable changes to routinoq. Dates are the build/deploy dates on the club's router.
 
+## Not released yet
+
+- **NetBird** (`deploy netbird 100.x.y.z`, `netbird-commit`, `netbird-off`): one device of yours reaches the admin page and SSH from anywhere,
+  nothing else gets in. Off again by itself unless you keep it. `system/netbird/put-on-router` does it from your computer.
+
 ## v0.1.0, 2027-01-01: the first release
 - `install.sh`: a stock UNO Q becomes the router with one command (`curl ... | bash`). It looks at the board and says what to do where it
   cannot go on, asks a few questions, needs internet from a cable, and switches on trial: without `sudo routinoq keep` from a new login,

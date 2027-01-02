@@ -1,0 +1,10 @@
+# The admin page listens on the Wi-Fi address only. What arrives for port 80 from NetBird goes there.
+# A table of its own, loaded and removed by netbird.service; who may come in is decided by rfw (zone netbird).
+table ip rustino_netbird
+delete table ip rustino_netbird
+table ip rustino_netbird {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		iifname "wt0" tcp dport 80 dnat to 10.42.0.1
+	}
+}

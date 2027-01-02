@@ -1,0 +1,21 @@
+NetBird on the router: `deploy netbird`, `netbird-commit`, `netbird-off` (2027-01-02, Debian 13 ARM64 virtual machine, NOT the board)
+
+system/tests/deploy-netbird-test.sh: 54 PASS, 0 FAIL. Real systemd, rfw, nftables and rweb; NetBird's network played by a stand-in and two
+namespaces (the owner's device, a stranger): wrong addresses and a wrong key change nothing; the owner's device gets the admin page and SSH and
+nothing else; a stranger gets nothing; no forwarding either way; undone after the trial time; a late commit is refused and switches it off;
+another device replaces the first; off leaves the Wi-Fi side as it was.
+
+NetBird 0.86.1 itself in netbird.service: starts, reaches NetBird's service, takes every setting (read back from its file), refuses an invalid
+key; ip rules, routes, DNS, sysctls and nftables unchanged afterwards. Memory (VmRSS) 49 MB idle, 58 MB after the login attempt.
+
+First try on the board (2027-01-02 08:47 IST, by the owner): the login works, NetBird connects directly to the owner's Mac (70 ms) on the board's
+kernel. The admin page was not reached: refused at 08:51, when the firewall's 2 minutes were over; whether it was refused before that is not known.
+Not kept. Since then: 4 minutes, and put-on-router tries the page and SSH itself, then keeps NetBird or shows the reason (`netbird-check`).
+
+Second try on the board (08:55 IST): SSH over NetBird works (a login by the owner, the terminal dashboard opens); the admin page is silent. Cause:
+rweb.service has an address limit of its own (IPAddressAllow=localhost 10.42.0.0/24), behind the firewall; the test had used a simplified unit.
+With the real unit the test fails in the same way for the old version (4 FAIL) and passes with a drop-in for the one device (54 PASS).
+Memory on the board, connected: 85 MB. Not kept yet.
+
+Third try on the board (2027-01-02): the admin page and SSH work from the owner's Mac over NetBird; installed with put-on-router and said to work by
+the owner. From the Mac afterwards: page 200, SSH open, other ports (53, 8088) refused. Not tested yet: a restart of the router.
