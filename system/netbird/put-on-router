@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# put-on-router: from your computer, put NetBird on the router, so that only THIS computer reaches the router's admin page
-# and SSH from anywhere. Run it in a terminal (it asks for passwords): bash system/netbird/put-on-router
+# put-on-router: from your computer, put NetBird on the router, so that only THIS computer (and the devices named after it) reaches the router's admin page
+# and SSH from anywhere. Run it in a terminal (it asks for passwords): bash system/netbird/put-on-router [100.x.y.z ...]
 # The way to the router: ROUTER=arduino@10.55.0.2 JUMP=tower (through the server); on the router's Wi-Fi: ROUTER=arduino@10.42.0.1 JUMP=
 set -euo pipefail
 ROUTER=${ROUTER:-arduino@10.55.0.2}; JUMP=${JUMP-tower}
 cd "$(dirname "$0")/../.."
 [ -t 0 ] || { echo "Run this in a terminal window of its own: it asks for passwords."; exit 1; }
-DEV=${1:-$(netbird status --ipv4 2>/dev/null || true)}; DEV=${DEV%%/*}
+DEV=$(netbird status --ipv4 2>/dev/null || true); DEV=${DEV%%/*}
 [[ "$DEV" =~ ^100\. ]] || { echo "NetBird is not connected on this computer (netbird up), so I do not know its address."; exit 1; }
+for a in "$@"; do [[ "$a" =~ ^100\.[0-9.]+$ ]] || { echo "$a is no NetBird address"; exit 1; }; DEV+=" $a"; done
 d=$(mktemp -d /tmp/rq.XXXXXX); o=(-o ControlMaster=auto -o "ControlPath=$d/c" -o ControlPersist=900); [ -z "$JUMP" ] || o+=(-J "$JUMP")
 trap 'ssh "${o[@]}" -O exit "$ROUTER" 2>/dev/null || true; rm -rf "$d"' EXIT
 echo "1/4  Logging in to the router"

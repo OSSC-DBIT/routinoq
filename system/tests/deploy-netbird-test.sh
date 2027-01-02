@@ -109,6 +109,21 @@ check "the admin page's own limit names only the new one" 0 sh -c "systemctl sho
 check "one zone, two rules" 0 sh -c "[ \$(grep -c '^name = \"netbird\"' $E/firewall.toml) = 1 ] && [ \$(grep -c 'Allow-NetBird-' $E/firewall.toml) = 2 ]"
 deploy netbird-commit >/dev/null 2>&1
 
+# --- both devices, without a restart of NetBird
+pid=$(systemctl show -P MainPID netbird)
+check "netbird-devices: a wrong address is refused" 1 deploy netbird-devices $OWN 10.0.0.1
+check "refused: no device at all" 1 deploy netbird-devices
+check "netbird-devices: both" 0 deploy netbird-devices $OWN $BAD; sleep 1
+check "both get the admin page" 0 sh -c "ip netns exec own curl -fs -m 3 -o /dev/null http://$ME/login && ip netns exec bad curl -fs -m 3 -o /dev/null http://$ME/login"
+check "both get SSH" 0 sh -c "ip netns exec own timeout 3 bash -c 'exec 3<>/dev/tcp/$ME/22' && ip netns exec bad timeout 3 bash -c 'exec 3<>/dev/tcp/$ME/22'"
+ip -n bad addr add 100.64.0.9/16 dev e0; check "a third one does not" 1 ip netns exec bad curl -fs -m 3 --interface 100.64.0.9 -o /dev/null http://$ME/login
+check "NetBird ran on" 0 [ "$pid" = "$(systemctl show -P MainPID netbird)" ]
+check "kept" 0 deploy netbird-commit
+check "only one again" 0 deploy netbird-devices $OWN; sleep 1
+check "the second is out" 1 web bad
+check "the first is in" 0 web own
+deploy netbird-commit >/dev/null 2>&1
+
 # --- off
 check "netbird-off" 0 deploy netbird-off
 check "off at boot" 1 systemctl is-enabled netbird

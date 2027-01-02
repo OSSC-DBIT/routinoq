@@ -1,6 +1,6 @@
 
 # ---------------------------------------------------------------- NetBird (added by `deploy netbird`)
-# wt0 is the owner's NetBird network. ONE device of it may open the admin page and SSH; everything else from there is
+# wt0 is the owner's NetBird network. Only the devices named here may open the admin page and SSH; everything else from there is
 # refused, also when NetBird's own access rules would let it in. No forwarding on purpose: the other devices of that
 # network do not get into the Wi-Fi, and the Wi-Fi does not get into that network. No `subnets` here: 100.64.0.0/10
 # is in [server] too, and rfw refuses the overlap.

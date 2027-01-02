@@ -28,7 +28,8 @@
 #   sudo deploy wan-revert              back to NetworkManager now
 #   sudo deploy vpn                     wgd WireGuard server + its firewall zone (120 s rollback, then commit)
 #   sudo deploy vpn-off                 stop and disable wgd (the VPN client's routes, kill switch included, go too)
-#   sudo deploy netbird 100.x.y.z       NetBird: this one device reaches the admin page and SSH from anywhere (stops after 5 min...
+#   sudo deploy netbird 100.x.y.z ...   NetBird: only these devices reach the admin page and SSH from anywhere (stops after 5 min...
+#   sudo deploy netbird-devices 100.x.y.z ...   other devices than now (the whole list; 4 min rollback, then netbird-commit)
 #   sudo deploy netbird-commit          ...unless you commit it, from a NEW ssh session); netbird-off: stop it, netbird-check: look
 #   sudo deploy vpn-client              wgd with the VPN client ([client], wgc0); set it up on the admin page (VPN)
 #   sudo deploy vpn-client-off          switch the VPN client off ([client] enabled = false; routes + kill switch removed)
@@ -474,8 +475,8 @@ deploy_vpn() {
   say "VPN up. Add a device: sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr], then sudo systemctl reload wgd"
 }
 
-# NetBird (not ours: its own client, a pinned release) for the owner's remote access: one device of the owner's NetBird
-# network reaches the admin page and SSH, nothing else goes in or out there (rfw zone netbird). On trial until
+# NetBird (not ours: its own client, a pinned release) for the owner's remote access: the owner's devices in the NetBird
+# network reach the admin page and SSH, nothing else goes in or out there (rfw zone netbird). On trial until
 # `netbird-commit`; without it the service stops after 5 minutes and is not started at boot.
 NB_V=0.86.1
 NB_SUM=7715a3e396af81231412bfe63dbbd5ce6d1121532b8a56d0302f8a811da5b065   # netbird_${NB_V}_linux_arm64.tar.gz
@@ -487,10 +488,52 @@ nb_device_ok() { # an address of NetBird's range, 100.64.0.0/10
   local b=$((10#${BASH_REMATCH[1]})) c=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
   [ $b -ge 64 ] && [ $b -le 127 ] && [ $c -le 255 ] && [ $d -le 255 ]; }
 
-deploy_netbird() { # deploy_netbird DEVICE: the NetBird address of the one device that may come in
+nb_devices_ok() { # nb_devices_ok STEP DEVICE...
+  local step=$1 d; shift
+  [ $# -ge 1 ] && [ $# -le 8 ] || die "which devices may come in? sudo deploy $step 100.x.y.z [100.x.y.z ...]   (their NetBird addresses, at most 8)"
+  for d in "$@"; do nb_device_ok "$d" || die "'$d' is no NetBird address (100.64.0.0/10); nothing changed"; done; }
+nb_rules() { # nb_rules OUT DEVICE...: firewall.toml with exactly these devices in the netbird rules, checked
+  local out=$1 f=$ETC/firewall.toml list; shift
+  list=$(printf ', "%s"' "$@"); list="[${list#, }]"
+  cp -p "$f" "$out"
+  if grep -q '^name = "netbird"' "$f"; then
+    awk -v list="$list" '/^[ \t]*\[/ { ours = 0 } /^[ \t]*name[ \t]*=[ \t]*"Allow-NetBird-/ { ours = 1 }
+      ours && /^[ \t]*src_ip[ \t]*=/ { print "src_ip = " list; next } { print }' "$f" > "$out"
+  else
+    sed "s/\"@DEVICE@\"/$list/" "$S/firewall-netbird.toml" >> "$out"
+  fi
+  [ "$(grep -cF "src_ip = $list" "$out")" = 2 ] || { rm -f "$out"; die "could not put the devices into the firewall rules; nothing changed"; }
+  rfw check "$out" >/dev/null || { rm -f "$out"; die "rfw refuses the netbird zone; nothing changed"; }
+}
+nb_web_limit() { # nb_web_limit DEVICE...: rweb.service's own address limit
+  printf '# written by `deploy netbird`: the NetBird devices that may open the admin page\n[Service]\nIPAddressAllow=%s\n' "$*" > /run/netbird/web.conf
+  place /run/netbird/web.conf "$NB_WEB" -D -m 0644; rm -f /run/netbird/web.conf
+  systemctl daemon-reload; systemctl reset-failed rweb.service 2>/dev/null || true; systemctl restart rweb.service || true
+  systemctl is-active -q rweb.service
+}
+nb_load() { # nb_load CHECKED-FILE: put it in the place of firewall.toml and load it, on trial
+  local f=$ETC/firewall.toml
+  cp -p "$f" "$f.prev"; cat "$1" > "$f.deploy-new"; chmod --reference="$f" "$f.deploy-new"; swap_in "$f.deploy-new"; rm -f "$1"
+  rfw apply --confirm 240
+}
+
+# deploy_netbird_devices DEVICE...: only the list of those who may come in. NetBird itself is not restarted, so this can be
+# done over NetBird.
+deploy_netbird_devices() {
+  need_root netbird-devices; nb_devices_ok netbird-devices "$@"
+  systemctl is-active -q netbird.service || die "NetBird is not running: sudo deploy netbird 100.x.y.z ..."
+  grep -q '^name = "netbird"' "$ETC/firewall.toml" || die "the firewall has no netbird zone: sudo deploy netbird 100.x.y.z ..."
+  local t; t=$(mktemp); nb_rules "$t" "$@"
+  nb_web_limit "$@" || die "the admin page did not start: journalctl -u rweb"
+  say "only these may come in: $*   (4 minute automatic rollback of the firewall)"
+  nb_load "$t"
+  echo "NOW, within 4 minutes, from a NEW ssh session over NetBird:  sudo deploy netbird-commit"
+}
+
+deploy_netbird() { # deploy_netbird DEVICE...: the NetBird addresses of the devices that may come in
   need_root netbird; need_stage netbird.service netbird.nft firewall-netbird.toml
-  local dev=${1:-} f=$ETC/firewall.toml w=$ETC/rweb.toml t key me i
-  nb_device_ok "$dev" || die "which device may come in? sudo deploy netbird 100.x.y.z   (its NetBird address: 'netbird status' on that device)"
+  local f=$ETC/firewall.toml w=$ETC/rweb.toml t key me i
+  nb_devices_ok netbird "$@"
   [ -c /dev/net/tun ] || die "/dev/net/tun is missing (NetBird needs TUN)"
   [ -s "$f" ] && command -v rfw >/dev/null || die "the firewall (rfw) must be in place first: it decides who comes in"
   [ -s "$w" ] || die "the admin page (rweb) must be in place first"
@@ -504,15 +547,7 @@ deploy_netbird() { # deploy_netbird DEVICE: the NetBird address of the one devic
   fi
 
   # the firewall file first, checked, before anything runs
-  t=$(mktemp); cp -p "$f" "$t"
-  if grep -q '^name = "netbird"' "$f"; then
-    awk -v dev="$dev" '/^[ \t]*\[/ { ours = 0 } /^[ \t]*name[ \t]*=[ \t]*"Allow-NetBird-/ { ours = 1 }
-      ours && /^[ \t]*src_ip[ \t]*=/ { print "src_ip = \"" dev "\""; next } { print }' "$f" > "$t"
-  else
-    sed "s/@DEVICE@/$dev/" "$S/firewall-netbird.toml" >> "$t"
-  fi
-  [ "$(grep -cF "src_ip = \"$dev\"" "$t")" -ge 2 ] || { rm -f "$t"; die "could not put the device into the firewall rules; nothing changed"; }
-  rfw check "$t" >/dev/null || { rm -f "$t"; die "rfw refuses the netbird zone; nothing changed"; }
+  t=$(mktemp); nb_rules "$t" "$@"
 
   say "on trial: NetBird stops by itself in 5 minutes unless 'sudo deploy netbird-commit' runs"
   systemctl stop rustino-netbird-revert.timer 2>/dev/null || true
@@ -543,16 +578,12 @@ deploy_netbird() { # deploy_netbird DEVICE: the NetBird address of the one devic
     rweb check-config "$w.deploy-new" >/dev/null || { rm -f "$w.deploy-new"; deploy_netbird_off; die "the admin page refuses the new name; NetBird is off again"; }
     cp -p "$w" "$w.prev"; swap_in "$w.deploy-new"
   fi
-  printf '# written by `deploy netbird`: the one NetBird device that may open the admin page\n[Service]\nIPAddressAllow=%s\n' "$dev" > /run/netbird/web.conf
-  place /run/netbird/web.conf "$NB_WEB" -D -m 0644; rm -f /run/netbird/web.conf
-  systemctl daemon-reload; systemctl reset-failed rweb.service 2>/dev/null || true; systemctl restart rweb.service || true
-  systemctl is-active -q rweb.service || { deploy_netbird_off; die "the admin page did not start with the new settings; NetBird is off again"; }
-  cp -p "$f" "$f.prev"; cat "$t" > "$f.deploy-new"; chmod --reference="$f" "$f.deploy-new"; swap_in "$f.deploy-new"; rm -f "$t"
+  nb_web_limit "$@" || { deploy_netbird_off; die "the admin page did not start with the new settings; NetBird is off again"; }
   # the time for the log-in is over: the 5 minutes start again here
   systemctl stop rustino-netbird-revert.timer 2>/dev/null || true
   systemd-run --quiet --unit=rustino-netbird-revert --on-active=300 /usr/local/sbin/deploy netbird-off
-  say "firewall: only $dev may come in, with a 4 minute automatic rollback"
-  rfw apply --confirm 240
+  say "firewall: only these may come in, with a 4 minute automatic rollback: $*"
+  nb_load "$t"
   echo
   echo "NOW, within 4 minutes, on your device:  http://$me/   and   ssh arduino@$me"
   echo "Both work? In that new ssh session:      sudo deploy netbird-commit"
@@ -1214,7 +1245,8 @@ case "${1:-}" in
   wan-revert) deploy_wan_revert ;;
   vpn) deploy_vpn ;;
   vpn-off) deploy_vpn_off ;;
-  netbird) deploy_netbird "${2:-}" ;;
+  netbird) shift; deploy_netbird "$@" ;;
+  netbird-devices) shift; deploy_netbird_devices "$@" ;;
   netbird-commit) deploy_netbird_commit ;;
   netbird-off) deploy_netbird_off ;;
   netbird-check) deploy_netbird_check ;;
@@ -1242,5 +1274,5 @@ case "${1:-}" in
   harden-commit) deploy_harden_commit ;;
   wand) deploy_wand_update ;;
   rollback) shift; deploy_rollback "${1:-}" ;;
-  *) sed -n '2,55p' "$0"; exit 2 ;;
+  *) sed -n '2,56p' "$0"; exit 2 ;;
 esac

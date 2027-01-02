@@ -19,3 +19,8 @@ Memory on the board, connected: 85 MB. Not kept yet.
 
 Third try on the board (2027-01-02): the admin page and SSH work from the owner's Mac over NetBird; installed with put-on-router and said to work by
 the owner. From the Mac afterwards: page 200, SSH open, other ports (53, 8088) refused. Not tested yet: a restart of the router.
+
+Several devices (`deploy netbird-devices`): the test has 65 checks now, 65 PASS. On the board at about 09:30 IST, over NetBird: the owner's phone added,
+the Mac still gets in, kept; system running. At first the phone
+reached nothing, not the server either: it stayed "Idle" and nothing of it arrived at the router, while the Mac could ping it. The advice was to turn
+off "Lazy Connections" in NetBird's dashboard (Settings > Clients); after that the owner said it works on the phone.

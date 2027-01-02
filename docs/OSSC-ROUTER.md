@@ -249,10 +249,11 @@ from `/var/lib/rustino/release/current` when there is no `~/bin/stage`.
   The admin page does not answer on the cable side. From there: `ssh -D 1080 arduino@10.55.0.2`, then a browser with the
   SOCKS proxy `127.0.0.1:1080` and http://10.42.0.1/ (checked 2026-12-28).
 - **NetBird** (**on the router since 2027-01-02**): `bash system/netbird/put-on-router` on the owner's Mac;
-  it tries the page and SSH and keeps NetBird by itself (`deploy netbird-commit`), or shows why not (`deploy netbird-check`); `sudo deploy netbird-off` stops it. NetBird's own client (0.86.1, checksum
-  pinned) in a locked-down service; without the commit it is off again after 5 minutes. rfw zone `netbird` (wt0): one device, ports 80 and 22,
+  it tries the page and SSH and keeps NetBird by itself (`deploy netbird-commit`), or shows why not (`deploy netbird-check`); `sudo deploy netbird-off` stops it; `sudo deploy netbird-devices 100.x.y.z ...` changes who may come in (the whole list, without a restart of NetBird).
+  A phone that stays "Idle" and reaches nothing: turn off Lazy Connections in NetBird's dashboard (Settings > Clients). NetBird's own client (0.86.1, checksum
+  pinned) in a locked-down service; without the commit it is off again after 5 minutes. rfw zone `netbird` (wt0): only the devices named (two since 2027-01-02: the owner's Mac and phone), ports 80 and 22,
   no forwarding either way; a redirect (`table ip rustino_netbird`) brings port 80 to 10.42.0.1. It may not touch DNS, routes of others or the
-  firewall. Needs no kernel WireGuard and, by its settings, no policy routing. The device is also let
+  firewall. Needs no kernel WireGuard and, by its settings, no policy routing. They are also let
   through rweb.service's own limit (`rweb.service.d/50-netbird.conf`). 85 MB of memory on the board. While it runs, Wi-Fi devices reach the server by 10.55.0.1, no longer by its NetBird address.
 - **VPN** (after step 8): `sudo wgd peer add NAME [--endpoint HOST:51820] [--lan-only] [--qr]`, then
   `sudo systemctl reload wgd`.
